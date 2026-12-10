@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "description": "Polaris: an unofficial Fortnite companion. Item shop, cosmetics, player stats, datamined map, sprites, Infinite and patch-by-patch updates.",
   "author": "seek0",
-  "homepage": "https://github.com/seek0999v2/polaris",
-  "repository": "github:seek0999v2/polaris",
-  "bugs": "https://github.com/seek0999v2/polaris/issues",
+  "homepage": "https://github.com/seek0999v2/Polaris",
+  "repository": "github:seek0999v2/Polaris",
+  "bugs": "https://github.com/seek0999v2/Polaris/issues",
   "license": "SEE LICENSE IN LICENSE",
   "main": "src/main/main.cjs",
   "scripts": {
