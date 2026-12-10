@@ -310,12 +310,13 @@ app.on('will-quit', () => { datamine.cancel(); });
 
 if (process.platform === 'win32') app.setAppUserModelId('app.polaris.fortnite');
 
-const setup = require('./setup.cjs');
 // New-version check: GitHub release of this repository, every 6 hours and on demand
 const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify });
 ipcMain.handle('release:check', () => release.check(true));
 ipcMain.handle('release:latest', () => release.latest());
 
+// Setup mode turns asar reading off when it loads, so nothing may be required after this line.
+const setup = require('./setup.cjs');
 const SETUP_MODE = setup.mode();
 if (SETUP_MODE) {
   // The downloaded exe installing itself, or the installed copy removing itself. A running Polaris sees the
