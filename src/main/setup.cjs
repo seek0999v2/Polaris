@@ -8,6 +8,7 @@ const fsp = require('node:fs/promises');
 const { spawn, execFile } = require('node:child_process');
 const { parseReg, uninstallEntry, removeScript, chosenDir } = require('./setup-lib.cjs');
 const G = require('./game.cjs');
+const createDatamine = require('./datamine.cjs');
 
 // Electron makes .asar archives look like folders to fs; the installer copies them as plain files.
 if (process.argv.includes('--setup') || process.argv.includes('--uninstall') || process.env.PORTABLE_EXECUTABLE_FILE) process.noAsar = true;
@@ -116,8 +117,25 @@ async function install(win, opts) {
   await fsp.writeFile(markerOf(dir), JSON.stringify({ version: app.getVersion(), installedAt: new Date().toISOString(), desktop: !!opts.desktop, startMenu: !!opts.startMenu, test: !!TEST }, null, 2));
   if (opts.game !== undefined) { try { await writeStore({ gamePath: opts.game || '' }); } catch (e) { console.error('game path', e.message); } }
   send({ phase: 'done', pct: 100, text: 'Installed' });
-  return { dir };
+  process.noAsar = false;
+  process.env.POLARIS_MAPMINE = path.join(dir, 'resources', 'mapmine');
+  process.env.POLARIS_MM_SCRIPTS = path.join(dir, 'resources', 'mapmine', 'scripts');
+  return { dir, mine: await mineInfo() };
 }
+
+// First read of the game files, live in the setup window. Same runner as the app, writing to the same data folder.
+let dm = null;
+function miner() {
+  if (dm) return dm;
+  const store = { get: (k, d) => { const s = readStore(); return k in s ? s[k] : d; }, set: (k, v) => { const s = readStore(); s[k] = v; fs.mkdirSync(dataDir(), { recursive: true }); fs.writeFileSync(storeFile(), JSON.stringify(s, null, 2)); } };
+  dm = createDatamine({ app, ...store, send: (ch, data) => { if (win && !win.isDestroyed()) win.webContents.send(ch, data); }, notify: () => {} });
+  return dm;
+}
+async function mineInfo() {
+  const game = await G.findGame(readStore().gamePath || '');
+  return { game, build: game ? G.installedBuild(game) : null, exporter: fs.existsSync(path.join(process.env.POLARIS_MAPMINE || '', 'mapmine.exe')), running: game ? await G.gameRunning() : false, free: G.freeSpace(dataDir()) };
+}
+function stopMining() { try { dm?.cancel(); } catch { /* nothing running */ } }
 
 async function uninstall(win, opts) {
   const send = (p) => { if (!win.isDestroyed()) win.webContents.send('setup:progress', p); };
@@ -150,6 +168,7 @@ function launchInstalled(dir) {
 
 let win = null;
 function open(m) {
+  if (TEST) app.setPath('userData', dataDir());
   win = new BrowserWindow({
     width: 920, height: 600, resizable: false, maximizable: false, frame: false, show: false,
     backgroundColor: '#0b0e17', title: m === 'uninstall' ? 'Remove Polaris' : 'Polaris setup',
@@ -176,8 +195,11 @@ ipcMain.handle('setup:browseGame', async () => {
 });
 ipcMain.handle('setup:install', (_e, opts) => install(win, opts));
 ipcMain.handle('setup:uninstall', (_e, opts) => uninstall(win, opts));
-ipcMain.handle('setup:launch', (_e, dir) => { try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST) launchInstalled(dir); setTimeout(() => app.exit(0), 300); });
-ipcMain.handle('setup:close', () => app.exit(0));
+ipcMain.handle('setup:launch', (_e, dir) => { stopMining(); try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST) launchInstalled(dir); setTimeout(() => app.exit(0), 600); });
+ipcMain.handle('setup:close', () => { stopMining(); setTimeout(() => app.exit(0), dm ? 400 : 0); });
+ipcMain.handle('setup:mineStart', () => miner().start({ reason: 'install' }));
+ipcMain.handle('setup:mineCancel', () => miner().cancel());
+ipcMain.handle('setup:mineStatus', () => miner().status());
 ipcMain.handle('setup:minimize', () => win?.minimize());
 ipcMain.handle('setup:license', async () => { const was = process.noAsar; try { process.noAsar = false; return await fsp.readFile(path.join(app.getAppPath(), 'build', 'license.txt'), 'utf8'); } catch { return 'License file missing from this build.'; } finally { process.noAsar = was; } });
 ipcMain.handle('setup:openDir', (_e, dir) => shell.openPath(dir));

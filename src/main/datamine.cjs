@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const G = require('./game.cjs');
 
 const MIN = 60 * 1000;
+const MIN_FREE = 2 * 1024 * 1024 * 1024; // the work folder, caches and dumps need room
 const FILES = { map: ['map', 'markers.json'], sprites: ['sprites', 'sprites.json'], infinite: ['infinite', 'infinite.json'], updates: ['updates', 'updates.json'] };
 const clOf = (build) => +((String(build || '').match(/CL-(\d+)/) || [])[1] || 0);
 const shortBuild = (b) => String(b || '').replace(/^\+\+Fortnite\+Release-/, 'v').replace(/-CL-.*/, '');
@@ -76,6 +77,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
       g = await game(); if (!g) throw new Error('GAME_NOT_FOUND');
       mm = path.join(exporterDir(), 'mapmine.exe'); if (!fs.existsSync(mm)) throw new Error('EXPORTER_MISSING');
       if (await G.gameRunning()) throw new Error('GAME_RUNNING');
+      const free = G.freeSpace(root()); if (free != null && free < MIN_FREE) throw new Error('LOW_DISK');
     } catch (e) { run = null; throw e; }
     run.starting = false;
     const installedNow = G.installedBuild(g);

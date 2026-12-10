@@ -64,3 +64,27 @@
 .su-license pre { max-height: 360px; overflow: auto; margin: 0; padding: 14px; background: var(--surface); border-radius: 10px; color: var(--muted); font: 12px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; }
 .su-license .su-acts { justify-content: flex-end; margin-top: 14px; }
 .su-missing { color: var(--muted); font-style: italic; }
+
+/* ---------- first read of the game files, live ---------- */
+.su-rail { list-style: none; display: flex; gap: 6px; margin: 22px 0 0; padding: 0; }
+.su-rail li { flex: 1; min-width: 0; padding: 7px 4px 8px; text-align: center; font: 12.5px fn, sans-serif; letter-spacing: .3px; color: var(--muted); border-top: 2px solid var(--surface-3); transition: color .25s, border-color .25s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.su-rail li.on { color: #fff; border-image: var(--aurora) 1; }
+.su-rail li.ok { color: var(--accent-2); border-color: var(--accent-2); }
+.su-rail li.bad { color: var(--red); border-color: var(--red); }
+.su-rail li small { display: block; margin-top: 1px; font-size: 10.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.su-mine-row { display: flex; align-items: center; gap: 18px; margin-top: 16px; }
+.su-pct.su-pct-sm { margin: 0; font-size: 46px; min-width: 98px; }
+.su-pct.su-pct-sm span { font-size: 20px; }
+.su-mine-meta { flex: 1; min-width: 0; }
+.su-mine-text { color: var(--text); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.su-mine-meta .su-bar { margin-top: 8px; }
+.su-mine-stats { display: flex; gap: 14px; margin-top: 8px; min-height: 16px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.su-mine-stats b { color: var(--text); font-weight: 600; }
+.su-term { position: relative; flex: 1; min-height: 120px; max-height: 210px; margin: 14px 0 0; padding: 10px 14px; overflow: hidden; background: #060912; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--line), inset 0 24px 24px -24px rgba(44,201,232,.25); color: #9ad7e6; font: 11.5px/1.5 Consolas, "Cascadia Mono", monospace; white-space: pre-wrap; word-break: break-all; mask-image: linear-gradient(180deg, transparent 0, #000 22px); }
+.su-term i { font-style: normal; color: #55657f; }
+.su-term .bad { color: var(--red); }
+.su-term .ok { color: var(--accent-2); }
+.su-term::after { content: "▌"; color: var(--accent); animation: su-blink 1s steps(2) infinite; }
+.su-term.still::after { content: ""; }
+@keyframes su-blink { to { opacity: 0; } }
+.su-mine .su-foot { padding-top: 16px; }

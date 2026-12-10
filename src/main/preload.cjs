@@ -58,4 +58,9 @@ contextBridge.exposeInMainWorld('setup', {
   browseGame: () => ipcRenderer.invoke('setup:browseGame'),
   openDir: (dir) => ipcRenderer.invoke('setup:openDir', dir),
   onProgress: (cb) => ipcRenderer.on('setup:progress', (_e, p) => cb(p)),
+  mineStart: () => ipcRenderer.invoke('setup:mineStart'),
+  mineCancel: () => ipcRenderer.invoke('setup:mineCancel'),
+  mineStatus: () => ipcRenderer.invoke('setup:mineStatus'),
+  onMineProgress: (cb) => ipcRenderer.on('datamine:progress', (_e, p) => cb(p)),
+  onMineLog: (cb) => ipcRenderer.on('datamine:log', (_e, l) => cb(l)),
 });

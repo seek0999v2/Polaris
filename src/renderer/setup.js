@@ -11,13 +11,17 @@ const TIPS = [
   'Polaris keeps running in the tray so alerts work with the window closed. Turn that off in Settings.',
   'Everything you track is stored on this PC only. Settings has an Open data folder button.',
 ];
-const setup = $('step-setup'), progress = $('step-progress'), done = $('step-done');
-const show = (el) => { for (const s of [setup, progress, done]) s.hidden = s !== el; };
+const setup = $('step-setup'), progress = $('step-progress'), mine = $('step-mine'), done = $('step-done');
+const show = (el) => { for (const s of [setup, progress, mine, done]) s.hidden = s !== el; };
 let info = null, opts = { dir: '', desktop: true, startMenu: true, deleteData: false, game: '' };
 const shortBuild = (b) => String(b?.build || '').replace(/^\+\+Fortnite\+Release-/, 'v').replace(/-CL-.*/, '');
 
 let busy = false;
-$('close').onclick = () => { if (busy && !confirm('Setup is still copying files. Stop now? Polaris may be left incomplete until you run setup again.')) return; window.setup.close(); };
+$('close').onclick = () => {
+  if (busy && !confirm('Setup is still copying files. Stop now? Polaris may be left incomplete until you run setup again.')) return;
+  if (mining && !confirm('Polaris is still reading your game files. Stop now? It will try again on its own later.')) return;
+  window.setup.close();
+};
 $('min').onclick = () => window.setup.minimize();
 $('license').onclick = async () => {
   const text = await window.setup.license();
@@ -104,15 +108,106 @@ async function runInstall() {
   try {
     const r = await window.setup.install(opts);
     clearInterval(tipTimer);
-    done.innerHTML = `
-      <div class="su-h"><div class="su-ok">✓</div><h1>Polaris is ready</h1><div class="su-sub">Installed in <span class="su-mono">${esc(r.dir)}</span>.${opts.desktop ? ' There is a shortcut on your desktop.' : ''} You can remove it any time from Windows apps.</div></div>
-      <div class="su-foot"><div class="su-fine">Tip: ${esc(TIPS[0])}</div><div class="su-acts"><button class="button-grey" id="later">Close</button><button class="button su-primary" id="launch">Launch Polaris</button></div></div>`;
-    show(done);
-    $('launch').onclick = () => window.setup.launch(r.dir);
-    $('later').onclick = () => window.setup.close();
-    $('launch').focus();
+    busy = false;
+    const m = r.mine || {};
+    const why = !m.game ? '' : !m.exporter ? 'This copy of Polaris cannot read game files.' : m.running ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed.' : (m.free != null && m.free < 2 * 1024 * 1024 * 1024) ? 'This drive has less than 2 GB free, so Polaris will read the game files later, once there is room.' : null;
+    if (why === null) { startMine(r.dir, m); return; }
+    showDone(r.dir, why ? why + ' ' : '');
   } catch (e) { clearInterval(tipTimer); fail(e, runInstall); }
   busy = false;
+}
+function showDone(dir, note, head) {
+  done.innerHTML = `
+    <div class="su-h"><div class="su-ok">✓</div><h1>${esc(head || 'Polaris is ready')}</h1><div class="su-sub">${note ? esc(note) : ''}Installed in <span class="su-mono">${esc(dir)}</span>.${opts.desktop ? ' There is a shortcut on your desktop.' : ''} You can remove it any time from Windows apps.</div></div>
+    <div class="su-foot"><div class="su-fine">Tip: ${esc(TIPS[0])}</div><div class="su-acts"><button class="button-grey" id="later">Close</button><button class="button su-primary" id="launch">Launch Polaris</button></div></div>`;
+  show(done);
+  $('launch').onclick = () => window.setup.launch(dir);
+  $('later').onclick = () => window.setup.close();
+  $('launch').focus();
+}
+
+// ---- the first read of the game files, shown as it happens
+const STEPS = [['prepare', 'Keys'], ['find', 'Index'], ['map', 'Island'], ['tables', 'Tables'], ['sprites', 'Sprites'], ['infinite', 'Infinite'], ['updates', 'Updates']];
+let mining = false, mineT0 = 0, mineTimer = 0, stepT0 = {}, stepSec = {};
+const stats = {};
+const fmtSec = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function paintRail(current, finalSteps) {
+  const idx = STEPS.findIndex(([k]) => k === current);
+  $('mine-rail').innerHTML = STEPS.map(([k, name], i) => {
+    let cls = '';
+    if (finalSteps) cls = finalSteps[k] ? (finalSteps[k].ok ? 'ok' : 'bad') : (['prepare', 'find', 'tables'].includes(k) ? 'ok' : '');
+    else if (current === 'done') cls = 'ok'; else if (i < idx) cls = 'ok'; else if (i === idx) cls = 'on';
+    const t = stepSec[k] != null ? `<small>${fmtSec(stepSec[k])}</small>` : (cls === 'on' ? '<small>…</small>' : '<small>&nbsp;</small>');
+    return `<li class="${cls}">${name}${t}</li>`;
+  }).join('');
+}
+function paintStats() {
+  const parts = [];
+  if (stats.markers) parts.push(`<span><b>${stats.markers.toLocaleString()}</b> markers</span>`);
+  if (stats.sprites) parts.push(`<span><b>${stats.sprites}</b> sprites · <b>${stats.variants}</b> variants</span>`);
+  if (stats.weapons) parts.push(`<span><b>${stats.weapons}</b> Infinite weapons</span>`);
+  if (stats.entries) parts.push(`<span><b>${stats.entries}</b> patches and hotfixes</span>`);
+  $('mine-stats').innerHTML = parts.join('');
+}
+function logLine(l) {
+  const box = $('mine-log');
+  let m;
+  if ((m = /(\d+) markers in (\d+) categories/.exec(l))) stats.markers = +m[1];
+  if ((m = /(\d+) sprites, (\d+) variants/.exec(l))) { stats.sprites = +m[1]; stats.variants = +m[2]; }
+  if ((m = /(\d+) levels, (\d+) weapons/.exec(l))) stats.weapons = +m[2];
+  if ((m = /\((\d+) entries\)/.exec(l))) stats.entries = +m[1];
+  paintStats();
+  const text = l.length > 160 ? l.slice(0, 157) + '…' : l;
+  const cls = /FAILED/.test(text) ? ' class="bad"' : /finished in|^\s*(build|infinite\.json|->)/.test(text) ? ' class="ok"' : '';
+  const html = esc(text).replace(/^(\[[^\]]+\])/, '<i>$1</i>');
+  box.insertAdjacentHTML('beforeend', `<span${cls}>${html}</span>\n`);
+  while (box.childNodes.length > 400) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+}
+function onMine(p) {
+  if (!mining) return;
+  if (p.running) {
+    if (p.step && !stepT0[p.step]) { const prev = Object.keys(stepT0).pop(); if (prev && stepSec[prev] == null) stepSec[prev] = (Date.now() - stepT0[prev]) / 1000; stepT0[p.step] = Date.now(); }
+    paintRail(p.step);
+    $('mine-pct').innerHTML = `${Math.round(p.pct || 0)}<span>%</span>`; $('mine-bar').style.width = `${p.pct || 0}%`;
+    $('mine-text').textContent = p.text + (p.sub != null ? ` · ${p.sub}` : '');
+    return;
+  }
+  // finished
+  const last = p.last || {};
+  mining = false; clearInterval(mineTimer); $('mine-log').classList.add('still');
+  const secs = last.seconds || Math.round((Date.now() - mineT0) / 1000);
+  for (const k of Object.keys(stepT0)) if (stepSec[k] == null) stepSec[k] = (Date.now() - stepT0[k]) / 1000;
+  paintRail('done', last.steps || null);
+  if (last.ok) {
+    $('mine-title').textContent = 'Your Fortnite is in';
+    $('mine-sub').textContent = `Map, sprites, Infinite and updates now come from the game files on this PC (${shortBuild({ build: last.build })}). Polaris keeps them current on its own after every patch.`;
+    $('mine-pct').innerHTML = '100<span>%</span>'; $('mine-bar').style.width = '100%'; $('mine-text').textContent = `Done in ${fmtSec(secs)}`;
+    $('mine-fine').textContent = 'From now on this happens in the background, never while you play.';
+  } else {
+    const cancelled = last.cancelled || /CANCELLED/.test(last.error || '');
+    $('mine-title').textContent = cancelled ? 'Stopped for now' : 'Could not finish this time';
+    $('mine-sub').textContent = cancelled ? 'Fortnite started, so Polaris stepped aside. It will read the game files on its own once the game is closed.' : 'Polaris keeps the data it shipped with and will try again on its own. Nothing else is affected.';
+    $('mine-text').textContent = cancelled ? 'Stopped' : (last.error || 'Failed').replace(/^[A-Z_]+: /, '').slice(0, 120);
+    $('mine-fine').textContent = 'You can also run it any time from Settings → Update now.';
+  }
+  $('mine-acts').innerHTML = '<button class="button-grey" id="m-later">Close</button><button class="button su-primary" id="m-launch">Launch Polaris</button>';
+  $('m-launch').onclick = () => window.setup.launch(mineDir); $('m-later').onclick = () => window.setup.close(); $('m-launch').focus();
+}
+let mineDir = '';
+window.setup.onMineProgress(onMine);
+window.setup.onMineLog(logLine);
+async function startMine(dir, m) {
+  mineDir = dir; mining = true; mineT0 = Date.now(); stepT0 = {}; stepSec = {};
+  $('mine-sub').textContent = `Fortnite ${shortBuild(m.build)} on this PC. Polaris is building its map, sprites, Infinite and update data from the game files. About 5 minutes, at low priority.`;
+  paintRail('prepare'); $('mine-log').textContent = ''; $('mine-log').classList.remove('still'); $('mine-stats').innerHTML = '';
+  $('mine-acts').innerHTML = '<button class="button-grey" id="m-skip">Launch now</button>';
+  $('m-skip').onclick = () => window.setup.launch(dir);
+  mineTimer = setInterval(() => { if (mining) $('mine-fine').textContent = `${fmtSec((Date.now() - mineT0) / 1000)} elapsed. Launching now stops this; Polaris redoes it by itself after the next Fortnite update.`; }, 1000);
+  show(mine);
+  logLine(`[setup] ${m.game}`);
+  try { await window.setup.mineStart(); }
+  catch (e) { const msg = e.message.replace(/^Error invoking remote method '[^']+': Error: /, ''); mining = false; clearInterval(mineTimer); showDone(dir, /GAME_RUNNING/.test(msg) ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed. ' : /LOW_DISK/.test(msg) ? 'This drive has less than 2 GB free, so Polaris will read the game files later. ' : ''); }
 }
 async function runUninstall() {
   show(progress); $('prog-title').textContent = 'Removing Polaris'; $('prog-sub').textContent = 'Just a moment.'; $('tip').textContent = '';
