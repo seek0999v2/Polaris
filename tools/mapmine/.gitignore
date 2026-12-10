@@ -1,0 +1,5 @@
+bin/
+obj/
+native/
+*.jsonl
+CUE4Parse/

@@ -1,0 +1,262 @@
+// Turns mapmine dumps of the Chapter 8 Season 1 "Infinite" system (plugin codename BrightCalm) into data/infinite/infinite.json.
+//   node tools/mapmine/build-infinite.cjs <dumpDir> [iconDir]
+// dumpDir holds, each written by `mapmine json` (see tools/mapmine/README.md, "Infinite"):
+//   bc-dump.json    the BrightCalm tables: DT_UI_BrightCalm_InfiniteLevelModifiers, DT_UI_BrightCalm_WorldModifiers(+Items, Categories),
+//                   DT_BrightCalm_WorldModifierData, DT_BrightCalm_ExoticLootTier, DT_BrightCalm_ExoticLootPackage, BrightCalmGameData,
+//                   BrightCalmChampionRewards, DT_BrightCalm_ChampionArrivalData, BrightCalmGameData_Override_{Solo,Duo,Squad},
+//                   LegendaryPOIGameData, LegendaryPOITagsTable, InfinitePOITags_Staggered_Table, ST_UI_BrightCalm_Gameplay, StrTable_BrightCalm_InfiniteWeapons
+//   wids.json       the 12 Infinite item definitions and their Legendary (SR) counterparts
+//   pkgitems.json   every item the loot packages reference (names for consumables)
+//   stats.json      TurtlePecanRangedWeapons(.uasset|_B.uasset)      athena-rw.json  Athena/Items/Weapons/AthenaRangedWeapons.uasset
+// iconDir holds the PNGs from `mapmine tex` (weapon icons + the BrightCalm UI icons); they are copied to data/infinite/icons.
+// Positions come from data/map/markers.json (tower doors, vault doors, vault chests, Infinite chests) and tools/mapmine/pois.json.
+const fs = require('fs'), path = require('path');
+const [, , dumpDir, iconDir] = process.argv;
+if (!dumpDir) { console.error('usage: node build-infinite.cjs <dumpDir> [iconDir]'); process.exit(1); }
+const ROOT = path.join(__dirname, '..', '..');
+const OUT = process.env.POLARIS_OUT ? path.join(process.env.POLARIS_OUT, 'infinite') : path.join(ROOT, 'data', 'infinite');
+const aesPath = process.env.POLARIS_AES || path.join(__dirname, 'aes.json');
+// inputs built earlier in the same run win over the app's bundled copies
+const firstOf = (...c) => c.find(f => f && fs.existsSync(f));
+const BUNDLED = process.env.POLARIS_BUNDLED || path.join(ROOT, 'data');
+const SPRITES_FILE = firstOf(process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'sprites', 'sprites.json'), path.join(BUNDLED, 'sprites', 'sprites.json'));
+const MARKERS_FILE = firstOf(process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'map', 'markers.json'), path.join(BUNDLED, 'map', 'markers.json'));
+const POIS_FILE = process.env.POLARIS_POIS || path.join(__dirname, 'pois.json');
+const build = fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '';
+
+// ---- helpers over mapmine json dumps ("## path" headers between JSON export arrays)
+const load = (file) => { const out = {}; let cur = null, buf = []; for (const line of fs.readFileSync(path.join(dumpDir, file), 'utf8').split('\n')) { if (line.startsWith('## ')) { if (cur) out[cur] = parse(buf); cur = line.slice(3).trim(); buf = []; } else buf.push(line); } if (cur) out[cur] = parse(buf); return out; };
+const parse = (buf) => { const t = buf.join('\n').trim(); if (!t || t.includes(' FAIL ')) return null; try { return JSON.parse(t); } catch { return null; } };
+const rowsOf = (exps) => { const dt = (exps || []).find(e => e.Rows); return dt ? dt.Rows : {}; };
+const curves = (exps) => { const o = {}; for (const e of exps || []) for (const [k, v] of Object.entries(e.Rows || {})) o[k] = v.Keys ? v.Keys.map(x => [x.Time, x.Value]) : v; return o; };
+const strings = (exps) => { const o = {}; for (const e of exps || []) if (e.StringTable) Object.assign(o, e.StringTable.KeysToEntries || {}); return o; };
+const txt = (v) => v == null ? '' : typeof v === 'string' ? v : (v.SourceString ?? v.LocalizedString ?? v.CultureInvariantString ?? '');
+const clean = (s) => String(s || '').replace(/\r?\n/g, ' ').replace(/\s+/g, ' ').trim();
+const assetName = (p) => (p || '').split('/').pop().split('.')[0];
+const at0 = (curve) => Array.isArray(curve) ? curve[0]?.[1] : curve;
+const r1 = (n) => Math.round(n * 10) / 10, r2 = (n) => Math.round(n * 100) / 100;
+const pct = (n) => Math.round(n * 1000) / 10;
+
+const dump = load('bc-dump.json'), wids = Object.assign(load('wids.json'), load('pkgitems.json'));
+const stats = Object.assign(load('stats.json'), fs.existsSync(path.join(dumpDir, 'athena-rw.json')) ? load('athena-rw.json') : {});
+const table = (re) => { const k = Object.keys(dump).find(p => re.test(p)); if (!k) throw new Error('missing table ' + re); return dump[k]; };
+const statTables = {}; for (const [p, exps] of Object.entries(stats)) statTables[assetName(p)] = rowsOf(exps);
+const statRow = (tbl, row) => (statTables[tbl] || {})[row] || Object.values(statTables).map(t => t[row]).find(Boolean) || null;
+
+// ---- items: every WID/AGID we know about, keyed by asset name
+const items = {};
+for (const [p, exps] of Object.entries(wids)) {
+  if (!exps) continue;
+  const e = exps.find(x => x.Properties && x.Properties.ItemName); if (!e) continue;
+  const pr = e.Properties;
+  const id = assetName(p);
+  const dl = pr.DataList || [];
+  const iconRef = (dl.find(d => d.Icon)?.Icon?.AssetPathName) || '';
+  items[id] = {
+    id, name: clean(txt(pr.ItemName)), desc: clean(txt(pr.ItemDescription)), short: clean(txt(pr.ItemShortDescription)),
+    statRow: pr.WeaponStatHandle?.RowName || pr.DamageStatHandle?.RowName || null, statTable: ((pr.WeaponStatHandle || pr.DamageStatHandle)?.DataTable?.ObjectName || '').replace(/.*'(.*)'/, '$1'),
+    ammo: assetName(pr.AmmoData?.AssetPathName || '').replace('AthenaAmmoData', ''),
+    iconAsset: assetName(iconRef), type: e.Type,
+  };
+}
+// explicit icon files for the Infinite items (the X variants carry no DataList icon; their Legendary twins do)
+const ICON = {
+  WID_Assault_TurtlePecan_Crownholder_Athena_X_mark: 'T_Icon_Weapons_Rifle_Crownholder_ui',
+  WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_X: 'T-Icon-Weapons-Rifle-AssaultPaprika',
+  WID_TurtlePecan_FastAR_X_EMP: 'T_Icon_Weapons_Rifle_FirstStrike_ui',
+  WID_DMR_TurtlePecan_Thermal_Athena_X: 'T_Icon_Weapons_Rifle_WallWarden_ui',
+  WID_TurtlePecan_Fang_Pistol_X: 'T_Icon_Weapons_Pistol_FillerGrunt',
+  WID_TurtlePecan_LastGaspPistol_EX: 'T_Icon_Weapons_Pistol_LastGaspPistol_ui',
+  WID_TurtlePecan_HammerDownSMG_Athena_X: 'T_Icon_Weapons_SMG_HammerDown_ui',
+  WID_Shotgun_LoopSiphon_Athena_X: 'T_Icon_Weapons_Shotgun_LoopSiphon_ui',
+  WID_Shotgun_TurtlePecan_ThunderPump_Athena_X: 'T-Icon-Weapons-CoreS23PumpShotgun',
+  WID_TurtlePecan_RicochetSlugShotgun_Athena_X: 'T_Icon_Weapons_Shotgun_TheGambit_RicochetSlug_ui',
+  WID_SMG_FirePetal_Athena_IX: 'T_Icon_Weapons_SMG_FirePetal',
+  AGID_SuingClock_X: 'T_UI_BloomingPledge_Suingclock_Main',
+};
+// Infinite item -> its Legendary counterpart (for the stat comparison)
+const TWIN = {
+  WID_Assault_TurtlePecan_Crownholder_Athena_X_mark: 'WID_Assault_TurtlePecan_Crownholder_Athena_SR',
+  WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_X: 'WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_SR',
+  WID_TurtlePecan_FastAR_X_EMP: 'WID_TurtlePecan_FastAR_SR',
+  WID_DMR_TurtlePecan_Thermal_Athena_X: 'WID_DMR_TurtlePecan_Thermal_Athena_SR',
+  WID_TurtlePecan_Fang_Pistol_X: 'WID_TurtlePecan_Fang_Pistol_SR',
+  WID_TurtlePecan_LastGaspPistol_EX: 'WID_TurtlePecan_LastGaspPistol_SR',
+  WID_TurtlePecan_HammerDownSMG_Athena_X: 'WID_TurtlePecan_HammerDownSMG_Athena_SR',
+  WID_Shotgun_LoopSiphon_Athena_X: 'WID_Shotgun_LoopSiphon_Athena_SR',
+  WID_Shotgun_TurtlePecan_ThunderPump_Athena_X: 'WID_Shotgun_TurtlePecan_ThunderPump_Athena_SR',
+  WID_TurtlePecan_RicochetSlugShotgun_Athena_X: 'WID_TurtlePecan_RicochetSlugShotgun_Athena_SR',
+  WID_SMG_FirePetal_Athena_IX: 'WID_SMG_FirePetal_Athena_SR',
+  AGID_SuingClock_X: 'AGID_SuingClock_SR',
+};
+const CLASS = (id) => /Assault|FastAR/.test(id) ? 'Assault rifle' : /DMR/.test(id) ? 'DMR' : /Pistol/.test(id) ? 'Pistol' : /SMG/.test(id) ? 'SMG' : /Shotgun/.test(id) ? 'Shotgun' : /SuingClock/.test(id) ? 'Gadget' : 'Weapon';
+const statsOf = (it) => {
+  const r = it && it.statRow ? statRow(it.statTable, it.statRow) : null; if (!r) return null;
+  const pellets = r.BulletsPerCartridge || 1;
+  return { damage: r.DmgPB, pellets, headshot: r.DamageZone_Critical, fireRate: r.FiringRate, magazine: r.ClipSize, reload: r2(r.ReloadTime), ammoPerShot: r.AmmoCostPerFire || 1, dps: r1(r.DmgPB * pellets * r.FiringRate), perShot: r1(r.DmgPB * pellets), structure: r.EnvDmgPB };
+};
+
+// ---- level table (DT_UI_BrightCalm_InfiniteLevelModifiers + WorldModifiers + WorldModifierItems)
+const modifiers = rowsOf(table(/UI_BrightCalm_WorldModifiers\.uasset/));
+const modItems = rowsOf(table(/BrightCalmGameplay_WorldModifierItems\.uasset/));
+const byTag = {}; for (const [k, r] of Object.entries(modifiers)) byTag[r.ModifierTag.TagName] = { key: k, text: clean(txt(r.ModifierDescription)) };
+const itemsByTag = {}; for (const r of Object.values(modItems)) (itemsByTag[r.ModifierTag.TagName] ||= []).push(r.ItemDefinitionId.PrimaryAssetName);
+const sprites = JSON.parse(fs.readFileSync(SPRITES_FILE, 'utf8'));
+const variantOf = (primaryName) => { const want = primaryName.replace(/Sprite_Variant_I$/, '_Variant_I'); for (const s of sprites.sprites) for (const v of s.variants) if (v.id === want) return { id: v.id, sprite: s.name, name: v.name || `${s.name} (Infinite)`, icon: v.icon, rarity: v.rarity || s.rarity, perk: v.perk?.name || s.perk?.name || null, perkDesc: v.perk?.desc || s.perk?.desc || null, dex: s.dex }; return { id: want, sprite: want, name: want, icon: null }; };
+const overshield = curves(table(/BrightCalmChampionRewards/))['ChampionArrivial.RegeneratingOvershieldAmount'];
+const levelRows = rowsOf(table(/InfiniteLevelModifiers/));
+const ladder = rowsOf(table(/BrightCalm_WorldModifierData/));
+const levels = Object.values(levelRows).sort((a, b) => a.InfiniteLevel - b.InfiniteLevel).map(r => {
+  const L = r.InfiniteLevel;
+  const tags = r.ModifierTags.map(t => t.TagName);
+  const pick = (cat) => tags.filter(t => t.includes(`.WorldModifier.${cat}.`));
+  const towers = ladder[L]?.ChampionVaultCount ?? Number((byTag[pick('Towers')[0]]?.text || '0').match(/\d+/)?.[0] || 0);
+  const temples = ladder[L]?.ChampionPOICount ?? Number((byTag[pick('InfiniteTemples')[0]]?.text || '0').match(/\d+/)?.[0] || 0);
+  const weaponTags = pick('Weapons'), spriteTags = pick('Sprites');
+  return {
+    level: L, maxShield: r.MaxShieldAmount, overshield: overshield.find(([t]) => t === L)?.[1] ?? null,
+    towersOpen: towers, templesOpen: temples, towersText: byTag[pick('Towers')[0]]?.text || '', templesText: byTag[pick('InfiniteTemples')[0]]?.text || '',
+    weapons: weaponTags.flatMap(t => itemsByTag[t] || []), weaponsText: weaponTags.map(t => byTag[t]?.text).filter(Boolean).join(', '),
+    sprites: spriteTags.flatMap(t => (itemsByTag[t] || []).map(variantOf)),
+  };
+});
+
+// ---- weapons: the 12 Infinite items with stats and their Legendary twins
+const unlockLevel = (id) => levels.find(l => l.weapons.includes(id))?.level ?? null;
+const weapons = Object.keys(TWIN).map(id => {
+  const it = items[id] || { id, name: id, desc: '' }; const twin = items[TWIN[id]] || {};
+  const w = { id, name: it.name, baseName: twin.name || it.name.replace(/^Infinite /, ''), class: CLASS(id), ammo: it.ammo || null, desc: it.desc, short: it.short || null, perk: it.desc, icon: ICON[id] ? ICON[id] + '.png' : null, unlockLevel: unlockLevel(id), uiText: levels.find(l => l.weapons.includes(id))?.weaponsText || '' };
+  w.stats = statsOf(it); w.legendary = { id: TWIN[id], name: twin.name || null, desc: twin.desc || null, stats: statsOf(twin) };
+  return w;
+}).sort((a, b) => (a.unlockLevel ?? 99) - (b.unlockLevel ?? 99) || a.name.localeCompare(b.name));
+const weaponName = (id) => items[id]?.name || id;
+
+// ---- loot: tiers + packages (DT_BrightCalm_ExoticLootTier / Package)
+const tiers = Object.values(rowsOf(table(/ExoticLootTier/))), packages = Object.values(rowsOf(table(/ExoticLootPackage/)));
+const pkg = (id) => packages.filter(p => p.LootPackageID === id && p.Weight > 0);
+const entryId = (p) => assetName(p.ItemDefinition?.AssetPathName) || (p.LootPackageCall || '').replace(/^LIST_Item_/, '') || null;
+const rarityOf = (id) => /HeroItems/.test(id) ? 'Boss item' : /_IX$|_X$|_X_|_EX$|_X_mark/.test(id) ? 'Infinite' : /_SR/.test(id) ? 'Legendary' : /_VR/.test(id) ? 'Epic' : /_R$/.test(id) ? 'Rare' : 'Other';
+const share = (rows) => { const tot = rows.reduce((a, p) => a + p.Weight, 0); return rows.map(p => ({ id: entryId(p), name: weaponName(entryId(p)), rarity: rarityOf(entryId(p)), weight: p.Weight, pct: pct(p.Weight / tot) })); };
+const byRarity = (list) => { const o = {}; for (const e of list) o[e.rarity] = r1((o[e.rarity] || 0) + e.pct); return o; };
+const tierOf = (group) => tiers.find(t => t.TierGroup === group);
+const drops = (t) => t ? [t.NumLootPackageDropsRange.X, Math.round(t.NumLootPackageDropsRange.Y * 100) / 100] : null;
+
+const perLevel = levels.map(({ level: L }) => {
+  const pedestal = share(pkg(`BrightCalm_Exotics_WL${L}_Package`));
+  const chest = share(pkg(`BrightCalm_EpicWeapons_WL${L}_Package`));
+  const vaultW = share(pkg(`BrightCalm_Reward_L${L}_Weapons`));
+  const floor = tiers.filter(t => t.TierGroup === `BrightCalm_FloorLoot_WL${L}`); const floorTot = floor.reduce((a, t) => a + t.Weight, 0);
+  const floorX = floor.filter(t => /Exotics/.test(t.LootPackage)).reduce((a, t) => a + t.Weight, 0);
+  const vt = tierOf(`BrightCalm_Reward_L${L}`);
+  return {
+    level: L,
+    pedestal: pedestal.map(e => ({ id: e.id, name: e.name, pct: e.pct })),
+    infiniteChest: { anyInfinite: r1(chest.filter(e => e.rarity === 'Infinite').reduce((a, e) => a + e.pct, 0)), items: chest.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })), epicPool: chest.filter(e => e.rarity === 'Epic').length },
+    vaultChest: { drops: drops(vt), weaponRolls: 2, rarity: byRarity(vaultW), pool: [...new Set(vaultW.filter(e => /^WID/.test(e.id)).map(e => e.name))] },
+    floorLoot: { infinitePct: pct(floorX / floorTot), items: pedestal.map(e => ({ id: e.id, name: e.name, pct: pct(floorX / floorTot * e.pct / 100) })) },
+  };
+});
+const poiPkg = (id, cat) => share(pkg(id).filter(p => p.LootPackageCategory === cat && /^WID|LIST_/.test(entryId(p) || '')));
+const poiChests = {
+  minor: { label: 'Infinite POI chest (small POI)', drops: drops(tierOf('BrightCalm_MinorIPOI')), slots: [poiPkg('BrightCalm_MinorIPOI_Package', 0), poiPkg('BrightCalm_MinorIPOI_Package', 1)].map(s => ({ rarity: byRarity(s), infinite: s.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })) })) },
+  major: { label: 'Infinite POI chest (large POI)', drops: drops(tierOf('BrightCalm_MajorIPOI')), slots: [poiPkg('BrightCalm_MajorIPOI_Package', 0), poiPkg('BrightCalm_MajorIPOI_Package', 1)].map(s => ({ rarity: byRarity(s), infinite: [] })) },
+  fishing: { label: 'Fishing spot inside an Infinite POI', drops: drops(tierOf('BrightCalm_MinorIPOI_FishingSpot')), slots: [poiPkg('BrightCalm_MinorIPOI_FishingSpot_Package', 0)].map(s => ({ rarity: byRarity(s), infinite: s.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })) })) },
+};
+const genericX = share(pkg('BrightCalm_EpicWeapons_Package'));
+const generic = { anyInfinite: r1(genericX.filter(e => e.rarity === 'Infinite').reduce((a, e) => a + e.pct, 0)), items: genericX.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })) };
+const vaultExtras = [...new Set(pkg('BrightCalm_Reward_L1_Package').filter(p => p.LootPackageCategory >= 2 && assetName(p.ItemDefinition?.AssetPathName)).map(p => weaponName(assetName(p.ItemDefinition.AssetPathName))))];
+
+// ---- places: towers (Infinite Ruins), temples (Infinity Vaults), Infinite chests, Infinite POIs
+const markers = JSON.parse(fs.readFileSync(MARKERS_FILE, 'utf8'));
+const pois = (JSON.parse(fs.readFileSync(POIS_FILE, 'utf8')).pois || []);
+const layer = (key) => { for (const g of markers.groups) for (const c of g.cats) if (c.key === key) return c.points; return []; };
+const dist = (a, b) => Math.hypot(a[0] - b.x, a[1] - b.y);
+const nearest = (pt, filter) => { let best = null; for (const p of pois) { if (!filter(p)) continue; const d = dist(pt, p); if (!best || d < best.d) best = { name: p.name, d }; } return best ? { name: best.name, metres: Math.round(best.d / 100) } : null; };
+const named = (p) => p.kind === 'named';
+const towers = layer('tower').map(pt => ({ x: pt[0], y: pt[1], near: nearest(pt, named) }));
+const templeSites = pois.filter(p => p.name === 'Infinity Vault');
+const doors = layer('vault'), vchests = layer('vault_chest');
+const temples = templeSites.map(site => ({ x: site.x, y: site.y, doors: doors.filter(d => dist(d, site) < 15000).length, chests: vchests.filter(d => dist(d, site) < 15000).length, near: nearest([site.x, site.y], named) }));
+const lockedChests = layer('infinite_chest').map(pt => [pt[0], pt[1]]);
+const tagNum = (t) => t.split('.').pop();
+const poiByTag = {}; for (const p of pois) if (/POI\.Generic/.test(p.tag)) poiByTag[tagNum(p.tag)] = p;
+const legendTags = rowsOf(table(/LegendaryPOITagsTable/)).Vega; const legendList = legendTags ? Object.values(legendTags)[0].map(t => tagNum(t.TagName)) : [];
+const staggered = rowsOf(table(/InfinitePOITags_Staggered/));
+const firstLevelFor = (tag) => { for (const [k, v] of Object.entries(staggered)) if (Object.values(v)[0].some(t => tagNum(t.TagName) === tag)) return Number(k); return null; };
+const lg = curves(table(/LegendaryPOIGameData/));
+const v = (k) => at0(lg[k]);
+// code name -> place, from the gameplay tables (each code name's values are read below)
+const POI_CODE = { '01': 'BarrierTown', '04': 'HomerunHomes', '02': 'Bluebell', '07': 'PepperFarms', '11': 'Cenote', '09': 'WaterTown' };
+const POI_EFFECT = {
+  BarrierTown: `Energy barriers you can raise for ${v('Default.LegendaryPoi.BarrierTown.ShieldDuration')} s (back after ${v('Default.LegendaryPoi.BarrierTown.ShieldRespawnDelay')} s), patrol drones that burst for ${v('Default.LegendaryPoi.BarrierTown.Drone.ExplosionPlayerDamage')} damage in a ${v('Default.LegendaryPoi.BarrierTown.Drone.ExplosionRadius') / 100} m radius, and a rift that throws you ${v('Default.LegendaryPoi.BarrierTown.Rift.TeleportHeight') / 100} m into the air.`,
+  HomerunHomes: `Goo that turns you invisible for ${v('Default.LegendaryPoi.HomerunHomes.Invis.Duration')} s.`,
+  Bluebell: `A giant flower that regenerates ${v('Default.LegendaryPoi.Bluebell.GiantFlower.ShieldRegen.Amount')} shield every ${v('Default.LegendaryPoi.Bluebell.GiantFlower.ShieldRegen.Period')} s and pings everyone within ${v('Default.LegendaryPoi.Bluebell.GiantFlower.PingRadius') / 100} m for ${v('Default.LegendaryPoi.Bluebell.GiantFlower.PingDuration')} s.`,
+  PepperFarms: `Spicy peppers: ${v('Default.LegendaryPoi.PepperFarms.SpicySpeedMult')}× speed for ${v('Default.LegendaryPoi.PepperFarms.SpicyTime')} s, and peppers that overheat after ${v('Default.LegendaryPoi.PepperFarms.OverheatTime')} s and blow up in an ${v('Default.LegendaryPoi.PepperFarms.ExplosionRadiusBase') / 100} m radius (${v('Default.LegendaryPoi.PepperFarms.BuildingDamage')} to builds, knocks players back). Infinite peppers are ${v('Default.LegendaryPoi.PepperFarms.ImmortalPepperScale')}× bigger.`,
+  WaterTown: `Flopper spawns that respawn every ${v('Default.LegendaryPoi.WaterTown.Flopper.RespawnMin')}–${v('Default.LegendaryPoi.WaterTown.Flopper.RespawnMax')} s with ${v('Default.LegendaryPoi.WaterTown.Flopper.UsesMin')}–${v('Default.LegendaryPoi.WaterTown.Flopper.UsesMax')} uses, geysers, and a launch that fires you ${v('Default.LegendaryPoi.WaterTown.WilliePete.LaunchHeight') / 100} m up.`,
+  Cenote: 'Changes its look when it turns Infinite; no extra gameplay rules are in the files for it.',
+};
+const infinitePois = legendList.map(tag => { const p = poiByTag[tag]; const code = POI_CODE[tag]; return { tag, name: p?.name || tag, x: p?.x ?? null, y: p?.y ?? null, code, fromLevel: firstLevelFor(tag), effect: POI_EFFECT[code] || '' }; }).sort((a, b) => (a.fromLevel ?? 99) - (b.fromLevel ?? 99) || a.name.localeCompare(b.name));
+
+// ---- mechanics constants (BrightCalmGameData and friends)
+const gd = curves(table(/BrightCalmGameData\.uasset/)), ar = curves(table(/ChampionArrivalData/));
+const g = (k) => at0(gd[k]);
+const split = (mode) => { const c = curves(table(new RegExp(`Override_${mode}`)))['BrightCalm.StormSplit.NumCirclesChance']; return c ? Object.fromEntries(c.filter(([n, p]) => p > 0).map(([n, p]) => [n, pct(p)])) : null; };
+const trackCurve = gd['BrightCalm.Crown.Tracking.WinsToRadius'] || [];
+const mechanics = {
+  invaderScale: g('BrightCalm.ChampionScale.Scale'),
+  markedOnLanding: { metres: g('BrightCalm.ChampionMarkingOnLand.Radius') / 100, seconds: g('BrightCalm.ChampionMarkingOnLand.Duration') },
+  tracking: { minLevel: g('BrightCalm.Crown.Tracking.MinWinsToBeTracked'), iconAtLevel: at0(gd['BrightCalm.Crown.Tracking.WinsToShowIcon']), radiusByLevel: Object.fromEntries(trackCurve.map(([l, r]) => [l, r / 100])) },
+  vaultDoorOpensAtMetres: g('BrightCalm.VaultDoors.OpeningDistance.Metres'),
+  vaultSpriteChestChance: pct(g('BrightCalm.Vault.SpriteVariantChestChance')),
+  stormSplit: { phase: g('BrightCalm.StormSplit.Phase'), maxZones: g('BrightCalm.StormSplit.NumSafeZones'), shrinkSeconds: g('BrightCalm.StormSplit.ShrinkTime'), circles: { solo: split('Solo'), duo: split('Duo'), trio: Object.fromEntries((gd['BrightCalm.StormSplit.NumCirclesChance'] || []).filter(([n, p]) => p > 0).map(([n, p]) => [n, pct(p)])), squad: split('Squad') } },
+  superAuraLevel: g('BrightCalm.SuperAura.LevelRequirement'),
+  xpBonus: pct(at0(curves(table(/BrightCalmChampionRewards/)).XPBonus)),
+  overshieldPerLevel: Object.fromEntries(overshield.map(([l, a]) => [l, a])),
+  invadersPerLobby: { solo: at0(ar['BrightCalm.ChampionArrival.SquadQuota_Solo']), duo: at0(ar['BrightCalm.ChampionArrival.SquadQuota_Duo']), trio: at0(ar['BrightCalm.ChampionArrival.SquadQuota_Trio']), squad: at0(ar['BrightCalm.ChampionArrival.SquadQuota_Squad']) },
+  infinitePoisPerMatch: { min: v('Default.LegendaryPoi.MinLocations'), max: v('Default.LegendaryPoi.MaxLocations'), lootUpgrade: pct(v('Default.LegendaryPoi.UpgradePercent')), chestThreshold: v('Default.LegendaryPoi.NumChestThreshold') },
+  stormFlip: { radiusMetres: g('BrightCalm.InfinitePOI.StormFlip.MaxSize') / 100, lifeSeconds: g('BrightCalm.InfinitePOI.StormFlip.ZoneLifeTime') },
+  landingShockwave: g('BrightCalm.Arrival.Landing.Explosion.Enable') === 1,
+  defaultLoadout: pkg('BrightCalm_Default_Package').length,
+  victoryGraceSeconds: g('BrightCalm.Victory.GracePeriod'),
+};
+const ui = strings(table(/ST_UI_BrightCalm_Gameplay/)), sw = strings(table(/StrTable_BrightCalm_InfiniteWeapons/));
+
+// ---- what Epic published (not in the game files): the Infinite Royale elimination track and the live rules as of the first week.
+const PRESS = {
+  rewards: [
+    { at: 10, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 20, name: 'Loading Screen', kind: 'Loading screen' }, { at: 30, name: 'Infinite Anchor', kind: 'Anchor' },
+    { at: 40, name: 'Rebloomed Night Rose', kind: 'Outfit' }, { at: 50, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 60, name: "Broken Demon's Chains", kind: 'Back Bling' },
+    { at: 70, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 80, name: 'Night Rose: Infinite Bloom', kind: 'Outfit style' }, { at: 90, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 100, name: 'Radiant Thorns', kind: 'Pickaxe' },
+  ],
+  rewardsUnit: 'eliminations in Infinite Royale',
+  rules: [
+    'Win a Battle Royale match and you become an Infinite. Your next match is an invasion: you drop into a lobby already in progress as a marked, slightly larger target.',
+    'Every win raises your Infinite level by one, up to 10. Your level is the world level of the match you invade: it decides which Infinite weapons, sprites, towers and temples the lobby gets.',
+    'Lose and your run ends. An Infinite Anchor saves one run: activate the Anchor Gizmo before you are eliminated and you keep your level.',
+    'Infinite weapons and Infinite sprite variants drop as loot in that lobby. Everyone can pick them up and use them. Only one Infinite item can be carried at a time, except with Fin at max level, which allows two.',
+    'Mjolnir is Infinite-only: only the Infinite can wield it.',
+    'Infinite POIs take on new rules while an Infinite is in the lobby, and the chests inside roll from richer tables.',
+    'The storm can split into several safe zones from phase 4, so two groups can fight on without meeting.',
+  ],
+};
+
+const out = {
+  build, extracted: new Date().toISOString().slice(0, 10), source: 'Fortnite game files (plugin BrightCalm) read with CUE4Parse; Epic press for the rewards track and rules',
+  season: { name: 'Chapter 8 Season 1: Fortnite Infinite', codename: 'BrightCalm', started: '2026-11-29' },
+  counts: { levels: levels.length, weapons: weapons.length, sprites: levels.reduce((a, l) => a + l.sprites.length, 0), towers: towers.length, temples: temples.length, lockedChests: lockedChests.length, infinitePois: infinitePois.length },
+  levels, weapons, perLevel,
+  loot: { poiChests, anyWorldLevel: generic, vaultExtras, lockedChestDrops: drops(tierOf('BrightCalm_LockedChest_Epic')) },
+  places: { frame: markers.frame, towers, temples, lockedChests, infinitePois },
+  mechanics,
+  strings: { anchor: txt(ui.RunSaverMatchStartNotification), saved: txt(ui.RunSaverEliminationSaved), invasion: txt(ui.EntranceHeaderInvasion), showdown: txt(ui.EntranceHeaderShowdown), locked: txt(sw.NotYetWorthy) },
+  press: PRESS,
+};
+
+fs.mkdirSync(path.join(OUT, 'icons'), { recursive: true });
+if (iconDir) {
+  const want = new Set([...Object.values(ICON), 'T_UI_Icon_BrightCalm', 'T_UI_Icon_BrightCalm_Weapons', 'T_UI_Icon_BrightCalm_Tower', 'T_UI_Icon_Tower', 'T_UI_Icon_Sprite', 'T_UI_BrightCalm_RunSaverGizmo']);
+  for (const f of fs.readdirSync(iconDir)) { const n = f.replace(/\.png$/, ''); if (want.has(n)) fs.copyFileSync(path.join(iconDir, f), path.join(OUT, 'icons', f)); }
+}
+for (const w of weapons) if (w.icon && !fs.existsSync(path.join(OUT, 'icons', w.icon))) { console.warn('icon missing: ' + w.icon); w.icon = null; }
+fs.writeFileSync(path.join(OUT, 'infinite.json'), JSON.stringify(out, null, 1));
+console.log(`infinite.json: ${levels.length} levels, ${weapons.length} weapons, ${towers.length} towers, ${temples.length} temples, ${lockedChests.length} locked chests, ${infinitePois.length} Infinite POIs, build ${build}`);

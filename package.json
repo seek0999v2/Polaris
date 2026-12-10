@@ -1,0 +1,86 @@
+{
+  "name": "polaris-fortnite",
+  "productName": "Polaris",
+  "version": "0.1.0",
+  "description": "Polaris: an unofficial Fortnite companion. Item shop, cosmetics, player stats, datamined map, sprites, Infinite and patch-by-patch updates.",
+  "author": "seek0",
+  "homepage": "https://github.com/seek0999v2/polaris",
+  "repository": "github:seek0999v2/polaris",
+  "bugs": "https://github.com/seek0999v2/polaris/issues",
+  "license": "SEE LICENSE IN LICENSE",
+  "main": "src/main/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "dist": "electron-builder --win portable"
+  },
+  "build": {
+    "appId": "app.polaris.fortnite",
+    "productName": "Polaris",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "data/**/*",
+      "build/icon.png",
+      "build/icon.ico",
+      "build/license.txt",
+      "package.json",
+      "LICENSE",
+      "THIRD-PARTY.txt",
+      "!**/*.md"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "artifactName": "Polaris-Setup-${version}.${ext}",
+    "extraMetadata": {
+      "productName": "Polaris"
+    },
+    "portable": {
+      "artifactName": "Polaris-Setup-${version}.${ext}",
+      "requestExecutionLevel": "user",
+      "unpackDirName": "polaris-setup",
+      "splashImage": "build/splash.bmp"
+    },
+    "extraResources": [
+      {
+        "from": "tools/mapmine/publish",
+        "to": "mapmine",
+        "filter": [
+          "**/*",
+          "!*.pdb",
+          "!createdump.exe"
+        ]
+      },
+      {
+        "from": "tools/mapmine",
+        "to": "mapmine/scripts",
+        "filter": [
+          "pipeline.cjs",
+          "build-layers.cjs",
+          "build-sprites.cjs",
+          "build-infinite.cjs",
+          "build-updates.cjs",
+          "pois.json",
+          "weapon-names.json"
+        ]
+      }
+    ]
+  },
+  "devDependencies": {
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "three": "^0.187.0"
+  },
+  "type": "module"
+}

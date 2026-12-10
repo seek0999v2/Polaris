@@ -1,0 +1,342 @@
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor } = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+
+const API = 'https://fortnite-api.com';
+const APP_NAME = 'Polaris';
+const ICON = path.join(__dirname, '..', '..', 'build', 'icon.png');
+// One fixed data folder (AppData/Roaming/polaris-fortnite) so the uninstaller can offer to remove it. Older builds used the product name.
+const dataDir = process.env.POLARIS_DATA_DIR ? path.resolve(process.env.POLARIS_DATA_DIR) : path.join(app.getPath('appData'), 'polaris-fortnite');
+try { const old = path.join(app.getPath('appData'), 'Polaris Fortnite'); if (!fs.existsSync(dataDir) && fs.existsSync(old)) fs.renameSync(old, dataDir); } catch { /* keep going with a fresh folder */ }
+app.setPath('userData', dataDir);
+let win = null;
+let tray = null;
+let quitting = false;
+
+// ---------- persistent store ----------
+const storePath = () => path.join(app.getPath('userData'), 'store.json');
+let store = null;
+function loadStore() {
+  if (store) return store;
+  // the file is written through a temp name, and the last good copy is kept as .bak, so a crash mid-write never costs the wishlist or collection
+  for (const f of [storePath(), storePath() + '.bak']) { try { const j = JSON.parse(fs.readFileSync(f, 'utf8')); if (j && typeof j === 'object') { store = j; if (f !== storePath()) console.error('store.json was unreadable, recovered from backup'); return store; } } catch { /* try the next */ } }
+  store = {};
+  return store;
+}
+function saveStore() {
+  const file = storePath(); fs.mkdirSync(path.dirname(file), { recursive: true });
+  const body = JSON.stringify(loadStore(), null, 2);
+  fs.writeFileSync(file + '.tmp', body);
+  try { if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak'); } catch { /* best effort */ }
+  fs.renameSync(file + '.tmp', file);
+}
+const get = (k, d) => (loadStore()[k] === undefined ? d : loadStore()[k]);
+const set = (k, v) => { loadStore()[k] = v; saveStore(); };
+
+// ---------- API with disk cache ----------
+const cacheDir = () => path.join(app.getPath('userData'), 'cache');
+function cacheFile(p) { return path.join(cacheDir(), encodeURIComponent(p) + '.json'); }
+
+async function apiGet(p, { auth = false, ttl = 0, fresh = false } = {}) {
+  const file = cacheFile(p);
+  if (ttl > 0 && !fresh) {
+    try {
+      const st = await fsp.stat(file);
+      if (Date.now() - st.mtimeMs < ttl) return JSON.parse(await fsp.readFile(file, 'utf8'));
+    } catch { /* no cache */ }
+  }
+  const headers = { 'User-Agent': 'PolarisFortnite/0.1' };
+  if (auth) {
+    const key = get('apiKey', '');
+    if (!key) throw new Error('NO_API_KEY');
+    headers.Authorization = key;
+  }
+  const res = await fetch(API + p, { headers });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(body.error || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  if (ttl > 0) {
+    await fsp.mkdir(cacheDir(), { recursive: true });
+    await fsp.writeFile(file, JSON.stringify(body));
+  }
+  return body;
+}
+
+// ---------- notifications ----------
+function notify(title, body, navTo) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, icon: ICON });
+  if (navTo) n.on('click', () => { showWindow(); win?.webContents.send('nav', navTo); });
+  n.show();
+}
+
+// ---------- background refresh: keeps the data current and notices new builds ----------
+const MIN = 60 * 1000;
+function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
+const parseBuild = (b) => (/Release-([\d.]+)/.exec(b || '') || [])[1] || b || '';
+const WATCH = {
+  shop:  { path: '/v2/shop?responseFlags=4', every: 10 * MIN, fp: d => hash((d.data?.entries || []).map(e => e.offerId).sort().join(',')) },
+  new:   { path: '/v2/cosmetics/new?responseFlags=4', every: 30 * MIN, fp: d => `${d.data?.build}|${d.data?.hashes?.all}` },
+  build: { path: '/v2/aes', every: 10 * MIN, fp: d => `${d.data?.build}|${d.data?.mainKey || ''}` },
+};
+const lastRun = {};
+let refreshing = null;
+function refresh(force = false, kinds = Object.keys(WATCH)) {
+  if (refreshing) return refreshing;
+  refreshing = (async () => {
+    const changed = [];
+    const fps = get('fingerprints', {});
+    const checked = get('checked', {});
+    for (const kind of kinds) {
+      const w = WATCH[kind];
+      if (!force && lastRun[kind] && Date.now() - lastRun[kind] < w.every) continue;
+      lastRun[kind] = Date.now();
+      try {
+        const data = await apiGet(w.path, { ttl: w.every, fresh: true });
+        const fp = w.fp(data);
+        checked[kind] = Date.now();
+        if (kind === 'new' && !get('lastAdditions', '')) set('lastAdditions', data.data?.lastAdditions?.all || '');
+        if (fps[kind] && fps[kind] !== fp) { changed.push(kind); await onChanged(kind, data, fps[kind]); }
+        fps[kind] = fp;
+      } catch (e) { console.error('refresh', kind, e.message); }
+    }
+    set('fingerprints', fps); set('checked', checked);
+    if (changed.length) win?.webContents.send('data:changed', changed);
+    return { changed, checked };
+  })();
+  return refreshing.finally(() => { refreshing = null; });
+}
+
+async function onChanged(kind, data, prevFp) {
+  if (kind === 'shop') { checkWishlist(); return; }
+  if (kind !== 'build' && kind !== 'new') return;
+  const build = data.data?.build;
+  const prevBuild = prevFp.split('|')[0];
+  if (build && build !== prevBuild && get('notifyBuilds', true)) {
+    const nb = get('notifiedBuilds', {});
+    if (!nb[build]) {
+      nb[build] = Date.now(); set('notifiedBuilds', nb);
+      notify(`Fortnite ${parseBuild(build)} is live`, 'A new build was detected. New cosmetics show up under Cosmetics as they land.', 'cosmetics');
+    }
+  }
+  if (kind === 'new') {
+    const prevAdd = get('lastAdditions', '');
+    const nowAdd = data.data?.lastAdditions?.all || '';
+    if (prevAdd && nowAdd > prevAdd && get('notifyNew', true)) {
+      const items = Object.values(data.data?.items || {}).flat().filter(x => (x.added || '') > prevAdd);
+      if (items.length) notify(`${items.length} new cosmetic${items.length === 1 ? '' : 's'} added`, items.slice(0, 5).map(x => x.name || x.title).filter(Boolean).join(', ') + (items.length > 5 ? '…' : ''), 'cosmetics');
+    }
+    set('lastAdditions', nowAdd);
+  }
+}
+
+// ---------- wishlist alerts ----------
+function matchWishlist(entries, ids) {
+  const want = new Set(ids);
+  const hits = [];
+  const seen = new Set();
+  for (const e of entries) for (const it of e.brItems || []) {
+    if (want.has(it.id) && !seen.has(it.id)) { seen.add(it.id); hits.push(it); }
+  }
+  return hits;
+}
+
+async function checkWishlist() {
+  try {
+    const ids = get('wishlist', []).map(w => w.id);
+    if (ids.length === 0) return;
+    const shop = await apiGet('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000 });
+    const date = shop.data.date;
+    const notified = get('notified', {});
+    const hits = matchWishlist(shop.data.entries, ids).filter(it => notified[it.id] !== date);
+    if (hits.length === 0) return;
+    for (const it of hits) notified[it.id] = date;
+    set('notified', notified);
+    notify(hits.length === 1 ? `${hits[0].name} is in the Item Shop` : `${hits.length} wishlisted items are in the shop`, hits.map(h => h.name).join(', '), 'shop');
+  } catch (e) { console.error('wishlist check failed', e.message); }
+}
+
+function scheduleChecks() {
+  refresh(true).then(checkWishlist);
+  setInterval(() => refresh(), 5 * MIN);
+  setInterval(checkWishlist, 15 * MIN);
+  powerMonitor.on('resume', () => setTimeout(() => refresh(true), 5000));
+  const msToRotation = () => {
+    const n = new Date();
+    return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime() + 8 * 1000;
+  };
+  // At the reset, keep asking until the API actually serves the new shop (it can lag the hour by a minute or two).
+  const arm = () => setTimeout(async () => {
+    try {
+      const before = get('fingerprints', {}).shop || '';
+      for (let i = 0; i < 40; i++) {
+        const r = await refresh(true, ['shop']).catch(() => ({}));
+        if (r.changed?.includes('shop') || (get('fingerprints', {}).shop || '') !== before) break;
+        await new Promise(res => setTimeout(res, 15 * 1000));
+      }
+      await checkWishlist().catch?.(() => {}); win?.webContents.send('rotation');
+    } catch (e) { console.error('rotation check', e.message); }
+    arm();
+  }, msToRotation());
+  arm();
+}
+
+// ---------- window & tray ----------
+function showWindow() {
+  if (!win) createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1320, height: 860, minWidth: 980, minHeight: 640,
+    backgroundColor: '#141821',
+    title: APP_NAME,
+    icon: ICON,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#141821', symbolColor: '#ffffff', height: 45 },
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.on('close', (e) => {
+    if (!quitting && get('closeToTray', true)) { e.preventDefault(); win.hide(); }
+  });
+  win.on('closed', () => { win = null; });
+  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+}
+
+function createTray() {
+  const img = nativeImage.createFromPath(ICON).resize({ width: 16, height: 16 });
+  tray = new Tray(img);
+  tray.setToolTip(APP_NAME);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Polaris: Fortnite', click: showWindow },
+    { label: 'Check for updates now', click: () => refresh(true).then(checkWishlist) },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('click', showWindow);
+  tray.on('double-click', showWindow);
+}
+
+// ---------- IPC ----------
+ipcMain.handle('store:get', (_e, k, d) => get(k, d));
+ipcMain.handle('store:set', (_e, k, v) => { set(k, v); return true; });
+ipcMain.handle('api:get', async (_e, p, opts) => {
+  try { return { ok: true, data: await apiGet(p, opts) }; }
+  catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
+});
+ipcMain.handle('api:clearCache', async () => { await fsp.rm(cacheDir(), { recursive: true, force: true }); return true; });
+ipcMain.handle('open', (_e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });
+ipcMain.handle('notify', (_e, title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); });
+ipcMain.handle('wishlist:check', checkWishlist);
+ipcMain.handle('refresh:now', () => refresh(true));
+ipcMain.handle('refresh:status', () => ({ checked: get('checked', {}), build: (get('fingerprints', {}).build || '').split('|')[0] }));
+ipcMain.handle('app:version', () => app.getVersion());
+// user map layers: any JSON in userData/map-layers becomes a toggleable layer on the Map page
+const layersDir = () => path.join(app.getPath('userData'), 'map-layers');
+const LAYER_README = `Polaris map layers
+==================
+Drop .json files in this folder and they show up as layers on the Map page.
+
+Format (world coordinates in Unreal units, the same ones Fortnite uses internally):
+{
+  "name": "Chests",
+  "color": "#ffc24d",
+  "points": [
+    { "x": 12345, "y": -67890, "z": 300, "name": "Chest", "desc": "On the roof" }
+  ]
+}
+A bare array of points also works. x/y are required, everything else is optional.
+`;
+ipcMain.handle('map:markers', () => datamine.load('map'));
+ipcMain.handle('map:layers', async () => {
+  const out = [];
+  try {
+    const dir = layersDir(); await fsp.mkdir(dir, { recursive: true });
+    for (const f of (await fsp.readdir(dir)).filter(f => f.toLowerCase().endsWith('.json'))) {
+      try {
+        const j = JSON.parse(await fsp.readFile(path.join(dir, f), 'utf8'));
+        const pts = Array.isArray(j) ? j : (j.points || j.markers || []);
+        out.push({ file: f, name: j.name || f.replace(/.json$/i, ''), color: j.color || '#3fe3c5', points: pts.filter(q => Number.isFinite(+q.x) && Number.isFinite(+q.y)).map(q => ({ x: +q.x, y: +q.y, z: +q.z || 0, name: q.name || '', desc: q.desc || q.description || '' })) });
+      } catch (e) { console.error('layer', f, e.message); }
+    }
+  } catch (e) { console.error('layers', e.message); }
+  return out;
+});
+ipcMain.handle('map:openLayers', async () => {
+  const dir = layersDir(); await fsp.mkdir(dir, { recursive: true });
+  const readme = path.join(dir, 'README.txt');
+  try { await fsp.access(readme); } catch { await fsp.writeFile(readme, LAYER_README); }
+  shell.openPath(dir); return dir;
+});
+ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
+ipcMain.handle('sprites:data', () => datamine.load('sprites'));
+ipcMain.handle('infinite:data', () => datamine.load('infinite'));
+ipcMain.handle('updates:data', () => datamine.load('updates'));
+ipcMain.handle('app:openUserData', () => { shell.openPath(app.getPath('userData')); return app.getPath('userData'); });
+// wipe everything Polaris keeps on this PC (settings, wishlist, collection, cache) and quit
+ipcMain.handle('app:deleteUserData', async () => {
+  const dir = app.getPath('userData'); quitting = true;
+  try { await fsp.rm(dir, { recursive: true, force: true }); } catch (e) { console.error('delete data', e.message); }
+  app.exit(0);
+});
+
+async function browseGame() {
+  const { dialog } = require('electron');
+  const r = await dialog.showOpenDialog(win, { title: 'Pick your Fortnite folder (the one that contains FortniteGame)', properties: ['openDirectory'] });
+  if (r.canceled || !r.filePaths[0]) return null;
+  const n = require('./game.cjs').normalizeGameDir(r.filePaths[0]);
+  if (!n) return { error: 'NOT_FORTNITE' };
+  return datamine.setGame(n);
+}
+
+// Datamine: keep map / sprites / Infinite / updates in step with the installed game
+const datamine = require('./datamine.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify: (title, body) => { if (get('notifyBuilds', true) && Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); } });
+ipcMain.handle('datamine:status', () => datamine.status());
+ipcMain.handle('datamine:start', (_e, opts) => datamine.start(opts || {}));
+ipcMain.handle('datamine:cancel', () => datamine.cancel());
+ipcMain.handle('datamine:setAuto', (_e, on) => datamine.setAuto(on));
+ipcMain.handle('datamine:setGame', (_e, dir) => datamine.setGame(dir));
+ipcMain.handle('datamine:browseGame', browseGame);
+ipcMain.handle('datamine:openFolder', () => { const d = datamine.folder(); try { fs.mkdirSync(d, { recursive: true }); } catch { /* fine */ } shell.openPath(d); return d; });
+app.on('will-quit', () => { datamine.cancel(); });
+
+if (process.platform === 'win32') app.setAppUserModelId('app.polaris.fortnite');
+
+const setup = require('./setup.cjs');
+// New-version check: GitHub release of this repository, every 6 hours and on demand
+const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify });
+ipcMain.handle('release:check', () => release.check(true));
+ipcMain.handle('release:latest', () => release.latest());
+
+const SETUP_MODE = setup.mode();
+if (SETUP_MODE) {
+  // The downloaded exe installing itself, or the installed copy removing itself. A running Polaris sees the
+  // {setup:true} lock data and closes so its files can be replaced.
+  app.requestSingleInstanceLock({ setup: true });
+  app.whenReady().then(() => setup.open(SETUP_MODE));
+  app.on('window-all-closed', () => app.exit(0));
+} else {
+  const gotLock = app.requestSingleInstanceLock({ setup: false });
+  if (!gotLock) { console.error('Another instance is running; exiting.'); app.quit(); }
+  else {
+    app.on('second-instance', (_e, _argv, _cwd, data) => { if (data && data.setup) { quitting = true; app.quit(); } else showWindow(); });
+    app.whenReady().then(() => {
+      createWindow();
+      createTray();
+      scheduleChecks();
+      datamine.schedule();
+      release.schedule();
+      if (setup.isInstalledCopy()) { try { app.setAsDefaultProtocolClient('polaris'); } catch { /* not critical */ } }
+    });
+    app.on('window-all-closed', (e) => { /* keep alive in tray */ });
+    app.on('before-quit', () => { quitting = true; });
+  }
+}

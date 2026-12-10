@@ -1,0 +1,45 @@
+Polaris - an unofficial Fortnite companion
+==========================================
+
+Polaris is free, fan-made, source-available software. You may install
+it, use it and share unmodified copies of it. You may not change it,
+sell it or put ads in it. The full terms are in the LICENSE file that
+ships with the app and in the source repository.
+
+Polaris is not affiliated with, sponsored by or endorsed by Epic Games,
+Inc. Portions of the materials used are trademarks and/or copyrighted
+works of Epic Games, Inc. All rights reserved by Epic. This material is
+not official and is not endorsed by Epic.
+
+Fortnite and its logos, characters, map, icons and artwork are the
+property of Epic Games, Inc. Polaris shows some of that artwork (map
+texture, item and sprite icons) the way a wiki or guide does, under
+Epic's Fan Content Policy:
+https://www.epicgames.com/site/en-US/fan-art-policy
+Polaris is non-commercial: it is not sold, carries no ads and unlocks
+nothing for money.
+
+What Polaris stores on this PC
+------------------------------
+Your settings, wishlist, map pins, map settings and sprite collection
+live in %APPDATA%\polaris-fortnite, together with a short-lived cache
+of shop and cosmetics data from fortnite-api.com and the data Polaris
+reads from your own Fortnite install. Nothing is uploaded anywhere.
+When you uninstall Polaris you are asked whether to delete that folder
+too.
+
+Live shop, cosmetics, news and stats come from fortnite-api.com, a
+third-party service with its own terms. Player stats need your own
+free API key, which you enter in Settings and which stays on this PC.
+
+Polaris checks GitHub once in a while for a newer version and tells
+you when one exists. It never installs anything on its own.
+
+Polaris License 1.0 (summary)
+-----------------------------
+You may: install and run Polaris, read its source, and share unmodified
+copies free of charge with this license attached.
+You may not: modify Polaris or build on it, distribute changed copies,
+sell it, charge for it, add advertising, remove its name or notices, or
+present it as your own or as official.
+Polaris is provided "as is", without warranty of any kind.

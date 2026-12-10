@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data: blob: file:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self' https:; media-src https: blob:">
+<title>Polaris</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="header"><div class="header-bg"></div>
+  <div class="header-logo" data-page="shop"><svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="hl-g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#7df9ff"/><stop offset="0.5" stop-color="#2cc9e8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path fill="url(#hl-g)" d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg>Polaris</div>
+  <nav class="header-menu"><span id="nav-ind"></span>
+    <button class="nav-item nav" data-page="shop">Shop</button>
+    <button class="nav-item nav" data-page="cosmetics">Cosmetics</button>
+    <button class="nav-item nav" data-page="map">Map</button>
+    <button class="nav-item nav" data-page="sprites">Sprites</button>
+    <button class="nav-item nav" data-page="infinite">Infinite</button>
+    <button class="nav-item nav" data-page="updates">Updates</button>
+  </nav>
+  <button class="header-star nav" data-page="wishlist" title="Wishlist">★<span id="wl-count" class="badge"></span></button>
+  <button class="nav-item nav" data-page="settings" title="Settings" style="-webkit-app-region:no-drag;margin-right:140px">⚙</button>
+</header>
+<div id="update-bar" class="hidden"></div>
+<main id="content"><div id="page"></div></main>
+<div id="modal" class="hidden"><div id="modal-card"></div></div>
+<div id="toast"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

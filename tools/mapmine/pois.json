@@ -1,0 +1,314 @@
+{
+ "source": "Vega_Terrain_FrontEndMapMarkers (game files) + warm-up player starts",
+ "pois": [
+  {
+   "name": "Infinity Vault",
+   "x": 68944,
+   "y": -24432,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.24"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -65536,
+   "y": -54272,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.04"
+  },
+  {
+   "name": "The Bad Turn",
+   "x": 62144,
+   "y": 14624,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.11"
+  },
+  {
+   "name": "Wally's Repairs",
+   "x": 71672,
+   "y": -47784,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.12"
+  },
+  {
+   "name": "Infinity Vault",
+   "x": 28208,
+   "y": 51024,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.25"
+  },
+  {
+   "name": "Bluebell Bluffs",
+   "x": -42382,
+   "y": 85169,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.02"
+  },
+  {
+   "name": "Snow Abode",
+   "x": 28728,
+   "y": -97536,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.09"
+  },
+  {
+   "name": "Burdies",
+   "x": 62337,
+   "y": 35507,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.03"
+  },
+  {
+   "name": "Biters Bay",
+   "x": -85578,
+   "y": -72993,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.05"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -23040,
+   "y": 48640,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.02"
+  },
+  {
+   "name": "Ruins Reef",
+   "x": -92231,
+   "y": -34277,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.11"
+  },
+  {
+   "name": "Immobile Home",
+   "x": 48752,
+   "y": -50264,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.10"
+  },
+  {
+   "name": "Pitcher's Pit",
+   "x": 20981,
+   "y": 43212,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.04"
+  },
+  {
+   "name": "Infinity Vault",
+   "x": -78728,
+   "y": 9432,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.27"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -2560,
+   "y": -87552,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.05"
+  },
+  {
+   "name": "Big Bullseye",
+   "x": -12392,
+   "y": -15184,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.21"
+  },
+  {
+   "name": "Ripe Retreat",
+   "x": -43704,
+   "y": -95038,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.14"
+  },
+  {
+   "name": "Infinity Vault",
+   "x": -34960,
+   "y": 84248,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.26"
+  },
+  {
+   "name": "The Hideaway",
+   "x": -23416,
+   "y": 18720,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.20"
+  },
+  {
+   "name": "Flaming Fields",
+   "x": -97160,
+   "y": 10339,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.07"
+  },
+  {
+   "name": "Terra-Bull Tractors",
+   "x": -54104,
+   "y": -10984,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.15"
+  },
+  {
+   "name": "Butter Barn",
+   "x": -70736,
+   "y": 22200,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.18"
+  },
+  {
+   "name": "Carl's Castle",
+   "x": 5392,
+   "y": 81216,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.14"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -68096,
+   "y": 53248,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.01"
+  },
+  {
+   "name": "Wallside Watch",
+   "x": 76610,
+   "y": -13642,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.01"
+  },
+  {
+   "name": "Hungry Heights",
+   "x": -42478,
+   "y": 23759,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.13"
+  },
+  {
+   "name": "Slurp Station",
+   "x": 51035,
+   "y": -76409,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.08"
+  },
+  {
+   "name": "Infinity Vault",
+   "x": 12128,
+   "y": -93368,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.23"
+  },
+  {
+   "name": "Peely's Point",
+   "x": -35494,
+   "y": -38447,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.06"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": 45056,
+   "y": -36864,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.06"
+  },
+  {
+   "name": "Signal Summit",
+   "x": 1017,
+   "y": -113174,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.10"
+  },
+  {
+   "name": "Sunsoak Power Facility",
+   "x": -20280,
+   "y": -80120,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.13"
+  },
+  {
+   "name": "Bluebell Cape",
+   "x": -76976,
+   "y": 86776,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.22"
+  },
+  {
+   "name": "Banana Sands",
+   "x": -78344,
+   "y": -104792,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.16"
+  },
+  {
+   "name": "Weeping Waters",
+   "x": 11583,
+   "y": -69990,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.09"
+  },
+  {
+   "name": "Infinity Vault",
+   "x": -88504,
+   "y": -27880,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.28"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -13384,
+   "y": -33792,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.07"
+  },
+  {
+   "name": "Last Point",
+   "x": -117376,
+   "y": -28392,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.17"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": -31232,
+   "y": 1536,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.03"
+  },
+  {
+   "name": "Rifted Relics",
+   "x": 27731,
+   "y": -11760,
+   "kind": "named",
+   "tag": "Athena.Location.POI.Generic.12"
+  },
+  {
+   "name": "Smol Beans",
+   "x": -8128,
+   "y": 30264,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.19"
+  },
+  {
+   "name": "Infinite Ruins",
+   "x": 44544,
+   "y": 5632,
+   "kind": "landmark",
+   "tag": "Athena.Location.UnNamedPOI.Landmark.08"
+  },
+  {
+   "name": "Spawn island",
+   "x": -218007,
+   "y": 172257,
+   "kind": "island",
+   "tag": "warmup"
+  },
+  {
+   "name": "Fishing boats",
+   "x": -150600,
+   "y": 12600,
+   "kind": "landmark",
+   "tag": "boats",
+   "note": "Three anchored boats off the west coast, past the edge of the in-game minimap: two guaranteed chests, ammo, fishing rods, slurp barrels, a launch pad and fishing spots."
+  }
+ ]
+}

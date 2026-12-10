@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>Polaris setup</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="setup.css">
+</head>
+<body class="su-body">
+<div class="su-frame">
+  <aside class="su-side">
+    <div class="su-stars" aria-hidden="true"></div>
+    <div class="su-brand">
+      <svg viewBox="0 0 512 512" aria-hidden="true"><defs><linearGradient id="su-g" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#7df9ff"/><stop offset="0.5" stop-color="#2cc9e8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path fill="url(#su-g)" d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg>
+      <div class="su-word">Polaris</div>
+      <div class="su-tag">Unofficial Fortnite companion</div>
+    </div>
+    <ul class="su-feats" id="feats">
+      <li><b>Item shop and cosmetics</b><span>Live, with history and wishlist alerts</span></li>
+      <li><b>The island, datamined</b><span>Every chest, NPC, car and sprite chest</span></li>
+      <li><b>Sprites locker</b><span>Track every variant and what's unvaulted</span></li>
+      <li><b>Yours, locally</b><span>No account, nothing uploaded, no ads</span></li>
+    </ul>
+    <div class="su-legal">Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. <button class="link-btn" id="license">License and disclaimer</button></div>
+  </aside>
+  <main class="su-main">
+    <div class="su-titlebar"><button class="su-win" id="min" title="Minimise">–</button><button class="su-win" id="close" title="Close">✕</button></div>
+    <section class="su-step" id="step-setup"></section>
+    <section class="su-step" id="step-progress" hidden>
+      <div class="su-h">
+        <h1 id="prog-title">Installing Polaris</h1>
+        <div class="su-sub" id="prog-sub">About 30 seconds.</div>
+      </div>
+      <div class="su-pct" id="pct">0<span>%</span></div>
+      <div class="su-bar"><i id="bar"></i></div>
+      <div class="su-file" id="file">Getting ready</div>
+      <div class="su-tip" id="tip"></div>
+    </section>
+    <section class="su-step" id="step-done" hidden></section>
+  </main>
+</div>
+<div id="modal" class="hidden"><div id="modal-card"></div></div>
+<script type="module" src="setup.js"></script>
+</body>
+</html>

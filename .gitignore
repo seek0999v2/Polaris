@@ -1,0 +1,25 @@
+node_modules/
+dist/
+dist-new*/
+
+
+# exporter: built from tools/mapmine with the .NET SDK (see tools/mapmine/README.md)
+tools/mapmine/CUE4Parse/
+tools/mapmine/bin/
+tools/mapmine/obj/
+tools/mapmine/publish/
+tools/mapmine/dump/
+tools/mapmine/minimap/
+tools/mapmine/icons-raw/
+tools/mapmine/*.jsonl
+tools/mapmine/*.json
+!tools/mapmine/pois.json
+!tools/mapmine/weapon-names.json
+!tools/mapmine/spritechests.json
+tools/mapmine/*.out
+tools/mapmine/*.err
+tools/mapmine/*.txt
+tools/mapmine/*.dll
+tools/mapmine/*.usmap
+tools/data/
+/zlib-ng2.dll

@@ -1,0 +1,45 @@
+Third-party components bundled with Polaris
+===========================================
+
+Each component keeps its own license. The Polaris License does not
+change any of them.
+
+Electron (app shell, Chromium and Node.js)
+  https://www.electronjs.org
+  MIT License, with Chromium (BSD-3-Clause) and Node.js (MIT) notices
+  at https://github.com/electron/electron/blob/main/LICENSE
+
+CUE4Parse (reads Unreal Engine game files, compiled into the exporter)
+  https://github.com/FabianFG/CUE4Parse
+  Apache License 2.0
+
+.NET runtime (self-contained with the exporter)
+  https://github.com/dotnet/runtime
+  MIT License
+
+zlib-ng (decompression)
+  https://github.com/zlib-ng/zlib-ng
+  zlib License
+
+Oodle Data decompression library (oo2core_9_win64.dll)
+  Copyright Epic Games Tools LLC. Used solely to read the Fortnite files
+  installed on the user's own PC.
+
+Lilita One (display font)
+  Copyright 2011 The Lilita One Project Authors
+  SIL Open Font License 1.1
+
+Rubik (text font)
+  Copyright 2015 The Rubik Project Authors
+  SIL Open Font License 1.1
+
+fortnite-api.com (live shop, cosmetics, news and stats)
+  https://fortnite-api.com
+  Third-party service with its own terms of use. Data is fetched at
+  run time and cached briefly on the user's PC.
+
+Fortnite game content
+  Fortnite and all in-game artwork, names, map imagery and icons are the
+  property of Epic Games, Inc. Polaris displays them as fan content under
+  Epic's Fan Content Policy:
+  https://www.epicgames.com/site/en-US/fan-art-policy

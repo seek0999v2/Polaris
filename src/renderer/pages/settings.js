@@ -1,0 +1,98 @@
+import { esc, toast, openModal, closeModal, navigate } from '../app.js';
+import { timeAgo } from '../lib/ui.js';
+
+export async function renderSettings(root) {
+  const [apiKey, closeToTray, notifyBuilds, notifyNew, version, status] = await Promise.all([
+    window.fc.store.get('apiKey', ''), window.fc.store.get('closeToTray', true), window.fc.store.get('notifyBuilds', true), window.fc.store.get('notifyNew', true), window.fc.version(), window.fc.refreshStatus(),
+  ]);
+  const toggle = (id, on) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i></label>`;
+  const statusText = (s) => `Shop ${timeAgo(s.checked?.shop)} · cosmetics ${timeAgo(s.checked?.new)} · builds ${timeAgo(s.checked?.build)}`;
+  root.innerHTML = `<div class="page-head"><h1>Settings</h1></div>
+    <div class="settings">
+      <div class="setting"><div class="setting-l"><label>Your Fortnite install</label><div class="hint" id="dm-game">Looking…</div></div><div class="setting-r"><button class="button-grey" id="dm-browse">Change folder</button></div></div>
+      <div class="setting dm"><div class="setting-l"><label>Game data from your install</label><div class="hint" id="dm-status">Checking…</div>
+        <div class="dm-prog" id="dm-prog" hidden><div class="dm-bar"><i id="dm-bar"></i></div><div class="dm-text" id="dm-text"></div></div>
+        <details class="dm-logwrap"><summary>Details</summary><pre class="dm-log" id="dm-log"></pre></details></div>
+        <div class="setting-r"><button class="button" id="dm-run">Update now</button><label class="toggle" title="Re-read the game files on its own when Fortnite updates or a hotfix lands"><input type="checkbox" id="dm-auto"><i></i></label></div></div>
+      <div class="setting"><div class="setting-l"><label>Player stats</label><div class="hint">Wins, K/D and per-mode stats for any public account.</div></div><div class="setting-r"><button class="button" id="stats">Look up a player</button></div></div>
+      <div class="setting"><div class="setting-l"><label for="key">Fortnite-API key</label><div class="hint">Free, only for player stats: <a href="https://dashboard.fortnite-api.com">dashboard.fortnite-api.com</a>.</div></div>
+        <div class="setting-r"><input type="password" class="input plain" id="key" value="${esc(apiKey)}" placeholder="Paste your key"><button class="button" id="save">Save</button><button class="button-grey" id="show">Show</button></div></div>
+      <div class="setting"><div class="setting-l"><label for="tray">Keep running in the tray</label><div class="hint">Closing the window hides it, so alerts keep working.</div></div><div class="setting-r">${toggle('tray', closeToTray)}</div></div>
+      <div class="setting"><div class="setting-l"><label for="nb">Tell me when a new Fortnite build goes live</label><div class="hint">A Windows notification when Fortnite updates.</div></div><div class="setting-r">${toggle('nb', notifyBuilds)}</div></div>
+      <div class="setting"><div class="setting-l"><label for="nn">Tell me when new cosmetics land</label><div class="hint">A Windows notification when new files land. They show under Cosmetics → Unreleased.</div></div><div class="setting-r">${toggle('nn', notifyNew)}</div></div>
+      <div class="setting"><div class="setting-l"><label>Background refresh</label><div class="hint" id="rs">${statusText(status)}</div></div><div class="setting-r"><button class="button-grey" id="refresh">Check now</button></div></div>
+      <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button><button class="button-grey" id="test">Test notification</button></div></div>
+      <div class="setting"><div class="setting-l"><label>Your data</label><div class="hint">Everything stays on this PC. Nothing is uploaded.</div></div><div class="setting-r"><button class="button-grey" id="opendata">Open data folder</button><button class="button-red" id="wipe">Delete my data…</button></div></div>
+      <div class="setting"><div class="setting-l"><label>Version</label><div class="hint" id="rel">Polaris v${esc(version)}</div></div><div class="setting-r"><button class="button hidden" id="reldl">Download</button><button class="button-grey" id="relcheck">Check for updates</button></div></div>
+      <div class="setting"><div class="setting-l"><label>About</label><div class="hint">Polaris is an unofficial Fortnite companion. Free, no ads, nothing for sale. Live data from <a href="https://fortnite-api.com">fortnite-api.com</a>; map and sprite data read from your installed game files.<br><br>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris follows Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</div></div><div class="setting-r"><button class="button-red" id="quit">Quit Polaris</button></div></div>
+    </div>`;
+  // ---- datamine panel
+  const short = (b) => String(b || '').replace(/^\+\+Fortnite\+Release-/, 'v').replace(/-CL-(\d+)/, ' (CL $1)');
+  const STEP = { prepare: 'Getting ready', find: 'Indexing the game files', map: 'Map', tables: 'Game tables', sprites: 'Sprites', infinite: 'Infinite', updates: 'Updates', done: 'Done' };
+  let dm = null;
+  function paintDm(st) {
+    dm = st;
+    const g = root.querySelector('#dm-game'); if (!g) return;
+    g.innerHTML = st.game ? `<span class="su-mono">${esc(st.game)}</span>${st.installed?.build ? ` · Fortnite ${esc(short(st.installed.build))}` : ''}` : 'Fortnite was not found on this PC. Pick its folder (the one that contains FortniteGame) and Polaris can read the game files.';
+    const minedKinds = Object.entries(st.kinds || {}).filter(([, v]) => v).map(([k]) => k);
+    const last = st.last;
+    let text = minedKinds.length ? `Map, sprites, Infinite and updates come from your game files (${esc(short(st.mined?.build))}, ${timeAgo(st.mined?.finished)}).` : `Using the data that shipped with Polaris (${esc(short(st.bundledBuild))}).`;
+    if (st.installed?.build && st.mined?.build !== st.installed.build && st.bundledBuild !== st.installed.build) text += ` Your game is on ${esc(short(st.installed.build))}.`;
+    if (!st.exporter) text += ' This copy of Polaris cannot read game files; reinstall it to fix that.';
+    if (last && !last.ok && !st.running) text += ` <span class="bad">Last run ${last.cancelled ? 'was cancelled' : 'failed: ' + esc(last.error || '')}</span> (${timeAgo(last.when)}).`;
+    root.querySelector('#dm-status').innerHTML = text;
+    root.querySelector('#dm-auto').checked = !!st.auto;
+    root.querySelector('#dm-run').textContent = st.running ? 'Cancel' : 'Update now';
+    root.querySelector('#dm-run').disabled = !st.game || !st.exporter;
+    root.querySelector('#dm-run').title = !st.game ? 'Pick your Fortnite folder first' : !st.exporter ? 'Reinstall Polaris to enable this' : 'Read the game files again now';
+    root.querySelector('#dm-prog').hidden = !st.running;
+    if (st.running) paintProg(st.running);
+    root.querySelector('#dm-log').textContent = (st.log || []).slice(-40).join('\n');
+  }
+  function paintProg(p) {
+    const pct = Math.max(1, Math.min(99, (p.pct || 0) + (p.sub ? p.sub * 28 : 0)));
+    root.querySelector('#dm-bar').style.width = pct + '%';
+    root.querySelector('#dm-text').textContent = `${STEP[p.step] || p.step}: ${p.text || ''}${p.sub ? ` · ${Math.round(p.sub * 100)}%` : ''}`;
+  }
+  window.fc.datamine.status().then(paintDm);
+  window.fc.datamine.onProgress((p) => { if (!root.isConnected) return; if (p.running) { if (!dm?.running) window.fc.datamine.status().then(paintDm); else { root.querySelector('#dm-prog').hidden = false; paintProg(p); } } else window.fc.datamine.status().then((st) => { paintDm(st); toast(st.last?.ok ? 'Game data refreshed from your Fortnite install' : st.last?.cancelled ? 'Update cancelled' : 'Update failed: ' + (st.last?.error || 'unknown')); }); });
+  window.fc.datamine.onLog((l) => { const el = root.querySelector('#dm-log'); if (!el) return; el.textContent = (el.textContent + '\n' + l).split('\n').slice(-40).join('\n'); el.scrollTop = el.scrollHeight; });
+  root.querySelector('#dm-run').onclick = async () => { if (dm?.running) paintDm(await window.fc.datamine.cancel()); else { try { paintDm(await window.fc.datamine.start({ reason: 'manual' })); toast('Reading your game files. Takes about 5 minutes and runs at low priority.'); } catch (e) { const m = e.message; toast(/GAME_RUNNING/.test(m) ? 'Close Fortnite first. Polaris never reads the game files while you play.' : /GAME_NOT_FOUND/.test(m) ? 'Pick your Fortnite folder first' : /EXPORTER_MISSING/.test(m) ? 'This copy of Polaris cannot read game files. Reinstall it.' : 'Could not start: ' + m.replace(/^.*Error: /, '')); } } };
+  root.querySelector('#dm-auto').onchange = async (e) => { paintDm(await window.fc.datamine.setAuto(e.target.checked)); toast(e.target.checked ? 'Polaris will re-read the game files when Fortnite updates' : 'Automatic updates off'); };
+  root.querySelector('#dm-browse').onclick = async () => { const r = await window.fc.datamine.browseGame(); if (!r) return; if (r.error) { toast('That folder does not contain Fortnite. Pick the one with FortniteGame inside.'); return; } paintDm(r); toast('Fortnite folder saved'); };
+
+  const paintRel = (r) => {
+    const el = root.querySelector('#rel'), dl = root.querySelector('#reldl'); if (!el) return;
+    if (!r) { el.textContent = `Polaris v${version}`; dl.classList.add('hidden'); return; }
+    el.textContent = r.newer ? `Polaris ${r.version} is out. You have ${version}.` : `Polaris v${version} is the latest version. Checked ${timeAgo(r.checked)}.`;
+    dl.classList.toggle('hidden', !r.newer); dl.onclick = () => window.fc.open(r.download);
+  };
+  window.fc.release.latest().then(paintRel).catch(() => paintRel(null));
+  root.querySelector('#relcheck').onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Checking…';
+    try { paintRel(await window.fc.release.check()); } catch (err) { toast(/NO_REPOSITORY/.test(err.message) ? 'This build has no update source.' : 'Could not reach GitHub. Try again later.'); }
+    e.target.disabled = false; e.target.textContent = 'Check for updates';
+  };
+  root.querySelector('#stats').onclick = () => navigate('stats');
+  root.querySelector('#save').onclick = async () => { await window.fc.store.set('apiKey', root.querySelector('#key').value.trim()); toast('API key saved'); };
+  root.querySelector('#show').onclick = (e) => { const i = root.querySelector('#key'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
+  root.querySelector('#tray').onchange = async (e) => { await window.fc.store.set('closeToTray', e.target.checked); toast(e.target.checked ? 'Polaris will keep running in the tray' : 'Polaris will quit when you close the window'); };
+  root.querySelector('#nb').onchange = async (e) => { await window.fc.store.set('notifyBuilds', e.target.checked); toast(e.target.checked ? 'Build alerts on' : 'Build alerts off'); };
+  root.querySelector('#nn').onchange = async (e) => { await window.fc.store.set('notifyNew', e.target.checked); toast(e.target.checked ? 'New-cosmetic alerts on' : 'New-cosmetic alerts off'); };
+  root.querySelector('#refresh').onclick = async (e) => {
+    e.target.disabled = true; e.target.textContent = 'Checking…';
+    const r = await window.fc.refreshNow();
+    root.querySelector('#rs').textContent = statusText(r);
+    e.target.disabled = false; e.target.textContent = 'Check now';
+    toast(r.changed?.length ? `Updated: ${r.changed.join(', ')}` : 'Everything is already current');
+  };
+  root.querySelector('#cache').onclick = async () => { await window.fc.api.clearCache(); toast('Cache cleared'); };
+  root.querySelector('#test').onclick = () => window.fc.notify('Polaris', 'Notifications are working. Shop, build and wishlist alerts will look like this.');
+  root.querySelector('#quit').onclick = () => window.fc.quit();
+  root.querySelector('#opendata').onclick = () => window.fc.openUserData();
+  root.querySelector('#wipe').onclick = () => {
+    const card = openModal(`<div class="modal-r confirm"><div class="fn-detail-name">Delete everything Polaris stored?</div><p class="fn-detail-desc">Your settings, API key, wishlist, map pins, map settings, sprite collection and the download cache are removed from this PC and Polaris closes. The app itself stays installed; uninstall it from Windows Settings if you want it gone too.</p><div class="acts"><button class="button-red" id="wipe-yes">Delete and quit</button><button class="button-grey" id="wipe-no">Keep my data</button></div></div>`);
+    card.querySelector('#wipe-yes').onclick = () => { card.querySelector('#wipe-yes').disabled = true; window.fc.deleteUserData(); };
+    card.querySelector('#wipe-no').onclick = closeModal;
+  };
+}
