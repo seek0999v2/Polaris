@@ -2,17 +2,27 @@
 
 const DAY_MS = 86400000;
 
+// Width of a tile in grid units, from the API's tileSize (Size_1_x_1 … Size_4_x_1).
+export function tileSpan(e) { const m = /^Size_(\d)_x_(\d)$/.exec(e.tileSize || ''); return m ? Math.min(Math.max(Number(m[1]), 1), 4) : 1; }
+
+// Sections in the game's own order: Epic ranks every section (the API's layout.rank, Epic's stackRankValue) and the shop
+// shows the highest first. layout.index is only the position in Epic's CMS list, which is not the on-screen order.
+// Inside a section, entries follow sortPriority, highest first. Entries with no layout are the personalised rows the
+// API cannot attribute to a section; they close the list as "Curated picks".
 export function groupShop(entries) {
   const map = new Map();
   for (const e of entries) {
-    const layout = e.layout || { id: '_other', name: 'Other', index: 9999 };
+    const layout = e.layout || { id: '_other', name: 'Curated picks', index: 9999, rank: -1 };
     const key = layout.id || layout.name;
-    if (!map.has(key)) map.set(key, { id: key, name: (layout.name || 'Other').trim(), index: layout.index ?? 9999, entries: [] });
+    if (!map.has(key)) map.set(key, { id: key, name: (layout.name || 'Curated picks').trim(), index: layout.index ?? 9999, rank: layout.rank ?? -1, category: layout.category || '', entries: [] });
     map.get(key).entries.push(e);
   }
   const groups = [...map.values()];
-  for (const g of groups) g.entries.sort((a, b) => (b.sortPriority ?? 0) - (a.sortPriority ?? 0));
-  groups.sort((a, b) => a.index - b.index || a.name.localeCompare(b.name));
+  for (const g of groups) {
+    g.entries.sort((a, b) => (b.sortPriority ?? 0) - (a.sortPriority ?? 0) || tileSpan(b) - tileSpan(a));
+    g.tracks = g.entries.length > 0 && g.entries.every(e => e.tracks && !(e.brItems || []).length);
+  }
+  groups.sort((a, b) => (b.rank - a.rank) || (a.index - b.index) || a.name.localeCompare(b.name));
   return groups;
 }
 

@@ -173,10 +173,11 @@ function scheduleChecks() {
   const arm = () => setTimeout(async () => {
     try {
       const before = get('fingerprints', {}).shop || '';
-      for (let i = 0; i < 40; i++) {
+      // every 10 s for the first 10 minutes, then every minute for up to two hours
+      for (let i = 0; i < 60 + 110; i++) {
         const r = await refresh(true, ['shop']).catch(() => ({}));
         if (r.changed?.includes('shop') || (get('fingerprints', {}).shop || '') !== before) break;
-        await new Promise(res => setTimeout(res, 15 * 1000));
+        await new Promise(res => setTimeout(res, (i < 60 ? 10 : 60) * 1000));
       }
       await checkWishlist().catch?.(() => {}); win?.webContents.send('rotation');
     } catch (e) { console.error('rotation check', e.message); }

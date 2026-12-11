@@ -1,6 +1,7 @@
 import { api } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
-import { groupShop, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, matchWishlist } from '../lib/shop.js';
+import { groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, matchWishlist } from '../lib/shop.js';
+import { navigate } from '../app.js';
 import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, remaining, rarityPill, rarityColor } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { lockerIds, ownsId } from '../lib/locker.js';
@@ -9,6 +10,7 @@ import { showCosmetic } from '../lib/detail.js';
 export async function renderShop(root) {
   const [res, locker] = await Promise.all([api.shop(), lockerIds()]);
   const shop = res.data;
+  if (shop.date && nextRotation(new Date(shop.date)).getTime() <= Date.now()) return renderWaiting(root, shop);
   const ownedEntry = (e) => (e.brItems || []).length > 0 && (e.brItems || []).every(i => ownsId(locker, i.id));
   setVbuckIcon(shop.vbuckIcon);
   const entries = shop.entries;
@@ -53,9 +55,10 @@ export async function renderShop(root) {
   const tick = () => {
     const left = nextRotation() - Date.now();
     if (left > 0) { cd.textContent = fmtCountdown(left); cd.classList.toggle('soon', left < 60 * 1000); cd.classList.remove('resetting'); }
-    else { cd.textContent = 'Resetting…'; cd.classList.add('resetting'); } // main is polling the API and reloads this page when the new shop lands
+    else { clearInterval(timer); waitCleanup = renderWaiting(root, shop); } // the new shop takes a moment to appear on Epic's side; main polls and reloads this page when it lands
   };
-  tick(); const timer = setInterval(tick, 1000);
+  let waitCleanup = null;
+  const timer = setInterval(tick, 1000); tick();
 
   const matches = (e) => {
     const badges = badgeOf.get(e.offerId);
@@ -73,17 +76,24 @@ export async function renderShop(root) {
     return [entryName(e), ...allItems(e).map(i => i.name)].join(' ').toLowerCase().includes(q);
   };
 
+  const open = new Set(); // sections the user expanded
   function draw() {
     const groups = groupShop(entries.filter(matches));
     const box = root.querySelector('#sections');
     if (groups.length === 0) { box.innerHTML = '<div class="empty">Nothing matches.</div>'; return; }
     let idx = 0;
-    box.innerHTML = groups.map(g => `<div class="shop-section"><h2>${esc(g.name)} <span class="count">${g.entries.length}</span></h2><div class="fn-items">${g.entries.map(e => card(e, idx++)).join('')}</div></div>`).join('');
+    const FOLD = 16;
+    box.innerHTML = groups.map(g => {
+      const folded = g.entries.length > FOLD + 4 && !open.has(g.id) && !q;
+      const shown = folded ? g.entries.slice(0, FOLD) : g.entries;
+      return `<div class="shop-section ${g.tracks ? 'tracks' : ''}"><h2>${esc(g.name)} <span class="count">${g.entries.length}</span></h2><div class="fn-items">${shown.map(e => card(e, idx++)).join('')}</div>${folded ? `<button class="shop-more" data-more="${esc(g.id)}">Show all ${g.entries.length}</button>` : ''}</div>`;
+    }).join('');
+    box.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { open.add(b.dataset.more); draw(); });
     box.querySelectorAll('.fn-item-wrap').forEach(c => c.addEventListener('click', () => openEntry(entries.find(e => e.offerId === c.closest('.fn-item').dataset.offer))));
     bindWishlistButtons(box, itemIndex, (item, added) => { if (added) wished.add(item.id); else wished.delete(item.id); toast(added ? `Added ${item.name}` : `Removed ${item.name}`); });
   }
 
-  function spanOf(e) { const m = /^Size_(\d)_x_1$/.exec(e.tileSize || ''); return m ? Math.min(Number(m[1]), 4) : 1; }
+  const spanOf = tileSpan;
 
   function tag(badges) {
     const b = badges.find(x => x === 'NEW') || badges.find(x => x.startsWith('BACK')) || badges.find(x => x.startsWith('-')) || badges.find(x => x === 'LAST DAY');
@@ -108,7 +118,8 @@ export async function renderShop(root) {
     const seen = badges.includes('NEW') ? 'First time in the shop' : last === null ? '' : last === 1 ? 'Last seen yesterday' : `Last seen ${last} days ago`;
     const seenShort = badges.includes('NEW') ? 'New' : last === null ? '' : last === 1 ? 'Seen yesterday' : `Seen ${last}d ago`;
     const meta = leaving ? [what, leaving].filter(Boolean).join(' · ') : what ? [what, seenShort].filter(Boolean).join(' · ') : seen;
-    return `<div class="fn-item" data-offer="${esc(e.offerId)}" style="--rc:${first ? rarityColor(first) : 'transparent'};--i:${i}">
+    const w = spanOf(e);
+    return `<div class="fn-item w${w}" data-offer="${esc(e.offerId)}" style="--rc:${first ? rarityColor(first) : 'transparent'};--i:${i};--w:${w}">
       <a class="fn-item-wrap ${e.tracks ? 'contain' : ''}" ${grad ? `style="background-image:${grad}"` : ''}>
         ${img ? `<img class="img" loading="lazy" src="${esc(img)}" alt="">` : ''}
         <div class="shop-tags">${tag(badges)}${ownedEntry(e) ? '<div class="shop-tag owned">Owned</div>' : ''}</div>
@@ -147,5 +158,26 @@ export async function renderShop(root) {
   }));
   root.querySelector('#q').addEventListener('input', (ev) => { q = ev.target.value.trim().toLowerCase(); draw(); });
   draw();
-  return () => clearInterval(timer);
+  return () => { clearInterval(timer); if (waitCleanup) waitCleanup(); };
+}
+
+// Between the reset and the moment Epic serves the new shop: a skeleton that breathes, never yesterday's shop.
+function renderWaiting(root, shop) {
+  const since = Date.now();
+  const sk = Array.from({ length: 18 }, (_, i) => `<i style="--i:${i};--w:${i % 7 === 0 ? 2 : 1}"></i>`).join('');
+  root.innerHTML = `
+    <div class="page-head"><h1>Item shop<div>New shop incoming</div></h1>
+    <div class="shop-meta"><span class="shop-total big"><b id="cd" class="resetting">Resetting…</b></span></div></div>
+    <div class="shop-wait">
+      <div class="shop-wait-h"><div class="shop-wait-star"></div><div><b>The shop is rotating</b><span id="sw-sub">Epic is still putting the new shop up. Polaris checks every few seconds and switches over the moment it is live.</span></div></div>
+      <div class="fn-items shop-skel">${sk}</div>
+    </div>`;
+  const sub = root.querySelector('#sw-sub');
+  const timer = setInterval(() => {
+    const s = Math.round((Date.now() - since) / 1000);
+    if (sub && s >= 60) sub.textContent = `Epic is still putting the new shop up (${Math.floor(s / 60)} min). It usually takes a few minutes. Polaris switches over the moment it is live.`;
+  }, 5000);
+  let live = true;
+  window.fc.onDataChanged?.((kinds) => { if (live && kinds.includes('shop') && root.querySelector('.shop-wait')) navigate('shop'); });
+  return () => { live = false; clearInterval(timer); };
 }
