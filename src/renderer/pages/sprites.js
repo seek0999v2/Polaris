@@ -109,7 +109,7 @@ export async function renderSprites(root) {
     const a = epic?.account, sp = a?.sprites;
     if (!epic?.connected || !a) return '<button class="sp-epic-cta" id="sp-epic-connect" title="Connect your Epic account in Settings and the sprites you own tick themselves">Connect Epic account</button>';
     const n = Object.keys(sp?.owned || {}).length, unk = sp?.unknown?.length || 0;
-    return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} variants found on your account${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} could not be matched to the game data yet` : ''}"><i></i>${n} from Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
+    return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} variants found on your account${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} on your account ${unk === 1 ? 'is' : 'are'} no longer in the game files, so ${unk === 1 ? 'it' : 'they'} cannot be shown` : ''}"><i></i>${n} from Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
   }
   const timeAgoShort = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
   window.fc.epic.onState((st) => { if (!root.isConnected) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });

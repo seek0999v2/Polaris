@@ -6,7 +6,7 @@
 const TOKEN_RE = /^Token:athena_s(\d+)_spritemastery_token_([a-z0-9]+?)(?:_(base|gummy|gold|holofoil|galaxy|gem|quack|cube|infinite|special|reaper|candy|a|b|c|d|e|f|\d+))?$/i;
 const VARIANT_ALIAS = { base: ['Base', 'A'], gummy: ['Candy'], candy: ['Candy'], gold: ['Gold'], holofoil: ['Holofoil'], galaxy: ['Galaxy'], gem: ['Gem'], quack: ['Quack'], cube: ['Cube'], infinite: ['I'], special: ['Special'], reaper: ['Reaper'], a: ['A'], b: ['Galaxy'], c: ['Gold'], d: ['Gem'], e: ['Holofoil'], f: ['Cube'] };
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-// chains whose name shares nothing with the sprite's files or names
+// chains whose name shares nothing with the sprite's files or names (cloakondamage: its quest rewards VTID_Backbling_WarmPrize_GhostDamage)
 const CHAIN_ALIAS = { drspritemd: 'Triage', cloakondamage: 'GhostDamage' };
 
 // every name a chain might use for a sprite -> the sprite
