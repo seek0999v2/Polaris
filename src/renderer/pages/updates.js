@@ -1,4 +1,5 @@
-import { esc } from '../app.js';
+import { esc, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 
 // Updates: every patch and hotfix, down to the numbers (data/updates/updates.json, built by tools/mapmine/build-updates.cjs
 // from the hotfix payloads the game caches and the game files). One entry per client build or hotfix, newest first.
@@ -135,5 +136,29 @@ export async function renderUpdates(root) {
     body.querySelectorAll('[data-more]').forEach(b => { b.onclick = () => { b.previousElementSibling.classList.remove('hidden'); b.remove(); }; });
   };
   root.querySelectorAll('.up-item').forEach(b => { b.onclick = () => { cur = +b.dataset.i; draw(); }; });
+  const num = (v) => v == null ? '—' : typeof v === 'number' ? (Math.abs(v) >= 100 ? Math.round(v).toLocaleString() : String(Math.round(v * 100) / 100)) : String(v);
+  setShare(() => {
+    const e = entries[cur], c = e.counts || {};
+    const rows = [];
+    const RC = { Common: '#9aa3b2', Uncommon: '#7ed957', Rare: '#4da3ff', Epic: '#c05cff', Legendary: '#ffb347', Mythic: '#ffd700', Infinite: '#7df9ff' };
+    const byName = new Map(); for (const w of e.weapons || []) { if (!byName.has(w.name)) byName.set(w.name, []); byName.get(w.name).push(...(w.stats || [])); }
+    for (const [name, wstats] of byName) {
+      const ch = [];
+      for (const st of wstats) for (const [rar, v] of Object.entries(st.byRarity || {})) {
+        if (v.before == null || v.after == null || v.before === v.after || typeof v.before !== 'number') continue;
+        ch.push({ st, rar, v, rel: Math.abs(v.after - v.before) / Math.max(1e-9, Math.abs(v.before)) });
+      }
+      if (!ch.length) continue;
+      const dmg = ch.filter(c => /^damage$/i.test(c.st.label)); const top = (dmg.length ? dmg : ch).sort((a, b) => b.rel - a.rel)[0];
+      const stats = new Set(ch.map(c => c.st.label));
+      const better = (top.v.after - top.v.before) * (top.st.dir || 1) > 0;
+      rows.push({ label: name, sub: top.st.label + (stats.size > 1 ? ', plus ' + (stats.size - 1) + ' other stat' + (stats.size > 2 ? 's' : '') : '') + (ch.length > 1 ? ' across rarities' : ''), tag: top.rar, tagColor: RC[top.rar] || '#9aa3c7', value: num(top.v.before) + ' → ' + num(top.v.after), dir: better ? 1 : -1 });
+    }
+    const game = (e.game || []).filter(g => g.before != null && g.after != null && g.before !== g.after).map(g => ({ label: g.what || g.row, sub: g.scope || '', value: num(g.before) + ' → ' + num(g.after) }));
+    const list = rows.length ? rows : game;
+    const MAXR = 18;
+    openShare({ title: 'Share this update', choices: [{ key: 'u', label: (e.kind === 'update' ? 'Update ' : 'Hotfix ') + 'v' + (e.version || '?'), build: () => ({ kind: 'list', file: 'update-' + (e.version || 'x'), kicker: (e.kind === 'update' ? 'Update' : 'Hotfix') + ' · ' + fmtDate(e.date), title: 'v' + (e.version || '?') + ' ' + (e.kind === 'update' ? 'update' : 'hotfix'), subtitle: 'Straight from the game files, down to the numbers.', stats: [{ v: rows.length || c.weapons || 0, k: 'weapons changed' }, { v: c.loot || 0, k: 'loot weights' }, { v: c.storm || 0, k: 'storm values' }, { v: c.sprites || 0, k: 'sprite values' }],
+      sections: [{ type: 'rows', title: rows.length ? 'Weapons changed' : 'Changes', count: list.length, cols: 2, rows: list.slice(0, MAXR), more: Math.max(0, list.length - MAXR) }], empty: 'No changes in this entry.' }) }] });
+  });
   draw();
 }

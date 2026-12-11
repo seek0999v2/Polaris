@@ -1,5 +1,6 @@
 import { api } from '../lib/api.js';
-import { esc, navigate } from '../app.js';
+import { esc, navigate, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 
 const MODES = [['overall', 'Overall'], ['solo', 'Solo'], ['duo', 'Duos'], ['trio', 'Trios'], ['squad', 'Squads'], ['ltm', 'LTMs']];
 const INPUTS = [['all', 'All inputs'], ['keyboardMouse', 'Keyboard & Mouse'], ['gamepad', 'Controller'], ['touch', 'Touch']];
@@ -58,6 +59,13 @@ export async function renderStats(root) {
       <div class="filters">${INPUTS.filter(([k]) => stats[k]).map(([k, l]) => `<button class="filter ${state.input === k ? 'active' : ''}" data-input="${k}">${l}</button>`).join('')}</div>
       ${modeTable()}`;
     out.querySelectorAll('[data-input]').forEach(c => c.onclick = () => { state.input = c.dataset.input; draw(d); });
+    setShare(() => {
+      const p = pick(), o = p.overall || {};
+      const inputLabel = (INPUTS.find(([k]) => k === state.input) || ['', 'All inputs'])[1];
+      const modes = MODES.filter(([k]) => k !== 'overall' && p[k]);
+      openShare({ title: 'Share these stats', choices: [{ key: 's', label: d.account.name, build: () => ({ kind: 'list', file: 'stats-' + d.account.name, kicker: (state.timeWindow === 'season' ? 'Current season' : 'Lifetime') + ' · ' + inputLabel, title: d.account.name, subtitle: (d.battlePass?.level ? 'Battle Pass level ' + d.battlePass.level + '. ' : '') + fmt(o.matches) + ' matches, ' + hours(o.minutesPlayed) + ' played.', stats: [{ v: fmt(o.wins), k: 'wins' }, { v: fmt(o.winRate, 2) + '%', k: 'win rate' }, { v: fmt(o.kd, 2), k: 'K/D' }, { v: fmt(o.kills), k: 'eliminations' }],
+        sections: [{ type: 'rows', title: 'By mode', cols: 2, rows: modes.map(([k, l]) => ({ label: l, value: fmt(p[k].wins) + ' wins', sub: fmt(p[k].matches) + ' matches · ' + fmt(p[k].winRate, 2) + '% win rate · K/D ' + fmt(p[k].kd, 2) })) }] }) }] });
+    });
     countUp(out);
 
     function big(n, dec, suffix, label) {

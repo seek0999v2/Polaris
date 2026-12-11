@@ -1,9 +1,10 @@
 import { api } from '../lib/api.js';
-import { esc, toast, navigate, openModal, closeModal } from '../app.js';
+import { esc, toast, navigate, openModal, closeModal, setShare } from '../app.js';
 import { wishlist } from '../lib/wishlist.js';
 import { fmtDate, rarityColor } from '../lib/ui.js';
 import { showCosmetic } from '../lib/detail.js';
 import { matchWishlist } from '../lib/shop.js';
+import { openShare } from '../lib/share.js';
 
 export async function renderWishlist(root) {
   const items = await wishlist.all();
@@ -26,6 +27,11 @@ export async function renderWishlist(root) {
       <div class="item-icon-sub">${inShop.has(w.id) ? `${inShop.get(w.id).finalPrice.toLocaleString()} V-Bucks` : `Added ${fmtDate(w.addedAt)}`}</div></a>`).join('')}</div>`;
   root.querySelectorAll('.item-icon').forEach(c => c.addEventListener('click', () => showCosmetic({ id: c.dataset.id, name: items.find(i => i.id === c.dataset.id)?.name, images: {} }, inShop.get(c.dataset.id) || null)));
   root.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', async (e) => { e.stopPropagation(); e.preventDefault(); await wishlist.remove(b.dataset.rm); renderWishlist(root); }));
+  setShare(async () => {
+    const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName;
+    const vi = (w) => ({ img: w.image, name: w.name, rc: rarityColor(w), tag: inShop.has(w.id) ? 'In the shop' : '' });
+    openShare({ title: 'Share your wishlist', choices: [{ key: 'w', label: 'Wishlist', build: () => ({ kind: 'list', file: 'wishlist', kicker: 'Wishlist', title: who ? who + "'s wishlist" : 'My wishlist', subtitle: inShop.size ? inShop.size + ' of these are in the item shop today.' : 'Waiting for these to come back to the item shop.', stats: [{ v: items.length, k: 'items wanted' }, { v: inShop.size, k: 'in the shop today' }], sections: [{ title: '', items: sorted.slice(0, 47).map(vi), more: Math.max(0, sorted.length - 47) }], footer: who ? 'by ' + who : '' }) }] });
+  });
   root.querySelector('#check').onclick = async (e) => { e.target.disabled = true; try { await window.fc.checkWishlist(); } catch { /* offline: the page still re-renders from cache */ } await renderWishlist(root); const n = (root.querySelector('.page-head div')?.textContent.match(/(\d+) in the shop/) || [])[1]; toast(+n ? `${n} wishlisted item${n === '1' ? '' : 's'} in the shop today` : 'None of your wishlist is in the shop today'); };
   root.querySelector('#clear').onclick = () => {
     openModal(`<div class="modal-r confirm"><div class="fn-detail-name">Clear your wishlist?</div><p class="fn-detail-desc">All ${items.length} saved item${items.length === 1 ? '' : 's'} will be removed. This cannot be undone.</p><div class="acts"><button class="button-red" id="cf-yes">Remove all</button><button class="button-grey" id="cf-no">Keep them</button></div></div>`);

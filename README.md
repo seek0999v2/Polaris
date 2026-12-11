@@ -37,7 +37,7 @@ Every chest, vault, NPC, boss, vehicle, sprite chest, ammo box, campfire and zip
 <td width="50%" valign="top">
 
 ### Sprites, tracked
-Every extractable sprite and variant with its perk, per-level scaling, summon cost, chest odds and this season's unvault schedule. Tick what you own, or connect your Epic account and the ones you have tick themselves.
+Every extractable sprite and variant with its perk, per-level scaling, summon cost, chest odds and this season's unvault schedule. Click a variant once when you have it and twice when it is mastered; connect your Epic account and your mastered sprites fill in on their own.
 
 </td>
 </tr>
@@ -91,12 +91,30 @@ Every patch and hotfix: weapon stat changes per rarity with before and after, st
 
 Connect once from Settings. Epic's own sign-in page opens, you type a short code, done. Polaris then reads your profile and:
 
-- ticks every sprite variant you have found, this season and past ones,
+- fills in every sprite variant you have mastered, this season and past ones,
 - marks the cosmetics in your locker across the shop, the database and the detail view,
 - shows your level, locker size and V-Bucks on the Settings card,
 - re-syncs on launch and every few hours.
 
 It never writes to your account. The sign-in is a device token for this PC, stored in the Windows keychain, and Disconnect revokes it on Epic's side. This uses the same community-documented path every sprite and locker tracker uses, so it sits outside Epic's terms in the same way they do.
+
+<br>
+
+## Your account page
+
+Click your name in the header. Your favourite outfits up top, a Play button that starts Fortnite through the Epic launcher, and your level, Battle Pass, wins, locker and V-Bucks. Below that:
+
+- **Quests**: every active quest with real names and goals read from your game files, chains folded into one row, grouped by Daily, Weekly, Battle Pass, Sidekicks and the rest.
+- **Sets**: how close you are to finishing each set, and what you are still missing.
+- **Career**: the level you reached each season.
+
+Read-only, like the sync: equip, pin, reroll and claim stay inside Fortnite.
+
+<br>
+
+## Share any page as an image
+
+The Share button in the header turns whatever page you are on into a clean image, with your filters on: today's shop or just what's leaving, the map with the layers you switched on, your sprites grouped by sprite with every variant marked owned, mastered or still to find, an Infinite level, a patch's weapon changes, your quests or seasons, a player's stats. Copy it straight to the clipboard or save it as a PNG.
 
 <br>
 

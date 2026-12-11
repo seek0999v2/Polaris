@@ -7,20 +7,28 @@ import { renderSettings } from './pages/settings.js';
 import { renderSprites } from './pages/sprites.js';
 import { renderInfinite } from './pages/infinite.js';
 import { renderUpdates } from './pages/updates.js';
+import { renderAccount, play } from './pages/account.js';
 import { wishlist } from './lib/wishlist.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, wishlist: renderWishlist, stats: renderStats, settings: renderSettings };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
 let current = null;
 let cleanup = null;
 
+// the Share button in the header: each page registers what it shares, using its current filters
+let shareFn = null;
+const shareBtn = document.getElementById('share-btn');
+export function setShare(fn) { shareFn = typeof fn === 'function' ? fn : null; shareBtn.classList.toggle('hidden', !shareFn); }
+shareBtn.onclick = () => { if (shareFn) shareFn(); };
+
 export async function navigate(name) {
   name = ALIAS[name] || name;
   if (!pages[name]) name = 'shop';
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
+  setShare(null);
   current = name;
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.page === name));
   moveNavIndicator();
@@ -111,6 +119,20 @@ document.addEventListener('click', (e) => { if (!updPop.contains(e.target)) updP
 window.fc.release.state().then(paintRelease).catch(() => {});
 window.fc.release.onState(paintRelease);
 
+// header: who is signed in, and Play
+const accBtn = document.getElementById('acc-btn'), playBtn = document.getElementById('play-btn');
+function paintAccount(st) {
+  const n = st?.connected ? (st.account?.displayName || 'Account') : '';
+  accBtn.classList.toggle('on', !!n);
+  accBtn.innerHTML = n ? `<i>${esc(n.slice(0, 1).toUpperCase())}</i><span>${esc(n)}</span>` : '<i>?</i><span>Sign in</span>';
+  accBtn.title = n ? `${n}: quests, sets and career` : 'Connect your Epic account';
+}
+window.fc.epic.state().then(paintAccount).catch(() => {});
+window.fc.epic.onState(paintAccount);
+playBtn.onclick = play;
+async function paintPlay() { try { const r = await window.fc.game.running(); playBtn.classList.toggle('ingame', r); playBtn.querySelector('span').textContent = r ? 'In game' : 'Play'; playBtn.disabled = r; } catch { /* keep */ } }
+paintPlay(); setInterval(() => { if (!document.hidden) paintPlay(); }, 20000);
+
 // modal
 const modal = document.getElementById('modal'), modalCard = document.getElementById('modal-card');
 export function openModal(html) {
@@ -157,7 +179,7 @@ navigate('shop');
     <div class="welcome-grid">
       <button class="welcome-tile" data-go="shop"><b>Shop</b><span>Today's shop. Star anything to get an alert when it returns.</span></button>
       <button class="welcome-tile" data-go="map"><b>Map</b><span>Every chest, NPC and vehicle. Scroll to zoom.</span></button>
-      <button class="welcome-tile" data-go="sprites"><b>Sprites</b><span>Every sprite and variant. Tick what you own.</span></button>
+      <button class="welcome-tile" data-go="sprites"><b>Sprites</b><span>Every sprite and variant. Track what you have and what you mastered.</span></button>
       <button class="welcome-tile" data-go="infinite"><b>Infinite</b><span>What each Infinite level brings, and the real odds.</span></button>
       <button class="welcome-tile" data-go="updates"><b>Updates</b><span>Every patch and hotfix, down to the numbers.</span></button>
     </div>

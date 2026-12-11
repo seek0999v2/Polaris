@@ -1,5 +1,6 @@
 import { api } from '../lib/api.js';
-import { esc, toast } from '../app.js';
+import { esc, toast, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 import { tierFor, makeTiers } from '../lib/cluster.js';
 
 // The map image is the game's own minimap texture (data/map/island.jpg) with an ocean margin on every side.
@@ -20,6 +21,7 @@ const PRESETS = {
   heal: ['slurp_barrel', 'slurp_truck', 'slurp_tank', 'slurp_pipe', 'slurp_pool', 'campfire', 'produce', 'mushroom', 'mushroom_ring', 'ice', 'shield'],
   move: ['sports_car_sure', 'sports_car', 'suv_sure', 'suv', 'launchpad', 'zipline', 'ascender', 'rift', 'riftgate', 'geyser', 'gas', 'service', 'reboot'],
   npcs: ['npc_joey', 'npc_brite', 'npc_peely', 'npc_aria', 'npc_asher', 'npc_rosie', 'npc_drake', 'npc_thor', 'npc_vexx'],
+  infinite: ['tower', 'vault', 'vault_chest', 'infinite_chest'],
 };
 const SETTINGS = { size: 1, opacity: 1, labels: true, landmarks: true, grid: true, cluster: true, chanceRings: false, pct: true, glow: true, inertia: true, labelSize: 1 };
 // short layer names for the panel; the full name (with "· possible" etc.) stays in tooltips and the selection card
@@ -51,6 +53,9 @@ export async function renderMap(root) {
     cats.push(cat);
   }
   const catOn = new Map(cats.map(c => [c.key, catState ? !!catState[c.key] : DEFAULT_ON.has(c.key)]));
+  // another page asked for a preset (the Infinite page's island opens here)
+  const wanted = await window.fc.store.get('mapPreset', null);
+  if (wanted && PRESETS[wanted]) { for (const k of catOn.keys()) catOn.set(k, PRESETS[wanted].includes(k)); window.fc.store.set('mapPreset', null); window.fc.store.set('mapCats', Object.fromEntries(catOn)); }
   const totalMarkers = cats.reduce((n, c) => n + c.count, 0);
   const buildShort = markers?.build?.match(/Release-([\d.]+)/)?.[1];
   const sure = cats.filter(c => c.spawn === 'guaranteed').reduce((n, c) => n + c.count, 0), maybe = cats.filter(c => c.spawn === 'chance').reduce((n, c) => n + c.count, 0);
@@ -67,6 +72,7 @@ export async function renderMap(root) {
             <button class="pchip" data-preset="heal" title="Slurp, campfires, produce, mushrooms, shields">Healing</button>
             <button class="pchip" data-preset="move" title="Cars, launch pads, ziplines, rifts, stations, reboot vans">Mobility</button>
             <button class="pchip" data-preset="npcs" title="Bosses and NPCs">NPCs</button>
+            <button class="pchip" data-preset="infinite" title="Towers, temples, vault chests and Infinite chests">Infinite</button>
             <span class="grow"></span>
             <button class="pchip ghost" id="all-on" title="Show every layer">All</button>
             <button class="pchip ghost" data-preset="none" title="Hide every layer">None</button>
@@ -581,6 +587,40 @@ export async function renderMap(root) {
     e.preventDefault();
   };
   document.addEventListener('keydown', onKey);
+  // share: a clean render of the island with the layers that are switched on and the named places
+  async function snapshot() {
+    const base = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('map image missing')); i.src = '../../data/map/' + (F.image || 'island.jpg'); });
+    const on = cats.filter(cat => catOn.get(cat.key) && !hidden.has(cat.group));
+    const named = pois.filter(p => p.kind === 'named' && p.x != null);
+    // frame what is on the map (markers and named places), square, with a little sea around it
+    const pts = [...on.flatMap(cat => cat.pts), ...named];
+    let x0 = F.margin, y0 = F.margin, x1 = F.margin + F.size, y1 = F.margin + F.size;
+    if (pts.length > 3) { x0 = Math.min(...pts.map(p => p.x)); x1 = Math.max(...pts.map(p => p.x)); y0 = Math.min(...pts.map(p => p.y)); y1 = Math.max(...pts.map(p => p.y)); }
+    const sw = Math.max(x1 - x0, y1 - y0) * 1.1 + 40, sxx = (x0 + x1) / 2 - sw / 2, syy = (y0 + y1) / 2 - sw / 2, W = 1800, K = W / sw;
+    const c = document.createElement('canvas'); c.width = c.height = W; const x = c.getContext('2d');
+    x.fillStyle = '#0b2a5a'; x.fillRect(0, 0, W, W);
+    x.imageSmoothingQuality = 'high'; x.drawImage(base, sxx, syy, sw, sw, 0, 0, W, W);
+    const at = (p) => [(p.x - sxx) * K, (p.y - syy) * K];
+    // layers with lots of markers read as a scatter of dots; the rare ones keep their icon
+    const dense = (cat) => cat.pts.length > 60;
+    for (const cat of [...on].sort((a, b) => b.pts.length - a.pts.length)) {
+      const col = cat.color || '#7df9ff', big = dense(cat);
+      for (const pt of cat.pts) {
+        const [X, Y] = at(pt); if (X < -20 || Y < -20 || X > W + 20 || Y > W + 20) continue;
+        if (big) { x.beginPath(); x.arc(X, Y, 6, 0, 7); x.fillStyle = col; x.fill(); x.lineWidth = 2; x.strokeStyle = 'rgba(4,8,22,.85)'; x.stroke(); continue; }
+        x.beginPath(); x.arc(X, Y, 17, 0, 7); x.fillStyle = 'rgba(6,10,24,.8)'; x.fill(); x.lineWidth = 3; x.strokeStyle = col; x.stroke();
+        if (cat.img && cat.img.complete && cat.img.naturalWidth) x.drawImage(cat.img, X - 12, Y - 12, 24, 24); else { x.beginPath(); x.arc(X, Y, 7, 0, 7); x.fillStyle = col; x.fill(); }
+      }
+    }
+    x.font = '26px fn-title, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+    for (const p of named) { const [X, Y] = at(p); x.lineWidth = 7; x.strokeStyle = 'rgba(4,8,22,.9)'; x.strokeText(p.name.toUpperCase(), X, Y); x.fillStyle = '#fff'; x.fillText(p.name.toUpperCase(), X, Y); }
+    return c.toDataURL('image/jpeg', 0.9);
+  }
+  setShare(() => {
+    const on = cats.filter(cat => catOn.get(cat.key) && !hidden.has(cat.group));
+    const count = on.reduce((n, cat) => n + cat.count, 0);
+    openShare({ title: 'Share the map', choices: [{ key: 'm', label: 'This map', build: async () => ({ kind: 'list', file: 'map', kicker: 'The island · v' + (buildShort || '?'), title: on.length === 1 ? on[0].label : on.length ? 'The island, marked' : 'The island', subtitle: on.length ? count.toLocaleString() + ' markers across ' + on.length + ' layer' + (on.length === 1 ? '' : 's') + ', read from the game files.' : 'Named locations, read from the game files.', sections: [{ type: 'image', src: await snapshot(), legend: on.slice(0, 18).map(cat => ({ icon: cat.icon || '', color: cat.color, label: cat.label, count: cat.count.toLocaleString() })) }] }) }] });
+  });
   const ro = new ResizeObserver(() => { const nf = islandFit(); if (Math.abs(s - fitS) < 1e-6) { fitS = nf; fit(false); } else { fitS = nf; drawCanvas(); } });
   ro.observe(stage);
 

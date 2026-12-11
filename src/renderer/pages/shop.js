@@ -1,7 +1,8 @@
 import { api } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
 import { groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, matchWishlist } from '../lib/shop.js';
-import { navigate } from '../app.js';
+import { navigate, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, remaining, rarityPill, rarityColor } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { lockerIds, ownsId } from '../lib/locker.js';
@@ -76,6 +77,18 @@ export async function renderShop(root) {
     return [entryName(e), ...allItems(e).map(i => i.name)].join(' ').toLowerCase().includes(q);
   };
 
+  setShare(() => {
+    const groups = groupShop(entries.filter(matches));
+    const shown = groups.reduce((n, g) => n + g.entries.length, 0);
+    const label = root.querySelector('.filter.active')?.childNodes[0]?.textContent.trim() || 'All';
+    const tileOf = (e) => { const first = e.brItems?.[0]; return { img: entryImage(e), name: entryName(e), rc: first ? rarityColor(first) : '#3a4466', price: e.finalPrice > 0 ? e.finalPrice.toLocaleString() : 'Free', tag: (badgeOf.get(e.offerId) || []).find(b => b === 'NEW') ? 'New' : (badgeOf.get(e.offerId) || []).includes('LAST DAY') && filter !== 'last' ? 'Last day' : '' }; };
+    let left = 47; const sections = [];
+    for (const g of groups) { if (left <= 0) break; const take = g.entries.slice(0, left); left -= take.length; sections.push({ title: g.name, count: g.entries.length, items: take.map(tileOf) }); }
+    const placed = sections.reduce((n, x) => n + x.items.length, 0);
+    if (sections.length && shown > placed) sections[sections.length - 1].more = shown - placed;
+    const total = groups.reduce((n, g) => n + g.entries.reduce((m, e) => m + Math.max(0, e.finalPrice || 0), 0), 0);
+    openShare({ title: 'Share the item shop', choices: [{ key: 'v', label: 'This view', build: () => ({ kind: 'list', file: 'shop', kicker: 'Item shop · ' + dateStr, title: filter === 'all' ? "Today's item shop" : label, subtitle: q ? 'Matching “' + q + '”' : 'Resets in ' + fmtCountdown(nextRotation() - Date.now()) + '.', stats: [{ v: shown.toLocaleString(), k: 'offers' }, { v: total.toLocaleString(), k: 'V-Bucks for all of it' }, { v: groups.reduce((n, g) => n + g.entries.filter(e => (badgeOf.get(e.offerId) || []).includes('NEW')).length, 0), k: 'new today' }], sections, empty: 'Nothing matches.' }) }] });
+  });
   const open = new Set(); // sections the user expanded
   function draw() {
     const groups = groupShop(entries.filter(matches));

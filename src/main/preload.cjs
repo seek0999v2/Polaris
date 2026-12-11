@@ -32,7 +32,7 @@ contextBridge.exposeInMainWorld('fc', {
     download: () => ipcRenderer.invoke('release:download'),
     install: () => ipcRenderer.invoke('release:install'),
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
-    onState: (cb) => ipcRenderer.on('release:state', (_e, s) => cb(s)),
+    onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('release:state', h); return () => ipcRenderer.removeListener('release:state', h); },
   },
   epic: {
     state: () => ipcRenderer.invoke('epic:state'),
@@ -41,7 +41,22 @@ contextBridge.exposeInMainWorld('fc', {
     sync: () => ipcRenderer.invoke('epic:sync'),
     forget: () => ipcRenderer.invoke('epic:forget'),
     locker: () => ipcRenderer.invoke('epic:locker'),
-    onState: (cb) => ipcRenderer.on('epic:state', (_e, s) => cb(s)),
+    quests: () => ipcRenderer.invoke('epic:quests'),
+    career: () => ipcRenderer.invoke('epic:career'),
+    questNames: () => ipcRenderer.invoke('epic:questNames'),
+    onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('epic:state', h); return () => ipcRenderer.removeListener('epic:state', h); },
+  },
+  game: {
+    play: () => ipcRenderer.invoke('game:play'),
+    running: () => ipcRenderer.invoke('game:running'),
+  },
+  share: {
+    render: (payload) => ipcRenderer.invoke('share:render', payload),
+    copy: (file) => ipcRenderer.invoke('share:copy', file),
+    save: (file) => ipcRenderer.invoke('share:save', file),
+    reveal: (file) => ipcRenderer.invoke('share:reveal', file),
+    onPayload: (cb) => ipcRenderer.on('share:payload', (_e, p) => cb(p)),
+    ready: (height) => ipcRenderer.send('share:ready', height),
   },
   datamine: {
     status: () => ipcRenderer.invoke('datamine:status'),

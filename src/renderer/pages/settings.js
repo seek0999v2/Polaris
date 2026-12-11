@@ -75,7 +75,7 @@ export async function renderSettings(root) {
     dl.onclick = () => { if (ready) window.fc.release.install().catch(() => toast('Could not start the installer. Download it again.')); else window.fc.release.download().catch(() => toast('Download failed. Check your connection and try again.')); };
   };
   window.fc.release.state().then(paintRel).catch(() => paintRel(null));
-  window.fc.release.onState((st) => { if (root.isConnected) paintRel(st); });
+  const offRel = window.fc.release.onState((st) => { if (root.querySelector('#rel')) paintRel(st); });
   root.querySelector('#autodl').onchange = async (e) => { paintRel(await window.fc.release.setAutoDownload(e.target.checked)); toast(e.target.checked ? 'Updates download on their own' : 'Updates wait for you to click Download'); };
   root.querySelector('#relcheck').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
@@ -88,13 +88,13 @@ export async function renderSettings(root) {
     const el = root.querySelector('#ep-status'), acts = root.querySelector('#ep-acts'); if (!el) return;
     const a = st.account;
     if (st.connected && a) {
-      const sp = a.sprites && !a.sprites.unmapped ? ` · ${a.sprites.counts.owned} sprite variants across ${a.sprites.counts.sprites} sprites${a.sprites.unknown?.length ? ` (${a.sprites.unknown.length} older one${a.sprites.unknown.length === 1 ? '' : 's'} unmatched)` : ''}` : '';
+      const sp = a.sprites && !a.sprites.unmapped ? ` · ${a.sprites.counts.owned} sprite variants mastered${a.sprites.unknown?.length ? ` (${a.sprites.unknown.length} older one${a.sprites.unknown.length === 1 ? '' : 's'} unmatched)` : ''}` : '';
       el.innerHTML = `<b>${esc(a.displayName || 'Connected')}</b>${a.level != null ? ` · level ${a.level.toLocaleString()}` : ''} · ${a.lockerCount != null ? a.lockerCount.toLocaleString() + ' cosmetics' : 'not synced yet'}${sp}${a.vbucks != null ? ` · ${a.vbucks.toLocaleString()} V-Bucks` : ''}<br>Read-only. Synced ${fmtWhen(a.lastSync)}${st.encrypted ? '. Sign-in stored in the Windows keychain.' : '.'}`;
       acts.innerHTML = `<button class="button-grey" id="ep-sync" ${st.syncing ? 'disabled' : ''}>${st.syncing ? 'Syncing…' : 'Sync now'}</button><button class="button-grey" id="ep-out">Disconnect</button>`;
       acts.querySelector('#ep-sync').onclick = async () => { try { await window.fc.epic.sync(); toast('Synced with your Epic account'); } catch (e) { toast(epicError(e)); } };
       acts.querySelector('#ep-out').onclick = async () => { await window.fc.epic.forget(); toast('Epic account disconnected'); };
     } else {
-      el.textContent = 'Connect your Epic account and Polaris lights up the sprites and cosmetics you own. Read-only: it never changes anything on your account, and the sign-in stays on this PC.';
+      el.textContent = 'Connect your Epic account and Polaris marks the cosmetics in your locker, fills in the sprites you have mastered, and shows your quests and seasons. Read-only: it never changes anything on your account, and the sign-in stays on this PC.';
       acts.innerHTML = '<button class="button" id="ep-in">Connect Epic account</button>';
       acts.querySelector('#ep-in').onclick = connectEpic;
     }
@@ -114,7 +114,8 @@ export async function renderSettings(root) {
     card.querySelector('#ep-cancel').onclick = async () => { await window.fc.epic.cancelLogin(); closeModal(); };
   }
   window.fc.epic.state().then(paintEpic).catch(() => {});
-  window.fc.epic.onState((st) => {
+  const offEpic = window.fc.epic.onState((st) => {
+    if (!root.querySelector('#ep-status')) return;
     if (!root.isConnected) return;
     paintEpic(st);
     const w = document.querySelector('#ep-wait span');
@@ -145,4 +146,5 @@ export async function renderSettings(root) {
     card.querySelector('#wipe-yes').onclick = () => { card.querySelector('#wipe-yes').disabled = true; window.fc.deleteUserData(); };
     card.querySelector('#wipe-no').onclick = closeModal;
   };
+  return () => { if (typeof offRel === 'function') offRel(); if (typeof offEpic === 'function') offEpic(); };
 }

@@ -49,6 +49,52 @@ function splitDump(text) {
   if (cur) out[cur] = buf.join('\n');
   return out;
 }
+// Quest definitions ("## path" sections of a json dump) -> { quest_id: { name, objectives: [{ key, count, text }], xp } }
+const ftext = (t) => t && typeof t === 'object' ? (t.LocalizedString || t.SourceString || t.CultureInvariantString || '').trim() : (typeof t === 'string' ? t.trim() : '');
+function parseQuestDump(sections) {
+  const out = {};
+  const tidy = (t) => t.replace(/\s+/g, ' ').trim();
+  for (const [p, text] of Object.entries(sections)) {
+    const id = p.split('/').pop().replace(/\.uasset$/i, '').toLowerCase();
+    let exports; try { exports = JSON.parse(text); } catch { continue; }
+    const def = (Array.isArray(exports) ? exports : []).find(e => e && e.Properties && (e.Properties.Objectives || e.Properties.ItemName || e.Properties.DisplayName)) || null;
+    if (!def) continue;
+    const P = def.Properties;
+    const objectives = (P.Objectives || []).map(o => ({ key: String(o.BackendName || '').toLowerCase(), count: Number(o.Count ?? o.ObjectiveCompletionCount ?? 1) || 1, text: ftext(o.Description) || ftext(o.HudShortDescription) })).filter(o => o.key);
+    const itemName = ftext(P.ItemName) || ftext(P.DisplayName), desc = ftext(P.ItemDescription);
+    const placeholder = !itemName || /^item name \[/i.test(itemName);
+    let name = placeholder ? (desc || objectives[0]?.text || '') : itemName;
+    if (/\[[^\]]+\]/.test(name) && desc && desc.length <= 90 && !/\[[^\]]+\]/.test(desc)) name = desc;
+    name = tidy(name.replace(/\[([^\]]+)\]/g, '$1'));
+    const tags = (P.DataList || []).flatMap(x => x?.Tags || []);
+    const category = (tags.find(t => /^QuestCategory\./.test(t)) || '').replace(/^QuestCategory\./, '');
+    let xp = 0; for (const r of P.Rewards || []) { const n = r?.ItemPrimaryAssetId?.PrimaryAssetName || ''; if (/xp/i.test(n)) xp += Number(r.Quantity) || 0; }
+    out[id] = { name, desc: desc && desc !== name ? tidy(desc) : '', category, objectives, xp: xp || null };
+  }
+  return out;
+}
+// QuestDisplayData_quest_sNN_spritemastery_<chain>[_NN] rewards VTID_..._WarmPrize_<Sprite>[_<Variant>]; map each step to a
+// variant id of the sprites dataset. Steps whose reward names no variant, or a variant the dataset lacks, are left out.
+const VARIANT_ALIAS = { hacker: 'loothacker', bountyhunter: 'reaper', gummy: 'candy', cheatmaster: 'cheatmaster', liquidgold: 'liquidgold', fortune: 'jeweled' };
+function masteryMap(sections, sp) {
+  const norm = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const bySprite = new Map();
+  for (const s of sp.sprites || []) for (const k of [s.codename, s.id, String(s.icon || '').replace(/^T_Icon_BR_Creature_Sprite_/i, '').replace(/_L$/i, '')]) if (k) bySprite.set(norm(k).replace(/sprite$/, ''), s);
+  const out = {};
+  for (const [p, text] of Object.entries(sections)) {
+    const m = /QuestDisplayData_quest_s\d+_spritemastery_([a-z0-9]+?)(?:_(\d+))?\.uasset$/i.exec(p); if (!m) continue;
+    const chain = m[1].toLowerCase(), step = m[2] || '';
+    const vt = (text.match(/"PrimaryAssetName":\s*"(VTID_[^"]+)"/i) || [])[1]; if (!vt) continue;
+    const parts = vt.replace(/^VTID_(Backpack|Backbling)_WarmPrize_/i, '').split('_');
+    const sprite = bySprite.get(norm(parts[0]).replace(/sprite$/, '')) || bySprite.get(norm(chain)); if (!sprite) continue;
+    const want = parts.length > 1 ? norm(parts.slice(1).join('')) : '';
+    const key = VARIANT_ALIAS[want] || want;
+    const v = key ? sprite.variants.find(x => norm(x.id.replace(/^.*_Variant_/i, '')) === key) : sprite.variants.find(x => /_Variant_(A|Base)$/i.test(x.id)) || sprite.variants[0];
+    if (!v) continue;
+    (out[chain] ||= {})[step] = v.id;
+  }
+  return out;
+}
 const joinDump = (sections) => Object.entries(sections).map(([p, t]) => `## ${p}\n${t}`).join('\n') + '\n';
 const parseSection = (t) => { try { return JSON.parse(t); } catch { return null; } };
 
@@ -68,7 +114,7 @@ async function runInner(o) {
   const W = (...p) => path.join(o.work, ...p), O = (...p) => path.join(o.out, ...p), B = (...p) => o.bundled ? path.join(o.bundled, ...p) : null;
   for (const d of [o.work, W('dump'), W('icons', 'sprites'), W('icons', 'infinite'), W('ias'), o.out]) await fsp.mkdir(d, { recursive: true });
   const manifest = { started: new Date(t0).toISOString(), game: o.game, steps: {}, build: null, format: o.format ?? null };
-  const STEP_DIR = { map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates' };
+  const STEP_DIR = { map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates', quests: 'quests' };
   const stepFail = (name, e) => { manifest.steps[name] = { ok: false, error: String(e && e.message || e).slice(0, 400) }; log(`[${name}] FAILED ${e && e.stack || e}`); try { fs.rmSync(O(STEP_DIR[name]), { recursive: true, force: true }); } catch { /* fine */ } };
   const okStep = (name, extra) => { manifest.steps[name] = { ok: true, ...extra }; };
   let aborted = false; let child = null;
@@ -228,7 +274,17 @@ async function runInner(o) {
       }
       const sp = JSON.parse(await fsp.readFile(O('sprites', 'sprites.json'), 'utf8'));
       if (!SANITY.sprites(sp)) throw new Error('sprites output looks wrong (too few sprites), keeping the previous data');
-      okStep('sprites', { sprites: sp.counts.sprites, variants: sp.counts.variants, live: sp.counts.live, newIcons: names.size });
+      // which variant each mastery step rewards, for reading an account's mastery tokens (best effort: the step stays ok without it)
+      try {
+        const qd = (await mm('find', ['QuestDisplayData_quest_s\\d+_spritemastery_[a-z0-9]+(_\\d+)?\\.uasset$'], { label: 'find' })).split('\n').map(x => x.trim()).filter(Boolean);
+        if (qd.length) {
+          await mm('json', qd, { stdoutTo: W('mastery-dump.json'), label: 'json' });
+          sp.mastery = masteryMap(splitDump(await fsp.readFile(W('mastery-dump.json'), 'utf8')), sp);
+          await fsp.writeFile(O('sprites', 'sprites.json'), JSON.stringify(sp));
+          log(`mastery: ${Object.keys(sp.mastery).length} chains mapped to variants`);
+        }
+      } catch (e) { if (e.message === 'CANCELLED') throw e; log('mastery map skipped: ' + e.message); }
+      okStep('sprites', { sprites: sp.counts.sprites, variants: sp.counts.variants, live: sp.counts.live, newIcons: names.size, mastery: Object.keys(sp.mastery || {}).length });
     } catch (e) { if (e.message === 'CANCELLED') throw e; stepFail('sprites', e); }
   }
 
@@ -280,6 +336,32 @@ async function runInner(o) {
     } catch (e) { if (e.message === 'CANCELLED') throw e; stepFail('updates', e); }
   }
 
+  // ---- quests: names, goals and XP for the quests on the connected account (o.questIds), read from their definitions
+  if (steps.includes('quests') && (o.questIds || []).length) {
+    try {
+      progress({ step: 'quests', pct: 92, text: 'Reading your quests' });
+      const ids = [...new Set(o.questIds.map(x => String(x).toLowerCase()))].filter(x => /^[a-z0-9_]+$/.test(x));
+      const reFile = W('quest-re.txt');
+      await fsp.writeFile(reFile, '/(' + ids.join('|') + ')\\.uasset$');
+      const paths = (await mm('find', ['@' + reFile], { label: 'find' })).split('\n').map(x => x.trim()).filter(Boolean).filter(p => !/\/L10N\//i.test(p));
+      const want = new Set(ids), byName = new Map();
+      for (const p of paths) { const n = p.split('/').pop().replace(/\.uasset$/i, '').toLowerCase(); if (want.has(n) && !byName.has(n)) byName.set(n, p); }
+      log(`quests: ${byName.size} of ${ids.length} definitions found`);
+      const quests = {};
+      const list = [...byName.values()];
+      for (let i = 0; i < list.length; i += 150) {
+        const part = W('quests-' + i + '.json');
+        await mm('json', list.slice(i, i + 150), { stdoutTo: part, label: 'json' });
+        Object.assign(quests, parseQuestDump(splitDump(await fsp.readFile(part, 'utf8'))));
+      }
+      const named = Object.values(quests).filter(q => q.name).length;
+      if (!named) throw new Error('no quest definitions could be read');
+      await fsp.mkdir(O('quests'), { recursive: true });
+      await fsp.writeFile(O('quests', 'names.json'), JSON.stringify({ build: manifest.installed || manifest.build, generated: new Date().toISOString(), quests }));
+      okStep('quests', { asked: ids.length, found: byName.size, named });
+    } catch (e) { if (e.message === 'CANCELLED') throw e; stepFail('quests', e); }
+  }
+
   o.signal?.removeEventListener('abort', onAbort);
   manifest.appVersion = o.appVersion || null;
   manifest.finished = new Date().toISOString(); manifest.seconds = Math.round((Date.now() - t0) / 1000);
@@ -290,7 +372,7 @@ async function runInner(o) {
   return manifest;
 }
 
-module.exports = { run, FIND_RE, GROUPS, SANITY, splitDump };
+module.exports = { run, FIND_RE, GROUPS, SANITY, splitDump, parseQuestDump, masteryMap };
 
 if (require.main === module) {
   const a = process.argv.slice(2); const opt = (n, d) => { const i = a.indexOf(n); return i >= 0 ? a[i + 1] : d; };

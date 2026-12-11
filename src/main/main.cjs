@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor, safeStorage, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor, safeStorage, screen, clipboard, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -337,14 +337,61 @@ ipcMain.handle('release:download', () => release.download());
 ipcMain.handle('release:install', () => release.install());
 ipcMain.handle('release:setAutoDownload', (_e, on) => release.setAutoDownload(on));
 
-// Epic account link: read-only profile sync for owned sprites and cosmetics
+// Epic account link: read-only profile sync for mastered sprites, the locker, quests and career
 const epic = require('./epic.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, safeStorage, openExternal: (u) => shell.openExternal(u), loadSprites: () => datamine.load('sprites') });
 ipcMain.handle('epic:state', () => epic.state());
 ipcMain.handle('epic:login', () => epic.startLogin());
 ipcMain.handle('epic:cancelLogin', () => epic.cancelLogin());
-ipcMain.handle('epic:sync', () => epic.sync('manual'));
+ipcMain.handle('epic:sync', async () => { const r = await epic.sync('manual'); datamine.questsCheck().catch(() => {}); return r; });
 ipcMain.handle('epic:forget', () => epic.forget(true));
 ipcMain.handle('epic:locker', () => epic.locker());
+ipcMain.handle('epic:quests', () => epic.quests());
+ipcMain.handle('epic:career', () => epic.career());
+ipcMain.handle('epic:questNames', async () => { try { return JSON.parse(await fsp.readFile(path.join(datamine.folder(), 'quests', 'names.json'), 'utf8')).quests; } catch { return null; } });
+// Play: hands Fortnite to the Epic Games Launcher (its own launch link); Polaris never starts the game itself
+const PLAY_URI = 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true';
+ipcMain.handle('game:play', async () => { await shell.openExternal(PLAY_URI); return true; });
+ipcMain.handle('game:running', () => require('./game.cjs').gameRunning());
+
+// Share images: a card rendered in an offscreen window at 2x, captured to PNG. One render at a time.
+let shareBusy = null;
+async function renderShare(payload) {
+  const W = 1200, SCALE = 2;
+  const w = new BrowserWindow({ show: false, width: W * SCALE, height: 1200 * SCALE, useContentSize: true, backgroundColor: '#0b0e17',
+    webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, zoomFactor: SCALE, backgroundThrottling: false } });
+  try {
+    const ready = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('the card took too long to draw')), 20000);
+      const on = (e, h) => { if (e.sender !== w.webContents) return; clearTimeout(t); ipcMain.removeListener('share:ready', on); resolve(h); };
+      ipcMain.on('share:ready', on);
+    });
+    await w.loadFile(path.join(__dirname, '..', 'renderer', 'share.html'));
+    w.webContents.setZoomFactor(SCALE);
+    w.webContents.send('share:payload', payload);
+    const h = Math.max(300, Math.min(6000, Number(await ready) || 900));
+    w.setContentSize(W * SCALE, Math.ceil(h * SCALE));
+    await new Promise(r => setTimeout(r, 350));
+    const img = await w.webContents.capturePage({ x: 0, y: 0, width: W * SCALE, height: Math.ceil(h * SCALE) });
+    const dir = path.join(app.getPath('userData'), 'shares'); await fsp.mkdir(dir, { recursive: true });
+    for (const f of await fsp.readdir(dir).catch(() => [])) { const p = path.join(dir, f); try { if (Date.now() - (await fsp.stat(p)).mtimeMs > 7 * 864e5) await fsp.rm(p); } catch { /* fine */ } }
+    const safe = String(payload.file || payload.kind || 'polaris').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'polaris';
+    const file = path.join(dir, 'polaris-' + safe + '-' + new Date().toISOString().slice(0, 10) + '-' + Date.now().toString(36) + '.png');
+    await fsp.writeFile(file, img.toPNG());
+    const size = img.getSize();
+    return { file, width: size.width, height: size.height, preview: img.resize({ width: 900 }).toDataURL() };
+  } finally { if (!w.isDestroyed()) w.destroy(); }
+}
+ipcMain.handle('share:render', async (_e, payload) => { if (shareBusy) await shareBusy.catch(() => {}); shareBusy = renderShare(payload || {}); try { return await shareBusy; } finally { shareBusy = null; } });
+const sharesDir = () => path.join(app.getPath('userData'), 'shares');
+const ownShare = (f) => typeof f === 'string' && path.resolve(f).startsWith(path.resolve(sharesDir()) + path.sep) && f.endsWith('.png');
+ipcMain.handle('share:copy', (_e, f) => { if (!ownShare(f)) throw new Error('not a Polaris image'); clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
+ipcMain.handle('share:save', async (_e, f) => {
+  if (!ownShare(f)) throw new Error('not a Polaris image');
+  const r = await dialog.showSaveDialog(win, { title: 'Save image', defaultPath: path.join(app.getPath('pictures'), path.basename(f).replace(/-[a-z0-9]+\.png$/, '.png')), filters: [{ name: 'PNG image', extensions: ['png'] }] });
+  if (r.canceled || !r.filePath) return null;
+  await fsp.copyFile(f, r.filePath); return r.filePath;
+});
+ipcMain.handle('share:reveal', (_e, f) => { if (ownShare(f)) shell.showItemInFolder(f); });
 
 // Setup mode turns asar reading off when it loads, so nothing may be required after this line.
 const setup = require('./setup.cjs');

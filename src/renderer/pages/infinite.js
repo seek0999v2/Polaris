@@ -1,4 +1,5 @@
-import { esc, openModal, closeModal } from '../app.js';
+import { esc, openModal, closeModal, navigate, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 
 // Infinite: Chapter 8 Season 1's invasion system, read from the game files (data/infinite/infinite.json, built by
 // tools/mapmine/build-infinite.cjs). One question per block: pick the invader's level, see what it brings and where it drops.
@@ -15,6 +16,7 @@ window.fc.onDataChanged?.((k) => { if (k.includes('infinite') || k.includes('spr
 
 export async function renderInfinite(root) {
   const data = await loadData();
+  const GLYPH = {}; try { const mk = await window.fc.mapMarkers(); for (const g of mk?.groups || []) for (const c of g.cats) if (['tower', 'vault', 'infinite_chest'].includes(c.key) && c.icon) { const im = new Image(); im.src = c.icon; im.onload = () => drawMap(); GLYPH[c.key] = im; } } catch { /* plain markers then */ }
   if (!data) { root.innerHTML = '<div class="page-head"><h1>Infinite</h1></div><p class="empty">No Infinite data in this build.</p>'; return; }
   const W = new Map(data.weapons.map(w => [w.id, w]));
   let level = Math.min(10, Math.max(1, (await window.fc.store.get('infiniteLevel', 1)) || 1));
@@ -27,12 +29,13 @@ export async function renderInfinite(root) {
     <div class="page-head"><h1>Infinite<div>Pick the level of the Infinite in your lobby.</div></h1></div>
     <div class="inf-ladder" id="inf-ladder" role="tablist" aria-label="Infinite level"></div>
     <div class="inf-hero" id="inf-hero"></div>
-    <h2 id="inf-odds-h">Where it drops</h2>
+    <h2 id="inf-odds-h">Where to find them</h2>
+    <p class="inf-odds-sub" id="inf-odds-sub"></p>
     <div class="inf-odds" id="inf-odds"></div>
     <h2>Every Infinite weapon <span class="count">${data.weapons.length}</span></h2>
     <div class="inf-weapons" id="inf-weapons"></div>
     <h2>The island</h2>
-    <div class="inf-map-wrap"><canvas class="inf-map" id="inf-map" width="840" height="840"></canvas><div class="inf-places" id="inf-places"></div></div>
+    <div class="inf-map-wrap"><div class="inf-map-frame"><canvas class="inf-map" id="inf-map" width="1120" height="1120"></canvas><button class="inf-map-open" id="inf-map-open" title="Open the full map with the Infinite layers">Open in Map</button></div><div class="inf-places" id="inf-places"></div></div>
     <h2>How it works</h2>
     <div class="inf-facts" id="inf-facts"></div>
     <h2>Infinite Royale rewards <span class="count">${esc(data.press.rewardsUnit)}</span></h2>
@@ -46,7 +49,7 @@ export async function renderInfinite(root) {
   const weaponCard = (w) => `<button class="inf-w" data-w="${esc(w.id)}">
       <span class="inf-w-art">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="" loading="lazy">` : `<i>${esc(w.class)}</i>`}</span>
       <span class="inf-w-body"><b>${esc(short(w.name))}</b><small>${esc(w.class)}</small><em>${esc(w.perk)}</em></span></button>`;
-  const spriteCard = (s) => `<div class="inf-s" style="--rc:${RARITY[s.rarity] || '#9aa3c7'}"><span class="inf-s-art">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="" loading="lazy">` : ''}</span><div><b>${esc(s.name)}</b><small>${esc(s.rarity)} sprite</small>${s.perkDesc ? `<em>${esc(s.perkDesc)}</em>` : ''}</div></div>`;
+  const spriteCard = (s) => `<div class="inf-w inf-s" style="--rc:${RARITY[s.rarity] || '#9aa3c7'}"><span class="inf-w-art">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="" loading="lazy">` : ''}</span><span class="inf-w-body"><b>${esc(s.name)}</b><small><i class="inf-rar">${esc(s.rarity)}</i> Infinite variant, drops in Infinite POIs</small>${s.perkDesc ? `<em><strong>Perk</strong> ${esc(s.perkDesc)}</em>` : ''}</span></div>`;
   const tile = (big, label, sub, cls = '') => `<div class="inf-src ${cls}"><div class="inf-src-big">${big}</div><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
 
   function draw() {
@@ -65,7 +68,8 @@ export async function renderInfinite(root) {
 
     const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
     const names = news.map(w => short(w.name)).join(' and ');
-    root.querySelector('#inf-odds-h').innerHTML = `Where ${esc(names || 'it')} drops <span class="count">at level ${level}</span>`;
+    root.querySelector('#inf-odds-h').innerHTML = `Where to find them <span class="count">at level ${level}</span>`;
+    root.querySelector('#inf-odds-sub').textContent = `Each number is the chance that one chest, one pedestal or one floor pickup gives you ${names || 'an Infinite weapon'}.`;
     root.querySelector('#inf-odds').innerHTML = [
       tile('100%', 'Tower top', `${l.towersOpen} of ${data.counts?.towers ?? '?'} towers open`, 'best'),
       tile(fmtPct(p.infiniteChest.anyInfinite), 'Infinite chests', `${data.counts.lockedChests} on the island`),
@@ -76,7 +80,7 @@ export async function renderInfinite(root) {
 
     drawMap();
     root.querySelector('#inf-places').innerHTML = `
-      <div class="inf-legend"><span><i class="tower"></i>Tower</span><span><i class="temple"></i>Temple</span><span><i class="poi"></i>Infinite POI</span><span><i class="chest"></i>Infinite chest</span></div>
+      <div class="inf-legend"><span><i class="tower">${GLYPH.tower ? `<img src="${GLYPH.tower.src}" alt="">` : ''}</i>Tower</span><span><i class="temple">${GLYPH.vault ? `<img src="${GLYPH.vault.src}" alt="">` : ''}</i>Temple</span><span><i class="poi"></i>Infinite POI</span><span><i class="chest">${GLYPH.infinite_chest ? `<img src="${GLYPH.infinite_chest.src}" alt="">` : ''}</i>Infinite chest</span></div>
       <div class="inf-kicker">Infinite POIs <small>2 switch on each match</small></div>
       <div class="inf-place-list">${data.places.infinitePois.map(q => { const on = q.fromLevel != null && q.fromLevel <= level; return `<div class="inf-place ${on ? 'on' : 'off'}" title="${esc(q.effect)}"><b>${esc(q.name)}</b><small>${on ? 'possible now' : `from level ${q.fromLevel}`}</small><p>${esc(q.effect)}</p></div>`; }).join('')}</div>`;
 
@@ -127,26 +131,60 @@ export async function renderInfinite(root) {
 
   const img = new Image(); img.src = '../../data/map/island.jpg';
   let imgReady = false; img.onload = () => { imgReady = true; drawMap(); };
+  // The island fills the canvas: the texture's ocean margin is cropped away and everything is drawn at device resolution.
   function drawMap() {
     const cv = root.querySelector('#inf-map'); if (!cv) return;
-    const ctx = cv.getContext('2d'), F = data.places.frame, IMG = F.size + 2 * F.margin, S = cv.width / IMG;
-    const px = (x, y) => [(F.margin + (x - F.cx + F.span / 2) / F.span * F.size) * S, (F.margin + (y - F.cy + F.span / 2) / F.span * F.size) * S];
+    const css = cv.clientWidth || 480, dpr = Math.min(3, window.devicePixelRatio || 1);
+    if (cv.width !== Math.round(css * dpr)) { cv.width = Math.round(css * dpr); cv.height = Math.round(css * dpr); }
+    const ctx = cv.getContext('2d'), F = data.places.frame;
+    const pad = Math.round(F.size * 0.03), sx = F.margin - pad, sw = F.size + 2 * pad, S = cv.width / sw;
+    const px = (x, y) => [((x - F.cx + F.span / 2) / F.span * F.size + pad) * S, ((y - F.cy + F.span / 2) / F.span * F.size + pad) * S];
+    const u = cv.width / 480; // one layout pixel at this canvas size
     ctx.clearRect(0, 0, cv.width, cv.height);
-    ctx.fillStyle = '#001540'; ctx.fillRect(0, 0, cv.width, cv.height);
-    if (imgReady) ctx.drawImage(img, 0, 0, cv.width, cv.height);
-    ctx.fillStyle = 'rgba(0,21,64,.35)'; ctx.fillRect(0, 0, cv.width, cv.height);
-    for (const [x, y] of data.places.lockedChests) { const [X, Y] = px(x, y); ctx.fillStyle = 'rgba(223,247,255,.75)'; ctx.beginPath(); ctx.arc(X, Y, 3, 0, 7); ctx.fill(); }
+    ctx.fillStyle = '#0a1a3d'; ctx.fillRect(0, 0, cv.width, cv.height);
+    if (imgReady) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, sx, sx, sw, sw, 0, 0, cv.width, cv.height); }
+    // a light vignette so markers and labels sit on top without flattening the art
+    const vg = ctx.createRadialGradient(cv.width / 2, cv.height / 2, cv.width * 0.35, cv.width / 2, cv.height / 2, cv.width * 0.75);
+    vg.addColorStop(0, 'rgba(5,10,28,0)'); vg.addColorStop(1, 'rgba(5,10,28,.55)'); ctx.fillStyle = vg; ctx.fillRect(0, 0, cv.width, cv.height);
+    const glow = (X, Y, r, color) => { const g = ctx.createRadialGradient(X, Y, 0, X, Y, r); g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fill(); };
+    const glyph = (key, X, Y, r) => { const im = GLYPH[key]; if (im && im.complete && im.naturalWidth) ctx.drawImage(im, X - r, Y - r, 2 * r, 2 * r); };
+    const pin = (X, Y, r, color, soft, key, glyphR) => { glow(X, Y, r * 2.1, soft); ctx.beginPath(); ctx.arc(X, Y, r, 0, 7); ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2 * u; ctx.strokeStyle = 'rgba(4,10,24,.9)'; ctx.stroke(); glyph(key, X, Y, glyphR); };
+    for (const [x, y] of data.places.lockedChests) { const [X, Y] = px(x, y); ctx.beginPath(); ctx.arc(X, Y, 5.5 * u, 0, 7); ctx.fillStyle = 'rgba(6,12,28,.75)'; ctx.fill(); ctx.lineWidth = 1 * u; ctx.strokeStyle = 'rgba(63,227,197,.8)'; ctx.stroke(); glyph('infinite_chest', X, Y, 4 * u); }
     for (const q of data.places.infinitePois) {
-      if (q.x == null) continue; const [X, Y] = px(q.x, q.y); const on = q.fromLevel != null && q.fromLevel <= level;
-      ctx.beginPath(); ctx.arc(X, Y, 34, 0, 7); ctx.strokeStyle = on ? 'rgba(143,125,255,.95)' : 'rgba(143,125,255,.3)'; ctx.lineWidth = on ? 3 : 1.5; ctx.setLineDash(on ? [] : [4, 4]); ctx.stroke(); ctx.setLineDash([]);
-      if (on) { ctx.fillStyle = 'rgba(143,125,255,.14)'; ctx.fill(); }
-      ctx.font = '600 13px fn-normal, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = on ? '#eef0fb' : 'rgba(238,240,251,.55)'; ctx.fillText(q.name, X, Y + 52);
+      if (q.x == null) continue; const [X, Y] = px(q.x, q.y); const on = q.fromLevel != null && q.fromLevel <= level; const R = 30 * u;
+      if (on) { glow(X, Y, R * 1.6, 'rgba(143,125,255,.35)'); ctx.fillStyle = 'rgba(143,125,255,.16)'; ctx.beginPath(); ctx.arc(X, Y, R, 0, 7); ctx.fill(); }
+      ctx.beginPath(); ctx.arc(X, Y, R, 0, 7); ctx.strokeStyle = on ? 'rgba(170,155,255,.95)' : 'rgba(143,125,255,.35)'; ctx.lineWidth = (on ? 2.5 : 1.5) * u; ctx.setLineDash(on ? [] : [5 * u, 5 * u]); ctx.stroke(); ctx.setLineDash([]);
     }
-    for (const t of data.places.temples) { const [X, Y] = px(t.x, t.y); diamond(ctx, X, Y, 12, '#ffd700'); }
-    for (const t of data.places.towers) { const [X, Y] = px(t.x, t.y); ctx.beginPath(); ctx.arc(X, Y, 10, 0, 7); ctx.fillStyle = '#3fe3c5'; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#001540'; ctx.stroke(); }
+    for (const t of data.places.temples) { const [X, Y] = px(t.x, t.y); pin(X, Y, 13 * u, '#ffd700', 'rgba(255,215,0,.45)', 'vault', 9 * u); }
+    for (const t of data.places.towers) { const [X, Y] = px(t.x, t.y); pin(X, Y, 13 * u, '#3fe3c5', 'rgba(63,227,197,.5)', 'tower', 9 * u); }
+    ctx.font = `${Math.round(13 * u)}px fn, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round';
+    for (const q of data.places.infinitePois) {
+      if (q.x == null) continue; const [X, Y] = px(q.x, q.y); const on = q.fromLevel != null && q.fromLevel <= level; const R = 30 * u;
+      ctx.lineWidth = 4 * u; ctx.strokeStyle = 'rgba(4,8,22,.88)'; ctx.strokeText(q.name.toUpperCase(), X, Y + R + 6 * u);
+      ctx.fillStyle = on ? '#ffffff' : 'rgba(238,240,251,.62)'; ctx.fillText(q.name.toUpperCase(), X, Y + R + 6 * u);
+    }
   }
-  function diamond(ctx, x, y, r, color) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#001540'; ctx.stroke(); }
+  function diamond(ctx, x, y, r, color, lw = 2.5) { ctx.beginPath(); ctx.moveTo(x, y - r); ctx.lineTo(x + r, y); ctx.lineTo(x, y + r); ctx.lineTo(x - r, y); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); ctx.lineWidth = lw; ctx.strokeStyle = '#04101f'; ctx.stroke(); }
 
+  setShare(() => {
+    const l = L(), p = P();
+    const all = data.levels.filter(x => x.level <= level);
+    const weapons = all.flatMap(x => x.weapons).map(id => W.get(id)).filter(Boolean);
+    const sprites = all.flatMap(x => x.sprites);
+    const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
+    openShare({ title: 'Share this Infinite level', choices: [{ key: 'l', label: 'Level ' + level, build: () => ({ kind: 'list', file: 'infinite-' + level, kicker: 'Infinite · level ' + level + ' of 10', title: 'Infinite level ' + level, subtitle: 'What an Infinite of this level brings into the lobby.', stats: [{ v: l.maxShield, k: 'shield' }, { v: '+' + (l.overshield ?? 0), k: 'overshield' }, { v: l.towersOpen + ' / ' + (data.counts?.towers ?? '?'), k: 'towers open' }, { v: l.templesOpen + ' / ' + (data.counts?.temples ?? '?'), k: 'temples open' }],
+      sections: [
+        { title: 'Infinite weapons in the pool', count: weapons.length, items: weapons.map(w => ({ img: w.icon ? ICONS + w.icon : '', name: short(w.name), rc: '#7dd3fc', tag: w.unlockLevel === level ? 'New' : '' })) },
+        { title: 'Infinite sprites', count: sprites.length, items: sprites.map(sp => ({ img: sp.icon ? SPRITE_ICONS + sp.icon + '.png' : '', name: sp.name, rc: RARITY[sp.rarity] || '#c084fc' })) },
+        { type: 'rows', title: 'Where to find them', cols: 2, rows: [
+          { label: 'Tower pedestal', value: '100%', sub: 'Guaranteed. ' + l.towersOpen + ' of ' + (data.counts?.towers ?? '?') + ' towers open.' },
+          { label: 'Infinite chest', value: fmtPct(p.infiniteChest.anyInfinite), sub: 'Per chest opened.' },
+          { label: 'Chest in an Infinite POI', value: fmtPct(poiAny), sub: 'Per chest while the POI is Infinite.' },
+          { label: 'Floor loot', value: fmtPct(p.floorLoot.infinitePct), sub: 'Per weapon on the ground.' },
+        ] },
+      ] }) }] });
+  });
+  root.querySelector('#inf-map-open').onclick = async () => { await window.fc.store.set('mapPreset', 'infinite'); navigate('map'); };
   draw();
   return () => closeModal();
 }

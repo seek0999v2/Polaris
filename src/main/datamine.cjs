@@ -28,6 +28,8 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
   const log = (...a) => console.log('[datamine]', ...a);
 
   let run = null; // { ac, startedAt, step, pct, text, sub, log, reason }
+  // the quests on the connected Epic account, if any (read-only sync writes them)
+  const questIds = () => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'epic', 'quests.json'), 'utf8')).quests || []).map(q => q.id); } catch { return []; } };
   let gameDir = null, gameLookedAt = 0;
   const game = async () => { if (gameDir && G.hasGame(gameDir)) return gameDir; if (!gameDir && Date.now() - gameLookedAt < 10 * MIN) return null; gameLookedAt = Date.now(); return (gameDir = await G.findGame(get('gamePath', ''))); };
 
@@ -94,7 +96,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
         if (fs.existsSync(current())) await fsp.cp(current(), staging(), { recursive: true });
         const { run: pipeline } = require(path.join(scriptsDir(), 'pipeline.cjs'));
         man = await pipeline({
-          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps, signal: ac.signal, format: DATA_FORMAT,
+          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps: steps ? steps : [...['map', 'sprites', 'infinite', 'updates'], ...(questIds().length ? ['quests'] : [])], questIds: questIds(), signal: ac.signal, format: DATA_FORMAT,
           node: { exec: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }, appVersion: app.getVersion(),
           log: (l) => { run.log.push(l); if (run.log.length > 400) run.log.shift(); send('datamine:log', l); },
           progress: (p) => { if (p.step) run.step = p.step; if (p.pct != null) { run.pct = p.pct; run.sub = null; } if (p.text) run.text = p.text; if (p.sub != null) run.sub = p.sub; push(); },
@@ -121,9 +123,10 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
       set('mineLast', last); set('mineLog', run.log.slice(-80));
       run = null;
       send('datamine:progress', { running: false, last });
-      if (last.ok) {
+      if (last.ok && reason !== 'quests') {
         send('data:changed', ['map', 'sprites', 'infinite', 'updates']);
-        if (reason !== 'manual') notify('Polaris', `Map, sprites and Infinite data refreshed from your Fortnite install (${shortBuild(last.build)}).`);
+        if (reason === 'quests') send('data:changed', ['quests']);
+        else if (reason !== 'manual') notify('Polaris', `Map, sprites and Infinite data refreshed from your Fortnite install (${shortBuild(last.build)}).`);
       }
     })();
     return status();
@@ -175,7 +178,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
   }
   function schedule() {
     setTimeout(() => check().catch(() => {}), 45 * 1000);
-    setInterval(() => check().catch(() => {}), 5 * MIN);
+    setInterval(() => check().then(() => questsCheck()).catch(() => {}), 5 * MIN);
     try { require('electron').powerMonitor?.on('resume', () => setTimeout(() => check().catch(() => {}), 60 * 1000)); } catch { /* not in electron */ }
   }
 
@@ -185,7 +188,19 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     const g = gameDir; const installed = g ? G.installedBuild(g) : null; if (!installed?.cl) return false;
     return clOf(man.installed) === +installed.cl && Object.keys(FILES).every(k => man.steps?.[k]?.ok);
   }
+  async function questsCheck() {
+    if (run) return false;
+    const ids = questIds(); if (!ids.length) return false;
+    let known = {}; try { known = JSON.parse(fs.readFileSync(path.join(current(), 'quests', 'names.json'), 'utf8')).quests || {}; } catch { /* none yet */ }
+    const missing = ids.filter(id => !(id.toLowerCase() in known));
+    if (missing.length < 3 && Object.keys(known).length) return false;
+    if (await G.gameRunning()) return false;
+    const last = get('questsTried', 0); if (Date.now() - last < 30 * MIN) return false;
+    set('questsTried', Date.now());
+    await start({ reason: 'quests', steps: ['quests'] });
+    return true;
+  }
   async function setGame(dir) { const n = G.normalizeGameDir(dir); set('gamePath', n || ''); gameDir = null; return status(); }
-  return { load, resolve, status, start, cancel, schedule, setGame, isCurrent: async () => { await game(); return isCurrent(); }, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
+  return { load, resolve, status, start, cancel, schedule, questsCheck, setGame, isCurrent: async () => { await game(); return isCurrent(); }, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
 };
 module.exports.DATA_FORMAT = DATA_FORMAT;

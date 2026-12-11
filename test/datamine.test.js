@@ -49,3 +49,15 @@ test('the running-game check accepts the name as tasklist prints it (cut at 25 c
   assert.ok(!G.tasklistSaysRunning('INFO: No tasks are running which match the specified criteria.'));
   assert.ok(!G.tasklistSaysRunning(''));
 });
+
+test('parseQuestDump reads name, objectives with counts and XP', async () => {
+  const { parseQuestDump } = require('../tools/mapmine/pipeline.cjs');
+  const sec = { 'FortniteGame/Plugins/X/Quests/Quest_S44_Daily_Elim.uasset': JSON.stringify([{ Type: 'FortQuestItemDefinition', Name: 'Quest_S44_Daily_Elim', Properties: {
+    DisplayName: { Namespace: '', Key: 'k', SourceString: 'Eliminate opponents', LocalizedString: 'Eliminate opponents' },
+    Objectives: [{ BackendName: 'Quest_S44_Daily_Elim_Obj0', Count: 5, Description: { SourceString: 'Eliminate opponents' } }],
+    Rewards: [{ ItemPrimaryAssetId: { PrimaryAssetType: { Name: 'AccountResource' }, PrimaryAssetName: 'AthenaSeasonalXP' }, Quantity: 15000 }] } }]) };
+  const q = parseQuestDump(sec)['quest_s44_daily_elim'];
+  assert.equal(q.name, 'Eliminate opponents');
+  assert.deepEqual(q.objectives, [{ key: 'quest_s44_daily_elim_obj0', count: 5, text: 'Eliminate opponents' }]);
+  assert.equal(q.xp, 15000);
+});

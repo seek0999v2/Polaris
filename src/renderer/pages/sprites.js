@@ -1,4 +1,5 @@
-import { esc, toast, openModal, closeModal, navigate } from '../app.js';
+import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
+import { openShare } from '../lib/share.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -23,7 +24,7 @@ export async function renderSprites(root) {
   let epic = epic0;
   const mergeEpic = (st) => {
     epic = st; const got = st?.account?.sprites?.owned; if (!st?.connected || !got) return false;
-    let added = 0; for (const [id, info] of Object.entries(got)) if (!coll.owned[id]) { coll.owned[id] = { at: (info.at || '').slice(0, 10), src: 'epic' }; added++; } else if (!coll.owned[id].src) coll.owned[id].src = 'epic';
+    let added = 0; for (const [id, info] of Object.entries(got)) { const o = coll.owned[id]; if (!o) { coll.owned[id] = { at: (info.at || '').slice(0, 10), src: 'epic', m: 1 }; added++; } else if (!o.m || !o.src) { o.m = 1; o.src = o.src || 'epic'; added++; } }
     if (added) save(); return added > 0;
   };
   mergeEpic(epic0);
@@ -31,6 +32,8 @@ export async function renderSprites(root) {
   const status = (s) => !s.rotation ? 'vaulted' : s.enabled ? 'live' : 'coming';
   const rot = (s) => data.rotations[s.rotation];
   const owns = (id) => !!coll.owned[id];
+  const masters = (id) => !!coll.owned[id]?.m;
+  const masteredCount = () => allVariants.filter(v => masters(v.id)).length;
   const allVariants = data.sprites.flatMap(s => s.variants.map(v => ({ ...v, sprite: s })));
   const ownedCount = () => allVariants.filter(v => owns(v.id)).length;
   const spriteOwned = (s) => s.variants.filter(v => owns(v.id)).length;
@@ -56,7 +59,7 @@ export async function renderSprites(root) {
       <button class="pill" data-status="all">All</button>
       <button class="pill" data-status="owned">Owned</button>
       <button class="pill" data-status="missing">Missing</button>
-      <button class="pill" data-status="mastered" title="Every variant owned">★ Mastered</button>
+      <button class="pill" data-status="mastered" title="Variants you have mastered">Mastered</button>
       <button class="pill" data-status="want">★ Wishlist</button>
       <i class="sp-sep"></i>
       <button class="pill" data-avail="any">Any time</button>
@@ -74,19 +77,19 @@ export async function renderSprites(root) {
     </div>
     <div class="sp-calendar" id="sp-cal" hidden></div>
     <div id="sp-grid"></div>
-    <p class="sp-foot">Read from the Fortnite ${esc((data.build || '').replace(/^\+\+Fortnite\+Release-/, '').replace(/-CL-.*/, ''))} game files. Dates follow Epic's calendar. Click a variant to mark it owned, click the sprite for details, odds and wishlist.</p>`;
+    <p class="sp-foot">Read from the Fortnite ${esc((data.build || '').replace(/^\+\+Fortnite\+Release-/, '').replace(/-CL-.*/, ''))} game files. Dates follow Epic's calendar. Click a variant once when you have it, twice when mastered, a third time to clear. Click the sprite for details, odds and wishlist.</p>`;
 
   const sub = root.querySelector('#sp-sub'), grid = root.querySelector('#sp-grid');
   const sel = (id) => root.querySelector(id);
   sel('#sp-kind').value = view.kind; sel('#sp-rarity').value = view.rarity; sel('#sp-sort').value = view.sort;
 
   function renderHead() {
-    const n = ownedCount(), live = liveVariants.filter(v => owns(v.id)).length, mastered = data.sprites.filter(s => spriteOwned(s) === s.variants.length).length;
+    const n = ownedCount(), live = liveVariants.filter(v => owns(v.id)).length, mastered = masteredCount();
     sub.textContent = `${data.counts.sprites} sprites, ${data.counts.variants} variants. ${liveSprites.length} obtainable right now.`;
     const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
     sel('#sp-hero').innerHTML = `
       <div class="sp-hstat"><div class="v">${n}<span>/${data.counts.variants}</span></div><div class="k">variants owned</div><div class="bar"><i style="width:${pct(n, data.counts.variants)}%"></i></div></div>
-      <div class="sp-hstat"><div class="v">${mastered}<span>/${data.counts.sprites}</span></div><div class="k">sprites mastered</div><div class="bar"><i style="width:${pct(mastered, data.counts.sprites)}%"></i></div></div>
+      <div class="sp-hstat"><div class="v">${mastered}<span>/${data.counts.variants}</span></div><div class="k">variants mastered</div><div class="bar mastered"><i style="width:${pct(mastered, data.counts.variants)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${live}<span>/${liveVariants.length}</span></div><div class="k">obtainable now</div><div class="bar"><i style="width:${pct(live, liveVariants.length)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${coll.want.length}</div><div class="k">on your wishlist</div></div>
       <div class="sp-hacts">${epicLine()}<button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`;
@@ -107,12 +110,40 @@ export async function renderSprites(root) {
 
   function epicLine() {
     const a = epic?.account, sp = a?.sprites;
-    if (!epic?.connected || !a) return '<button class="sp-epic-cta" id="sp-epic-connect" title="Connect your Epic account in Settings and the sprites you own tick themselves">Connect Epic account</button>';
+    if (!epic?.connected || !a) return '<button class="sp-epic-cta" id="sp-epic-connect" title="Connect your Epic account in Settings and your mastered sprites fill in on their own">Connect Epic account</button>';
     const n = Object.keys(sp?.owned || {}).length, unk = sp?.unknown?.length || 0;
-    return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} variants found on your account${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} on your account ${unk === 1 ? 'is' : 'are'} no longer in the game files, so ${unk === 1 ? 'it' : 'they'} cannot be shown` : ''}"><i></i>${n} from Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
+    return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} mastered variants synced from your account. Click any other variant you have to add it${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} on your account ${unk === 1 ? 'is' : 'are'} no longer in the game files, so ${unk === 1 ? 'it' : 'they'} cannot be shown` : ''}"><i></i>${n} mastered on Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
   }
   const timeAgoShort = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
-  window.fc.epic.onState((st) => { if (!root.isConnected) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });
+  setShare(shareSprites);
+  const offEpic = window.fc.epic.onState((st) => { if (!root.querySelector('#sp-hero')) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });
+
+  function shareSprites() {
+    const who = epic?.account?.displayName;
+    // one panel per sprite, a chip per variant, so the variations read as belonging to their sprite
+    const img = (x) => x?.icon ? ICONS + x.icon + '.png' : '';
+    const st = (v) => masters(v.id) ? 'mastered' : owns(v.id) ? 'have' : 'missing';
+    const count = (sp) => { const h = sp.variants.filter(v => owns(v.id)).length, m = sp.variants.filter(v => masters(v.id)).length; return h + ' of ' + sp.variants.length + (m ? ' · ' + m + ' mastered' : ''); };
+    const panel = (sp, vars, state = st, meta = count(sp)) => ({ name: sp.name, img: img(sp) || img(sp.variants[0]), rc: RARITY[sp.rarity] || '#9aa3c7', meta, variants: vars.map(v => ({ img: img(v), label: KIND_SHORT[v.kind] || v.kind, state: state(v), want: coll.want.includes(v.id) })) });
+    const MAXS = 40;
+    const group = (list, title, legend) => ({ type: 'sprites', title, count: list.length, legend, sprites: list.slice(0, MAXS), more: Math.max(0, list.length - MAXS) });
+    const dexSort = (a, b) => (a.dex ?? 999) - (b.dex ?? 999) || a.name.localeCompare(b.name);
+    const LEG = ['have', 'mastered', 'missing'];
+    const base = { kind: 'sprites', kicker: 'Sprite collection', footer: who ? 'by ' + who : '' };
+    const have = allVariants.filter(v => owns(v.id));
+    const need = allVariants.filter(v => !owns(v.id));
+    const needNow = need.filter(v => v.enabled !== false && liveSprites.includes(v.sprite));
+    const want = allVariants.filter(v => coll.want.includes(v.id));
+    const label = (sel) => root.querySelector(sel)?.textContent.trim();
+    const viewBits = [view.season !== 'all' ? label('[data-season].active') : '', view.status !== 'all' ? label('[data-status].active') : '', view.avail !== 'any' ? label('[data-avail].active') : '', view.kind !== 'all' ? view.kind : '', view.rarity !== 'all' ? view.rarity : ''].filter(Boolean);
+    const shownVariants = filtered().flatMap(sp => visibleVariants(sp).map(v => ({ ...v, sprite: sp })));
+    openShare({ title: 'Share your sprites', choices: [
+      { key: 'view', label: 'This view', build: () => { const ps = filtered().map(sp => ({ sp, vars: visibleVariants(sp) })).filter(x => x.vars.length); return { ...base, file: 'sprites-view', kicker: 'Sprites' + (viewBits.length ? ' · ' + viewBits.join(' · ') : ''), title: who ? who + "'s sprites" : 'My sprites', subtitle: view.q ? 'Matching “' + view.q + '”.' : '', stats: [{ v: ps.length, k: 'sprites' }, { v: shownVariants.filter(v => owns(v.id)).length + ' / ' + shownVariants.length, k: 'variants owned' }, { v: shownVariants.filter(v => masters(v.id)).length, k: 'mastered' }], progress: { have: shownVariants.filter(v => owns(v.id)).length, total: shownVariants.length }, sections: [group(ps.map(x => panel(x.sp, x.vars)), '', LEG)], empty: 'Nothing in this view.' }; } },
+      { key: 'have', label: 'My collection', build: () => { const ps = data.sprites.filter(sp => sp.variants.some(v => owns(v.id))).sort(dexSort); return { ...base, file: 'sprites', title: who ? who + "'s sprites" : 'My sprites', subtitle: 'Every sprite I have, with each of its variants.', stats: [{ v: ps.length + ' / ' + data.sprites.length, k: 'sprites' }, { v: have.length, k: 'variants found' }, { v: masteredCount(), k: 'variants mastered' }], progress: { have: have.length, total: data.counts.variants, label: have.length + ' of ' + data.counts.variants + ' variants' }, sections: [group(ps.map(sp => panel(sp, sp.variants)), '', LEG)], empty: 'Nothing found yet.' }; } },
+      { key: 'need', label: 'Still need', build: () => { const miss = (sp) => sp.variants.filter(v => !owns(v.id)); const now = (v, sp) => v.enabled !== false && liveSprites.includes(sp); const nowP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const laterP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => !now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const toFind = (x) => panel(x.sp, x.vars, () => 'need', x.vars.length + ' to find'); return { ...base, file: 'sprites-need', kicker: 'Sprite hunt', title: 'Sprites I still need', subtitle: needNow.length ? needNow.length + ' of the variants I am missing can drop right now.' : 'None of them are in the loot pool right now.', stats: [{ v: need.length, k: 'variants missing' }, { v: needNow.length, k: 'obtainable now' }], sections: [group(nowP.map(toFind), 'Obtainable now'), { ...group(laterP.map(toFind), 'Later or vaulted'), sprites: laterP.slice(0, Math.max(6, 24 - nowP.length)).map(toFind), more: Math.max(0, laterP.length - Math.max(6, 24 - nowP.length)) }], empty: 'Nothing left. Every variant found.' }; } },
+      { key: 'want', label: 'Wishlist', build: () => { const ps = data.sprites.map(sp => ({ sp, vars: sp.variants.filter(v => coll.want.includes(v.id)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); return { ...base, file: 'sprites-wishlist', kicker: 'Sprite wishlist', title: 'Sprites I want', stats: [{ v: want.length, k: 'on my wishlist' }, { v: want.filter(v => v.enabled !== false && liveSprites.includes(v.sprite)).length, k: 'obtainable now' }], sections: [group(ps.map(x => panel(x.sp, x.vars, (v) => owns(v.id) ? st(v) : 'want', x.vars.length + ' wanted')), '')], empty: 'Star variants in a sprite\'s details to add them here.' }; } },
+    ] });
+  }
 
   // which variants of a sprite the current view shows (the status and kind filters work per variant, like a checklist)
   function visibleVariants(s) {
@@ -120,6 +151,7 @@ export async function renderSprites(root) {
       if (view.kind !== 'all' && v.kind !== view.kind) return false;
       if (view.avail === 'live' && v.enabled === false) return false;
       if (view.status === 'owned' && !owns(v.id)) return false;
+      if (view.status === 'mastered' && !masters(v.id)) return false;
       if (view.status === 'missing' && owns(v.id)) return false;
       if (view.status === 'want' && !coll.want.includes(v.id)) return false;
       return true;
@@ -131,7 +163,6 @@ export async function renderSprites(root) {
     const list = data.sprites.filter(s => {
       const st = status(s);
       if (view.avail !== 'any' && st !== view.avail) return false;
-      if (view.status === 'mastered' && spriteOwned(s) !== s.variants.length) return false;
       if (view.season !== 'all' && s.season !== view.season) return false;
       if (view.rarity !== 'all' && s.rarity !== view.rarity) return false;
       if (q && ![s.name, s.codename, s.perk?.name, s.perk?.desc, s.desc, ...s.variants.map(v => v.name + ' ' + v.kind)].join(' ').toLowerCase().includes(q)) return false;
@@ -143,10 +174,10 @@ export async function renderSprites(root) {
   }
 
   const vchip = (v, s, i = 0) => {
-    const on = owns(v.id), c = KIND_COLOR[v.kind] || '#9aa3c7', want = coll.want.includes(v.id);
+    const on = owns(v.id), mast = masters(v.id), c = KIND_COLOR[v.kind] || '#9aa3c7', want = coll.want.includes(v.id);
     const lbl = KIND_SHORT[v.kind] || v.kind;
     const where = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]).slice(0, 1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`)[0] : v.kind === 'Infinite' ? 'Infinite POIs' : v.weight === 0 ? 'Event or quest' : '';
-    return `<button class="sp-v ${on ? 'on' : ''} ${want ? 'want' : ''} ${v.enabled ? '' : 'off'} ${fromEpic(v.id) ? 'epic' : ''}" data-own="${esc(v.id)}" style="--c:${c};--j:${i}" title="${esc(v.name)}${where ? ' · ' + esc(where) : ''}${on ? ' · owned, click to unmark' : ' · click when you have it'}"><i>${icon(v)}</i><span>${esc(lbl)}</span></button>`;
+    return `<button class="sp-v ${on ? 'on' : ''} ${mast ? 'mastered' : ''} ${want ? 'want' : ''} ${v.enabled ? '' : 'off'} ${fromEpic(v.id) ? 'epic' : ''}" data-own="${esc(v.id)}" style="--c:${c};--j:${i}" title="${esc(v.name)}${where ? ' · ' + esc(where) : ''}${mast ? ' · mastered. Click to clear' : on ? ' · owned. Click again when mastered' : ' · click once when you have it, twice when mastered'}"><i>${icon(v)}</i><span>${esc(lbl)}</span></button>`;
   };
   function renderGrid() {
     root.querySelectorAll('[data-season]').forEach(b => b.classList.toggle('active', b.dataset.season === view.season));
@@ -186,12 +217,13 @@ export async function renderSprites(root) {
     grid.querySelectorAll('[data-open]').forEach(c => c.onclick = () => openSprite(data.sprites.find(s => s.id === c.dataset.open)));
     grid.querySelectorAll('[data-own]').forEach(b => b.onclick = (e) => {
       e.stopPropagation();
-      const id = b.dataset.own, had = owns(id);
-      if (had) delete coll.owned[id]; else coll.owned[id] = { at: today };
-      b.classList.toggle('on', !had); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); save(); renderHead();
+      const id = b.dataset.own, had = owns(id), wasM = masters(id);
+      if (!had) coll.owned[id] = { at: today }; else if (!wasM) coll.owned[id] = { ...coll.owned[id], m: 1 }; else delete coll.owned[id];
+      b.classList.toggle('on', !!coll.owned[id]); b.classList.toggle('mastered', !!coll.owned[id]?.m);
+      b.title = b.title.replace(/ · (mastered|owned|click)[^·]*$/, coll.owned[id]?.m ? ' · mastered. Click to clear' : coll.owned[id] ? ' · owned. Click again when mastered' : ' · click once when you have it, twice when mastered'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); save(); renderHead();
       const row = b.closest('.sp-row'), s = data.sprites.find(x => x.variants.some(v => v.id === id));
       if (row && s) { const got = spriteOwned(s); row.classList.toggle('done', got === s.variants.length); row.querySelector('.sp-row-meta').lastChild.textContent = ` · ${got}/${s.variants.length}`; const cr = row.querySelector('.sp-crown'); if (got === s.variants.length && !cr) row.querySelector('.sp-row-art').insertAdjacentHTML('beforeend', '<b class="sp-crown" title="Every variant owned">★</b>'); else if (got !== s.variants.length && cr) cr.remove(); }
-      if (view.status === 'owned' || view.status === 'missing') { setTimeout(() => b.classList.add('gone'), 320); setTimeout(renderGrid, 600); }
+      if ((view.status === 'owned' && !coll.owned[id]) || (view.status === 'missing' && coll.owned[id] && !had) || (view.status === 'mastered' && !coll.owned[id]?.m)) { setTimeout(() => b.classList.add('gone'), 320); setTimeout(renderGrid, 600); }
     });
   }
 
@@ -215,23 +247,26 @@ export async function renderSprites(root) {
       ${s.perk?.name ? `<div class="sp-boon"><b>${esc(s.perk.name)}</b> ${esc(s.perk.desc || s.desc || '')}</div>` : s.desc ? `<div class="sp-boon">${esc(s.desc)}</div>` : ''}
       ${perkScale(s)}
       ${spawn ? `<p class="fn-detail-desc">${esc(spawn)}</p>` : ''}
-      <table class="fn-detail-table sp-vtable"><thead><tr><th>Variant</th><th>Found in</th><th>Summon</th><th>Have</th><th>Want</th></tr></thead><tbody>
+      <table class="fn-detail-table sp-vtable"><thead><tr><th>Variant</th><th>Found in</th><th>Summon</th><th>Have</th><th>Mastered</th><th>Want</th></tr></thead><tbody>
       ${s.variants.map(v => {
         const lootAll = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]) : [];
         const loot = v.loot ? lootAll.slice(0, 1).map(([k, p]) => `<span class="sp-lt"><b>${p < 0.1 ? '<0.1' : p}%</b> ${esc(LOOT_LABEL[k] || k)}</span>`).join('') + (lootAll.length > 1 ? `<span class="sp-lt dim" title="${esc(lootAll.slice(1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`).join(' · '))}">+${lootAll.length - 1}</span>` : '') : `<span class="sp-lt dim">${esc(v.kind === 'Infinite' ? 'Infinite POIs only, never a wild roll' : v.chance != null && v.chance > 0 ? `${v.chance}% of this sprite's rolls` : v.kind === 'Special' ? 'Special event' : v.weight === 0 ? 'Event or quest only' : 'Not in the loot tables')}</span>`;
         return `<tr class="${owns(v.id) ? 'owned' : ''}"><td><span class="sp-vicon">${icon(v)}</span><b style="color:${KIND_COLOR[v.kind] || '#9aa3c7'}">${esc(v.kind)}</b> ${esc(v.name)}${v.starter ? ' <span class="sp-starter">starter</span>' : ''}${v.perk?.name ? `<div class="sp-vperk">${esc(v.perk.name)}: ${esc(v.perk.desc || '')}</div>` : ''}</td>
           <td class="sp-loot">${loot}</td><td>${v.cost != null ? v.cost.toLocaleString() : '—'}</td>
           <td><label class="toggle sm"><input type="checkbox" data-own="${esc(v.id)}" ${owns(v.id) ? 'checked' : ''}><i></i></label></td>
+          <td><label class="toggle sm gold"><input type="checkbox" data-mast="${esc(v.id)}" ${masters(v.id) ? 'checked' : ''}><i></i></label></td>
           <td><button class="wl-btn inline ${coll.want.includes(v.id) ? 'on' : ''}" data-want="${esc(v.id)}" title="Wishlist">★</button></td></tr>`;
       }).join('')}</tbody></table>
       <div class="id-line">Summon = Sprite Dust at the Megadex. Odds = share of that chest's sprite roll.</div>
       <div class="fn-detail actions sp-acts"><button class="button-grey btn-sm" id="sp-all">Mark all owned</button><button class="button-grey btn-sm" id="sp-none">Clear</button></div>
     </div>`);
     const refresh = () => { save(); renderHead(); renderGrid(); };
-    card.querySelectorAll('[data-own]').forEach(i => i.onchange = () => { if (i.checked) coll.owned[i.dataset.own] = { at: today }; else delete coll.owned[i.dataset.own]; i.closest('tr').classList.toggle('owned', i.checked); refresh(); });
+    const syncRow = (id) => { const tr = card.querySelector(`[data-own="${CSS.escape(id)}"]`).closest('tr'); tr.querySelector('[data-own]').checked = owns(id); tr.querySelector('[data-mast]').checked = masters(id); tr.classList.toggle('owned', owns(id)); };
+    card.querySelectorAll('[data-own]').forEach(i => i.onchange = () => { const id = i.dataset.own; if (i.checked) coll.owned[id] = coll.owned[id] || { at: today }; else delete coll.owned[id]; syncRow(id); refresh(); });
+    card.querySelectorAll('[data-mast]').forEach(i => i.onchange = () => { const id = i.dataset.mast; if (i.checked) coll.owned[id] = { ...(coll.owned[id] || { at: today }), m: 1 }; else if (coll.owned[id]) delete coll.owned[id].m; syncRow(id); refresh(); });
     card.querySelectorAll('[data-want]').forEach(b => b.onclick = () => { const id = b.dataset.want; const k = coll.want.indexOf(id); if (k >= 0) coll.want.splice(k, 1); else coll.want.push(id); b.classList.toggle('on', k < 0); refresh(); });
     card.querySelector('#sp-all').onclick = () => { for (const v of s.variants) coll.owned[v.id] = coll.owned[v.id] || { at: today }; card.querySelectorAll('[data-own]').forEach(i => { i.checked = true; i.closest('tr').classList.add('owned'); }); refresh(); toast(`${s.name}: every variant marked owned`); };
-    card.querySelector('#sp-none').onclick = () => { for (const v of s.variants) delete coll.owned[v.id]; card.querySelectorAll('[data-own]').forEach(i => { i.checked = false; i.closest('tr').classList.remove('owned'); }); refresh(); };
+    card.querySelector('#sp-none').onclick = () => { for (const v of s.variants) delete coll.owned[v.id]; card.querySelectorAll('[data-own], [data-mast]').forEach(i => { i.checked = false; i.closest('tr').classList.remove('owned'); }); refresh(); };
   }
 
   root.querySelectorAll('[data-season]').forEach(b => b.onclick = () => { view.season = b.dataset.season; saveView(); renderGrid(); });
@@ -251,5 +286,5 @@ export async function renderSprites(root) {
     inp.click();
   }
   renderHead(); renderGrid();
-  return () => closeModal();
+  return () => { closeModal(); if (typeof offEpic === 'function') offEpic(); };
 }

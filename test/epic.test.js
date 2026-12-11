@@ -23,9 +23,9 @@ test('this season: the token names the exact variant', () => {
   assert.equal(r.counts.sprites, 5);
 });
 
-test('older seasons: numeric steps mean the sprite was found, base variant only', () => {
+test('older seasons: numbered steps resolve to the variant the game rewards for that step', () => {
   const r = mapSprites([tok('Token:athena_s42_spritemastery_token_crown'), tok('Token:athena_s42_spritemastery_token_crown_01'), tok('Token:athena_s42_spritemastery_token_crown_07'), tok('Token:athena_s43_spritemastery_token_peelybones_03'), tok('Token:athena_s43_spritemastery_token_starlight')], dataset);
-  assert.deepEqual(Object.keys(r.owned).sort(), ['CrownSprite_Variant_A', 'PeelyBones_Variant_A', 'StarLight_Variant_A']);
+  assert.deepEqual(Object.keys(r.owned).sort(), ['CrownSprite_Variant_A', 'CrownSprite_Variant_CheatMaster', 'CrownSprite_Variant_TrickTreat', 'PeelyBones_Variant_A', 'StarLight_Variant_A']);
   for (const v of Object.values(r.owned)) assert.equal(v.src, 'epic');
 });
 
@@ -41,4 +41,10 @@ test('epic module builds without a keychain and reports disconnected', () => {
   const create = require('../src/main/epic.cjs');
   const e = create({ app: { getVersion: () => '0.3.0', getPath: () => 'C:/nonexistent/polaris-test' }, get: () => null, set: () => {}, send: () => {}, notify: () => {}, safeStorage: null, openExternal: () => {}, loadSprites: async () => dataset });
   assert.deepEqual(e.state(), { connected: false, account: null, login: null, syncing: false, encrypted: false });
+});
+
+test('numbered mastery steps resolve through the dataset table when it has one', () => {
+  const ds = { ...dataset, mastery: { crown: { '': 'CrownSprite_Variant_A', '02': 'CrownSprite_Variant_Gold' } } };
+  const r = mapSprites([tok('Token:athena_s42_spritemastery_token_crown'), tok('Token:athena_s42_spritemastery_token_crown_02')], ds);
+  assert.deepEqual(Object.keys(r.owned).sort(), ['CrownSprite_Variant_A', 'CrownSprite_Variant_Gold']);
 });

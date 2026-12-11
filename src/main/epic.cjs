@@ -1,6 +1,6 @@
 // Epic account link, read-only. The user signs in on Epic's own page with a one-time code (device authorization);
 // Polaris keeps a device auth for that account, encrypted with the OS keychain, and reads the account's Fortnite
-// profiles to light up owned sprites and cosmetics. Nothing is ever written to the account and nothing leaves this PC.
+// profiles to fill in mastered sprites and the cosmetics in the locker. Nothing is ever written to the account and nothing leaves this PC.
 // The OAuth clients are the ones the game ships; this is the same community-documented path every tracker uses.
 const https = require('node:https');
 const fs = require('node:fs');
@@ -145,8 +145,10 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       }
       let dataset = null; try { dataset = loadSprites ? await loadSprites() : null; } catch { /* no sprite data */ }
       const summary = derive(profiles, s, dataset);
-      await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker }));
-      const pub = { accountId: s.accountId, displayName: s.displayName, since: (get('epic', {}) || {}).since || null, lastSync: new Date().toISOString(), reason, level: summary.level, seasonLevel: summary.seasonLevel, vbucks: summary.vbucks, lockerCount: summary.locker.length, sprites: summary.sprites, spriteCandidates: summary.spriteCandidates };
+      await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta }));
+      await fsp.writeFile(path.join(dir(), 'quests.json'), JSON.stringify({ at: Date.now(), ...summary.questInfo }));
+      await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career }));
+      const pub = { accountId: s.accountId, displayName: s.displayName, since: (get('epic', {}) || {}).since || null, lastSync: new Date().toISOString(), reason, level: summary.level, seasonLevel: summary.seasonLevel, vbucks: summary.vbucks, lockerCount: summary.locker.length, lifetimeWins: summary.lifetimeWins, bookLevel: summary.bookLevel, season: summary.season, crewUntil: summary.crew, questsActive: summary.questInfo.quests.filter(q => q.state === 'Active').length, sprites: summary.sprites, spriteCandidates: summary.spriteCandidates };
       set('epic', pub);
       push();
       send('data:changed', ['epic']);
@@ -161,12 +163,15 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     const athena = profiles.athena || { items: {}, stats: { attributes: {} } };
     const items = Object.values(athena.items || {});
     const attrs = athena.stats?.attributes || {};
-    const locker = [];
+    const locker = [], lockerMeta = {};
     const spriteCandidates = {};
     for (const it of items) {
       const tid = String(it.templateId || ''); const [kind, rawId] = tid.split(':');
       if (!rawId) continue;
-      if (/^Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)/i.test(kind) && !/coldtrophy|sprite/i.test(rawId)) locker.push(rawId.toLowerCase());
+      if (/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)|CosmeticShoes)$/i.test(kind) && !/coldtrophy|sprite/i.test(rawId)) {
+        const id = rawId.toLowerCase(); const a = it.attributes || {};
+        locker.push(id); lockerMeta[id] = [Date.parse(a.creation_time || '') || 0, a.favorite ? 1 : 0, a.giftFromAccountId ? 1 : 0, a.item_seen === false ? 0 : 1, a.archived ? 1 : 0];
+      }
       if (/sprite|extract|coldtrophy|relic|esd_|boon/i.test(tid) || /sprite|extract|relic/i.test(JSON.stringify(Object.keys(it.attributes || {})))) {
         (spriteCandidates[kind] ||= []).push({ id: rawId, q: it.quantity, a: compact(it.attributes) });
       }
@@ -177,7 +182,21 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     const tokens = items.filter(i => /^Token:athena_s\d+_spritemastery_token_/i.test(i.templateId || ''));
     const sprites = dataset ? mapSprites(tokens, dataset) : { owned: {}, unknown: [], counts: { owned: 0, sprites: 0, unknown: 0 }, unmapped: true };
     sprites.tokens = tokens.length;
-    return { locker: [...new Set(locker)], level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
+    const guidOf = new Map(Object.entries(athena.items || {}).map(([g, it]) => [it, g]));
+    const quests = [];
+    for (const it of items) {
+      const tid = String(it.templateId || ''); if (!/^Quest:/i.test(tid)) continue;
+      const a = it.attributes || {}; const id = tid.split(':')[1];
+      const progress = {}; for (const [k, v] of Object.entries(a)) if (k.startsWith('completion_')) progress[k.slice(11)] = v;
+      quests.push({ g: guidOf.get(it), id, state: a.quest_state || '', bucket: a.bucket || '', bundle: a.challenge_bundle_id || '', created: a.creation_time || null, changed: a.last_state_change_time || null, expires: a.expiry_time && a.expiry_time !== 'max' ? a.expiry_time : null, progress });
+    }
+    const bundles = [];
+    for (const [g, it] of Object.entries(athena.items || {})) { const tid = String(it.templateId || ''); if (/^ChallengeBundle:/i.test(tid)) bundles.push({ g, id: tid.split(':')[1], quests: it.attributes?.grantedquestinstanceids || [] }); }
+    const cc = (profiles.common_core || {}).stats?.attributes || {};
+    const crew = (cc.subscriptions || []).map(x => x.subscriptionEndDate || x.endDate).filter(Boolean).sort().pop() || null;
+    const career = (attrs.past_seasons || []).map(x => ({ season: x.seasonNumber, level: x.seasonLevel, book: x.bookLevel, xp: x.seasonXp })).filter(x => x.season).sort((a, b) => a.season - b.season);
+    const questInfo = { pinned: attrs.pinned_quest || null, rerolls: attrs.quest_manager?.dailyQuestRerolls ?? null, quests, bundles };
+    return { locker: [...new Set(locker)], lockerMeta, questInfo, career, crew, lifetimeWins: attrs.lifetime_wins ?? null, bookLevel: attrs.book_level ?? null, season: attrs.season_num ?? null, level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
   }
   const compact = (a) => { if (!a) return undefined; const o = {}; for (const [k, v] of Object.entries(a)) { if (['item_seen', 'favorite', 'archived'].includes(k)) continue; o[k] = typeof v === 'object' ? JSON.stringify(v).slice(0, 600) : v; } return o; };
   const trim = (c) => { const o = {}; for (const [k, v] of Object.entries(c)) o[k] = Array.isArray(v) ? { count: v.length, sample: v.slice(0, 12) } : v; return o; };
@@ -199,7 +218,8 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     setInterval(() => { if (connected()) sync('timer').catch((e) => log('sync', e.code || e.message)); }, 6 * HOUR);
   }
   async function locker() { try { return JSON.parse(await fsp.readFile(lockerFile(), 'utf8')); } catch { return null; } }
+  async function readJson(name) { try { return JSON.parse(await fsp.readFile(path.join(dir(), name), 'utf8')); } catch { return null; } }
 
-  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, connected };
+  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, quests: () => readJson('quests.json'), career: () => readJson('career.json'), connected, queryProfile };
 };
 module.exports.EpicError = EpicError;

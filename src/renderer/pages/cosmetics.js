@@ -1,9 +1,10 @@
 import { loadCosmetics, api } from '../lib/api.js';
-import { esc, scroller } from '../app.js';
-import { cosmeticCard, fmtDate } from '../lib/ui.js';
+import { esc, scroller, setShare } from '../app.js';
+import { cosmeticCard, fmtDate, rarityColor } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { showCosmetic } from '../lib/detail.js';
 import { lastSeenDays } from '../lib/shop.js';
+import { openShare } from '../lib/share.js';
 
 const TYPES = [['', 'All'], ['outfit', 'Outfits'], ['emote', 'Emotes'], ['pickaxe', 'Pickaxes'], ['backpack', 'Back Blings'], ['glider', 'Gliders'], ['sidekick', 'Sidekicks'], ['shoe', 'Kicks'], ['wrap', 'Wraps'], ['loadingscreen', 'Loadings'], ['music', 'Music'], ['contrail', 'Contrails'], ['spray', 'Sprays'], ['emoji', 'Emoticons'], ['toy', 'Toys'], ['pet', 'Pets'], ['aura', 'Auras'], ['banner', 'Banners']];
 const RARITIES = [['', 'Rarity'], ['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['epic', 'Epic'], ['legendary', 'Legendary'], ['mythic', 'Mythic'], ['icon', 'Icon Series'], ['marvel', 'Marvel'], ['dc', 'DC'], ['starwars', 'Star Wars'], ['gaminglegends', 'Gaming Legends'], ['dark', 'Dark'], ['frozen', 'Frozen'], ['lava', 'Lava'], ['shadow', 'Shadow'], ['slurp', 'Slurp']];
@@ -16,15 +17,18 @@ export async function renderCosmetics(root) {
     <div class="inputs">
       <div class="search-wrap"><input class="input" id="q" placeholder="Search" value="${esc(state.q)}"></div>
       <select class="filter-select" id="rarity">${RARITIES.map(([v, l]) => `<option value="${v}" ${state.rarity === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <select class="filter-select" id="special"><option value="">Any source</option><option value="owned">In my locker</option><option value="notowned">Not in my locker</option><option value="new">Added in latest update</option><option value="unreleased">Unreleased: in the files, not in the shop yet</option><option value="wishlist">My wishlist</option><option value="rarest">Rarest (500+ days)</option><option value="never">Never in shop</option><option value="instore">In shop today</option></select>
-      <select class="filter-select" id="sort"><option value="added">Newest first</option><option value="name">Name A to Z</option><option value="lastseen">Longest since in shop</option><option value="appearances">Most shop appearances</option><option value="chapter">Oldest season first</option></select>
+      <select class="filter-select" id="special"><option value="">Any source</option><optgroup label="Your locker"><option value="owned">Everything I own</option><option value="fav">My favourites</option><option value="recent">Added in the last 30 days</option><option value="gift">Gifts I received</option><option value="unseen">Not opened yet</option><option value="notowned">Not in my locker</option></optgroup><optgroup label="The game"><option value="new">Added in latest update</option><option value="unreleased">Unreleased: in the files, not in the shop yet</option><option value="wishlist">My wishlist</option><option value="rarest">Rarest (500+ days)</option><option value="never">Never in shop</option><option value="instore">In shop today</option></optgroup></select>
+      <select class="filter-select" id="sort"><option value="added">Newest first</option><option value="got">When I got it</option><option value="name">Name A to Z</option><option value="lastseen">Longest since in shop</option><option value="appearances">Most shop appearances</option><option value="chapter">Oldest season first</option></select>
     </div>
     <div class="locker-items" id="grid"></div><div class="more" id="more"></div>`;
+  const jump = await window.fc.store.get('cosmeticsSource', null); if (jump) { state.special = jump; state.type = ''; state.sort = 'got'; window.fc.store.set('cosmeticsSource', null); root.querySelectorAll('.cat-btn').forEach(b => b.classList.toggle('active', b.dataset.type === '')); }
   root.querySelector('#sort').value = state.sort; root.querySelector('#special').value = state.special;
 
   const [all, wished, locker] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids)), window.fc.epic.locker().catch(() => null)]);
   const owned = new Set((locker?.ids || []).map(x => String(x).toLowerCase()));
   const isOwned = (c) => owned.has(String(c.id).toLowerCase());
+  const lm = (c) => locker?.meta?.[String(c.id).toLowerCase()] || null; // [acquired ms, favourite, gift, opened, archived]
+  const recentCut = Date.now() - 30 * 864e5;
   let newIds = null, shopIds = null;
   const byId = new Map(all.map(c => [c.id, c]));
   const now = new Date();
@@ -32,6 +36,16 @@ export async function renderCosmetics(root) {
   const ls = (c) => { if (!lastSeen.has(c.id)) lastSeen.set(c.id, lastSeenDays(c.shopHistory, now)); return lastSeen.get(c.id); };
 
   let list = [], shown = 0;
+  setShare(async () => {
+    const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName;
+    const src = root.querySelector('#special').selectedOptions[0];
+    const typeLabel = (TYPES.find(([v]) => v === state.type) || ['', 'All'])[1];
+    const mine = ['owned', 'fav', 'recent', 'gift', 'unseen'].includes(state.special);
+    const label = state.special ? src.text : 'Cosmetics';
+    const title = mine ? (state.special === 'owned' ? (who ? who + "'s locker" : 'My locker') : label) : label;
+    const snap = list.slice();
+    openShare({ title: 'Share this list', choices: [{ key: 'c', label: 'This list', build: () => ({ kind: 'list', file: 'cosmetics-' + (state.special || 'all'), kicker: (mine ? 'My locker' : 'Cosmetics') + (state.type ? ' · ' + typeLabel : ''), title, subtitle: state.q ? 'Matching “' + state.q + '”' : '', stats: [{ v: snap.length.toLocaleString(), k: (state.type ? typeLabel.toLowerCase() : 'items') }], sections: [{ title: '', items: snap.slice(0, 47).map(c => ({ img: c.images?.icon || c.images?.smallIcon || '', name: c.name, rc: rarityColor(c) })), more: Math.max(0, snap.length - 47) }], footer: who && mine ? 'by ' + who : '', empty: 'Nothing in this list.' }) }] });
+  });
   const grid = root.querySelector('#grid'), more = root.querySelector('#more'), sub = root.querySelector('#cs-sub');
 
   async function compute() {
@@ -51,6 +65,10 @@ export async function renderCosmetics(root) {
       if (state.special === 'wishlist' && !wished.has(c.id)) return false;
       if (state.special === 'owned' && !isOwned(c)) return false;
       if (state.special === 'notowned' && isOwned(c)) return false;
+      if (state.special === 'fav' && !lm(c)?.[1]) return false;
+      if (state.special === 'gift' && !lm(c)?.[2]) return false;
+      if (state.special === 'unseen' && !(lm(c) && !lm(c)[3])) return false;
+      if (state.special === 'recent' && !(lm(c)?.[0] > recentCut)) return false;
       if (state.special === 'instore' && !shopIds.has(c.id)) return false;
       if (state.special === 'never' && (c.shopHistory?.length)) return false;
       if (state.special === 'rarest') { const d = ls(c); if (d === null || d < 500) return false; }
@@ -58,6 +76,7 @@ export async function renderCosmetics(root) {
       return true;
     });
     const sorters = {
+      got: (a, b) => (lm(b)?.[0] || 0) - (lm(a)?.[0] || 0) || Date.parse(b.added) - Date.parse(a.added),
       added: (a, b) => Date.parse(b.added) - Date.parse(a.added) || a.name.localeCompare(b.name),
       name: (a, b) => a.name.localeCompare(b.name),
       lastseen: (a, b) => (ls(b) ?? -1) - (ls(a) ?? -1),
