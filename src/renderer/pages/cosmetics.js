@@ -16,13 +16,15 @@ export async function renderCosmetics(root) {
     <div class="inputs">
       <div class="search-wrap"><input class="input" id="q" placeholder="Search" value="${esc(state.q)}"></div>
       <select class="filter-select" id="rarity">${RARITIES.map(([v, l]) => `<option value="${v}" ${state.rarity === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <select class="filter-select" id="special"><option value="">Any source</option><option value="new">Added in latest update</option><option value="unreleased">Unreleased: in the files, not in the shop yet</option><option value="wishlist">My wishlist</option><option value="rarest">Rarest (500+ days)</option><option value="never">Never in shop</option><option value="instore">In shop today</option></select>
+      <select class="filter-select" id="special"><option value="">Any source</option><option value="owned">In my locker</option><option value="notowned">Not in my locker</option><option value="new">Added in latest update</option><option value="unreleased">Unreleased: in the files, not in the shop yet</option><option value="wishlist">My wishlist</option><option value="rarest">Rarest (500+ days)</option><option value="never">Never in shop</option><option value="instore">In shop today</option></select>
       <select class="filter-select" id="sort"><option value="added">Newest first</option><option value="name">Name A to Z</option><option value="lastseen">Longest since in shop</option><option value="appearances">Most shop appearances</option><option value="chapter">Oldest season first</option></select>
     </div>
     <div class="locker-items" id="grid"></div><div class="more" id="more"></div>`;
   root.querySelector('#sort').value = state.sort; root.querySelector('#special').value = state.special;
 
-  const [all, wished] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids))]);
+  const [all, wished, locker] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids)), window.fc.epic.locker().catch(() => null)]);
+  const owned = new Set((locker?.ids || []).map(x => String(x).toLowerCase()));
+  const isOwned = (c) => owned.has(String(c.id).toLowerCase());
   let newIds = null, shopIds = null;
   const byId = new Map(all.map(c => [c.id, c]));
   const now = new Date();
@@ -47,6 +49,8 @@ export async function renderCosmetics(root) {
       if (state.special === 'new' && !newIds.has(c.id)) return false;
       if (state.special === 'unreleased' && (!newIds.has(c.id) || c.shopHistory?.length || shopIds.has(c.id) || isBP(c))) return false;
       if (state.special === 'wishlist' && !wished.has(c.id)) return false;
+      if (state.special === 'owned' && !isOwned(c)) return false;
+      if (state.special === 'notowned' && isOwned(c)) return false;
       if (state.special === 'instore' && !shopIds.has(c.id)) return false;
       if (state.special === 'never' && (c.shopHistory?.length)) return false;
       if (state.special === 'rarest') { const d = ls(c); if (d === null || d < 500) return false; }
@@ -75,7 +79,7 @@ export async function renderCosmetics(root) {
 
   function drawMore() {
     const slice = list.slice(shown, shown + PAGE);
-    grid.insertAdjacentHTML('beforeend', slice.map((c, i) => cosmeticCard(c, { wished: wished.has(c.id), extra: extraFor(c), index: i })).join(''));
+    grid.insertAdjacentHTML('beforeend', slice.map((c, i) => cosmeticCard(c, { owned: isOwned(c),  wished: wished.has(c.id), extra: extraFor(c), index: i })).join(''));
     shown += slice.length;
     more.innerHTML = shown < list.length ? `<button class="button-grey" id="morebtn">Show more (${(list.length - shown).toLocaleString()} left)</button>` : (list.length ? '' : '<div class="empty">No cosmetics match.</div>');
     more.querySelector('#morebtn')?.addEventListener('click', drawMore);

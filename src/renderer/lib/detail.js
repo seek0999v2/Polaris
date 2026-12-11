@@ -1,6 +1,7 @@
 import { openModal, esc, toast } from '../app.js';
 import { rarityPill, fmtDate, fmtShopDate, daysAgo, vbucks } from './ui.js';
 import { wishlist } from './wishlist.js';
+import { lockerIds, ownsId } from './locker.js';
 import { loadCosmetics } from './api.js';
 import { lastSeenDays } from './shop.js';
 
@@ -11,7 +12,8 @@ export async function showCosmetic(item, shopEntry = null) {
     const all = await Promise.race([loadCosmetics(), new Promise(r => setTimeout(() => r(null), 1500))]);
     if (all) full = all.find(c => c.id === item.id) || item;
   } catch { /* offline */ }
-  const wished = await wishlist.has(full.id);
+  const [wished, locker] = await Promise.all([wishlist.has(full.id), lockerIds()]);
+  const owned = ownsId(locker, full.id);
   const hist = full.shopHistory || [];
   const last = lastSeenDays(hist);
   const img = full.images?.featured || full.images?.icon || full.images?.smallIcon || '';
@@ -32,7 +34,7 @@ export async function showCosmetic(item, shopEntry = null) {
     <div class="modal-l">${img ? `<img src="${esc(img)}" alt="">` : '<div class="no-img"><svg viewBox="0 0 24 24"><path d="M12 1.5 14.2 9.8 22.5 12l-8.3 2.2L12 22.5 9.8 14.2 1.5 12l8.3-2.2z"/></svg>No picture yet</div>'}</div>
     <div class="modal-r"><div class="fn-detail"><div>
       <div class="fn-detail-name">${esc(full.name)}</div>
-      <div class="fn-detail-type">${rarityPill(full)} ${esc(full.type?.displayValue || '')}</div>
+      <div class="fn-detail-type">${rarityPill(full)} ${esc(full.type?.displayValue || '')}${owned ? '<span class="d-owned">✓ In your locker</span>' : ''}</div>
       ${shopEntry ? `<div class="fn-item-price">${vbucks(shopEntry.finalPrice)}</div>` : ''}
       ${shopEntry?.outDate ? `<div><div class="fn-shop-text">Leaves the shop ${fmtShopDate(shopEntry.outDate)}</div></div>` : ''}
       <div class="actions"><button class="button" id="d-wl">${wished ? '★ On your wishlist' : '☆ Add to wishlist'}</button></div>

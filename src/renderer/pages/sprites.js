@@ -1,4 +1,4 @@
-import { esc, toast, openModal, closeModal } from '../app.js';
+import { esc, toast, openModal, closeModal, navigate } from '../app.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -15,10 +15,19 @@ async function loadData() { if (!cacheData) { cacheData = await window.fc.sprite
 window.fc.onDataChanged?.((k) => { if (k.includes('sprites')) cacheData = null; });
 
 export async function renderSprites(root) {
-  const [data, coll0] = await Promise.all([loadData(), window.fc.store.get('sprites', null)]);
+  const [data, coll0, epic0] = await Promise.all([loadData(), window.fc.store.get('sprites', null), window.fc.epic.state().catch(() => null)]);
   if (!data) { root.innerHTML = '<div class="page-head"><h1>Sprites</h1></div><p class="empty">Sprite data is missing. Pick your Fortnite folder in Settings and run Update now, or reinstall Polaris.</p>'; return; }
   const coll = { owned: {}, want: [], ...(coll0 || {}) };
   const save = () => window.fc.store.set('sprites', coll);
+  // variants the Epic account reports join the collection (they stay if the account is disconnected later)
+  let epic = epic0;
+  const mergeEpic = (st) => {
+    epic = st; const got = st?.account?.sprites?.owned; if (!st?.connected || !got) return false;
+    let added = 0; for (const [id, info] of Object.entries(got)) if (!coll.owned[id]) { coll.owned[id] = { at: (info.at || '').slice(0, 10), src: 'epic' }; added++; } else if (!coll.owned[id].src) coll.owned[id].src = 'epic';
+    if (added) save(); return added > 0;
+  };
+  mergeEpic(epic0);
+  const fromEpic = (id) => coll.owned[id]?.src === 'epic';
   const status = (s) => !s.rotation ? 'vaulted' : s.enabled ? 'live' : 'coming';
   const rot = (s) => data.rotations[s.rotation];
   const owns = (id) => !!coll.owned[id];
@@ -80,8 +89,10 @@ export async function renderSprites(root) {
       <div class="sp-hstat"><div class="v">${mastered}<span>/${data.counts.sprites}</span></div><div class="k">sprites mastered</div><div class="bar"><i style="width:${pct(mastered, data.counts.sprites)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${live}<span>/${liveVariants.length}</span></div><div class="k">obtainable now</div><div class="bar"><i style="width:${pct(live, liveVariants.length)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${coll.want.length}</div><div class="k">on your wishlist</div></div>
-      <div class="sp-hacts"><button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`;
+      <div class="sp-hacts">${epicLine()}<button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`;
     sel('#sp-export').onclick = exportColl; sel('#sp-import').onclick = importColl;
+    const es = sel('#sp-epic-sync'); if (es) es.onclick = async () => { es.disabled = true; es.textContent = 'Syncing…'; try { await window.fc.epic.sync(); } catch (e) { toast('Could not sync with Epic right now.'); } es.disabled = false; es.textContent = 'Sync'; };
+    const ec = sel('#sp-epic-connect'); if (ec) ec.onclick = () => navigate('settings');
     const flags = Object.entries(data.rotations).sort((a, b) => a[1].order - b[1].order);
     sel('#sp-cal').innerHTML = flags.map(([flag, r]) => {
       const list = data.sprites.filter(s => s.rotation === flag);
@@ -93,6 +104,15 @@ export async function renderSprites(root) {
     }).join('');
     sel('#sp-cal').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSprite(data.sprites.find(s => s.id === b.dataset.open)));
   }
+
+  function epicLine() {
+    const a = epic?.account, sp = a?.sprites;
+    if (!epic?.connected || !a) return '<button class="sp-epic-cta" id="sp-epic-connect" title="Connect your Epic account in Settings and the sprites you own tick themselves">Connect Epic account</button>';
+    const n = Object.keys(sp?.owned || {}).length, unk = sp?.unknown?.length || 0;
+    return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} variants found on your account${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} could not be matched to the game data yet` : ''}"><i></i>${n} from Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
+  }
+  const timeAgoShort = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+  window.fc.epic.onState((st) => { if (!root.isConnected) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });
 
   // which variants of a sprite the current view shows (the status and kind filters work per variant, like a checklist)
   function visibleVariants(s) {
@@ -126,7 +146,7 @@ export async function renderSprites(root) {
     const on = owns(v.id), c = KIND_COLOR[v.kind] || '#9aa3c7', want = coll.want.includes(v.id);
     const lbl = KIND_SHORT[v.kind] || v.kind;
     const where = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]).slice(0, 1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`)[0] : v.kind === 'Infinite' ? 'Infinite POIs' : v.weight === 0 ? 'Event or quest' : '';
-    return `<button class="sp-v ${on ? 'on' : ''} ${want ? 'want' : ''} ${v.enabled ? '' : 'off'}" data-own="${esc(v.id)}" style="--c:${c};--j:${i}" title="${esc(v.name)}${where ? ' · ' + esc(where) : ''}${on ? ' · owned, click to unmark' : ' · click when you have it'}"><i>${icon(v)}</i><span>${esc(lbl)}</span></button>`;
+    return `<button class="sp-v ${on ? 'on' : ''} ${want ? 'want' : ''} ${v.enabled ? '' : 'off'} ${fromEpic(v.id) ? 'epic' : ''}" data-own="${esc(v.id)}" style="--c:${c};--j:${i}" title="${esc(v.name)}${where ? ' · ' + esc(where) : ''}${on ? ' · owned, click to unmark' : ' · click when you have it'}"><i>${icon(v)}</i><span>${esc(lbl)}</span></button>`;
   };
   function renderGrid() {
     root.querySelectorAll('[data-season]').forEach(b => b.classList.toggle('active', b.dataset.season === view.season));

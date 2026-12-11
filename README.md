@@ -1,59 +1,152 @@
-# Polaris
+<p align="center">
+  <img src="docs/banner.png" alt="Polaris" width="100%">
+</p>
 
-Windows desktop app (Electron) and unofficial companion for Fortnite: live Item Shop, full cosmetics database, player stats, a datamined map, a sprite collection tracker, the Infinite system and a patch-by-patch changelog. Live data comes from [fortnite-api.com](https://fortnite-api.com); map, sprite, Infinite and update data are read from the player's own installed game files by the app itself.
+<h1 align="center">Polaris</h1>
 
-> Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris is free, non-commercial fan content under Epic's [Fan Content Policy](https://www.epicgames.com/site/en-US/fan-art-policy).
+<p align="center"><b>The Fortnite companion that reads your game.</b><br>
+Live item shop, every cosmetic, the island datamined from your own install, sprites, Infinite, patch notes down to the numbers, and your Epic locker lit up across all of it.</p>
 
-**Download:** [Polaris-Setup.exe](https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe), always the latest version. Run it over an existing install to update in place; your data is kept.
+<p align="center">
+  <a href="https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Polaris--Setup.exe-2cc9e8?style=for-the-badge&logo=windows&logoColor=white&labelColor=0b0e17"></a>
+</p>
 
-## Features
-- **Item Shop**: today's shop grouped like in-game, with rotation countdown, NEW / BACK AFTER N DAYS / LAST DAY / discount badges, "last seen" per item, search and filters, total V-Bucks for everything.
-- **Cosmetics**: all ~17k cosmetics with search, type, rarity and sort (newest, rarest = longest since in shop, most shop appearances, oldest season), plus source filters: added in the latest update, unreleased (in the files, never sold, not in today's shop), your wishlist, never in shop, in shop today. Detail view shows styles, intro season and full shop history.
-- **Wishlist** (the ★ in the header): star any cosmetic; you get a Windows notification the day it returns to the shop. The app keeps running in the system tray so alerts work with the window closed.
-- **Player Stats** (from Settings): lifetime or season stats per mode and per input (needs a free Fortnite-API key).
-- **Map**: the game's own minimap texture with every marker read from the installed game files: guaranteed and possible chests (with the per-match spawn chance from the game's loot tables), Sprite chests, rare and Infinite chests, vaults, towers, ammo, NPC and boss spawns by name, cars, reboot vans, gas and service stations, vending machines, slurp, launch pads, ziplines, campfires, produce, fishing spots and more, drawn with the in-game icons. Smooth deep zoom, presets (Loot, Sprites, Healing, Mobility, NPCs), a settings panel (marker size, opacity, labels, grid, clustering, inertia), measure tool, pins, keyboard shortcuts.
-- **Sprites**: every extractable sprite and variant with perk, per-level scaling, summon cost, Sprite Dust, chest odds, roaming tier and this season's unvault schedule, read from the game files. Tick what you own, star what you want; the collection is stored locally and can be exported or imported as JSON.
-- **Updates**: every patch and hotfix, down to the numbers. Weapon stat changes per rarity (before → after, buff/nerf arrows), storm phase timings per mode, loot-pool weights (what left or joined the chests), Sprite values, game values, new weapons, island changes and the new cosmetics of each build, read from Epic's live hotfix payloads and the game files rather than from patch notes. A link opens Epic's own notes for the build.
-- **Infinite**: the invasion system read from the game files. Pick an Infinite level 1–10 and see what an invader of that level brings into the lobby: max shield and overshield, which Infinite weapons and Infinite sprite variants enter the loot pool, how many towers and temples open, which POIs can turn Infinite. Real drop odds per source (tower pedestal, Infinite chests, Infinite POI chests, temple vault chests, floor loot) computed from the loot tier and package tables, every Infinite weapon with its stats against the Legendary version, the island with towers, temples, Infinite POIs and their effects, the invasion mechanics (tracking radius, storm split odds per mode, invaders per lobby) and the Infinite Royale rewards track.
+<p align="center">
+  <a href="https://github.com/seek0999v2/Polaris/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/seek0999v2/Polaris?style=flat-square&color=8b5cf6&labelColor=0b0e17"></a>
+  <a href="https://github.com/seek0999v2/Polaris/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/seek0999v2/Polaris/total?style=flat-square&color=3fe3c5&labelColor=0b0e17"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-7df9ff?style=flat-square&labelColor=0b0e17">
+  <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Polaris%201.0-9aa3c7?style=flat-square&labelColor=0b0e17"></a>
+</p>
+
+<br>
+
+Polaris is a free desktop app for Windows. Install it, point it at Fortnite once, and it does the rest: it reads the map, sprite, Infinite and update data straight out of the game files on your PC, pulls the live shop and cosmetics from the web, and re-reads the game on its own after every patch and hotfix. No ads, nothing for sale, nothing uploaded.
+
+<br>
+
+## What you get
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### The island, datamined
+Every chest, vault, NPC, boss, vehicle, sprite chest, ammo box, campfire and zipline, read from the installed game files and drawn with the in-game icons. Guaranteed spawns are solid, chance spawns are dashed with their real odds. Layer presets, deep zoom, measuring, pins, keyboard shortcuts.
+
+</td>
+<td width="50%" valign="top">
+
+### Sprites, tracked
+Every extractable sprite and variant with its perk, per-level scaling, summon cost, chest odds and this season's unvault schedule. Tick what you own, or connect your Epic account and the ones you have tick themselves.
+
+</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screens/map.png" alt="The map page" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Item Shop
+Today's shop grouped like in-game: countdown, new and returning badges, last-seen dates, discounts, search and the total V-Bucks for everything. Items you already own carry an Owned chip.
+
+</td>
+<td width="50%" valign="top">
+
+### Every cosmetic
+The full database with styles, intro season and complete shop history. Filters for what was added in the latest update, what sits in the files unreleased, what has never been sold, your wishlist, and what is or is not in your locker.
+
+</td>
+</tr>
+<tr>
+<td><img src="docs/screens/shop.png" alt="The item shop" width="100%"></td>
+<td><img src="docs/screens/cosmetics.png" alt="The cosmetics database" width="100%"></td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Infinite
+Pick the level of the Infinite in your lobby and see what it brings: max shield, which Infinite weapons and sprite variants enter the loot pool, how many towers and temples open, real drop odds per source, every Infinite weapon against its Legendary twin.
+
+</td>
+<td width="50%" valign="top">
+
+### Updates, down to the numbers
+Every patch and hotfix: weapon stat changes per rarity with before and after, storm timings per mode, loot-pool weights, sprite values, new weapons and cosmetics, read from Epic's live hotfix payloads and the game tables instead of patch notes.
+
+</td>
+</tr>
+<tr>
+<td><img src="docs/screens/infinite.png" alt="The Infinite page" width="100%"></td>
+<td><img src="docs/screens/updates.png" alt="The updates page" width="100%"></td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screens/sprites.png" alt="The sprites page" width="100%"></td>
+</tr>
+</table>
+
+<br>
+
+## Your Epic account, read-only
+
+Connect once from Settings. Epic's own sign-in page opens, you type a short code, done. Polaris then reads your profile and:
+
+- ticks every sprite variant you have found, this season and past ones,
+- marks the cosmetics in your locker across the shop, the database and the detail view,
+- shows your level, locker size and V-Bucks on the Settings card,
+- re-syncs on launch and every few hours.
+
+It never writes to your account. The sign-in is a device token for this PC, stored in the Windows keychain, and Disconnect revokes it on Epic's side. This uses the same community-documented path every sprite and locker tracker uses, so it sits outside Epic's terms in the same way they do.
+
+<br>
+
+## It keeps itself current
+
+| What | Where it comes from | How often |
+|---|---|---|
+| Shop, cosmetics, player stats, build number | fortnite-api.com | Every few minutes in the background |
+| Map, sprites, Infinite, updates | Your own Fortnite install, read by Polaris | After every patch and hotfix, never while you play |
+| Your sprites and locker | Your Epic account | On launch and every six hours |
+| Polaris itself | GitHub releases | Downloads in the background; a green arrow in the header installs it in one click |
+
+Setup finds Fortnite on any drive and runs the first read right there, live, with the log on screen. About a minute and a half on first install, under a minute after that. Each dataset is sanity-checked before it replaces anything, a failed step keeps the previous data, and the copy that shipped with the release is always the floor.
+
+<br>
+
+## Install
+
+1. Download [Polaris-Setup.exe](https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe) and run it. It installs for your user only, no administrator rights, and appears in Windows apps like anything else.
+2. Windows shows a SmartScreen box because the installer is not code-signed yet: **More info**, then **Run anyway**. The SHA-256 of every release is on its release page.
+3. Let setup find Fortnite, keep the game closed for the first read, launch.
+
+Running a newer setup over an existing install updates in place and keeps your data. Windows 10 or 11, 64-bit.
+
+<br>
+
+## Your data
+
+Everything lives in `%APPDATA%\polaris-fortnite`: settings, wishlist, pins, sprite collection, the Epic device token, the data read from your game, and a short-lived cache of web responses. Nothing is sent anywhere. Settings has Open data folder and Delete my data, and uninstalling asks whether to remove the folder too.
+
+<br>
 
 ## Run from source
+
 ```powershell
 npm install
 npm start
-```
-
-## Tests
-```powershell
 npm test
 ```
 
-## Build the installer
-```powershell
-npm run dist
-```
-`dist/Polaris-Setup-<version>.exe` is Polaris itself in setup mode: a self-extracting exe that opens the Polaris-styled setup window (install location, shortcuts, license and disclaimer, progress, launch). It installs per user into `%LOCALAPPDATA%\Programs\Polaris`, no admin rights, and registers in Windows apps. Uninstalling from Windows apps runs the installed exe with `--uninstall`, which shows the same window and asks whether to also delete your data. Running a newer setup over an existing install updates in place and keeps your data. The self-contained exporter (`tools/mapmine/publish`, built as described in [tools/mapmine/README.md](tools/mapmine/README.md)) and the pipeline scripts ship under `resources/mapmine`. Run with `--setup` from source to see the setup window; set `POLARIS_SETUP_TEST=<folder>` to install into a scratch folder with a separate registry key.
+`npm run dist` builds `dist/Polaris-Setup.exe`. The game-file exporter is built separately with the .NET SDK, see [tools/mapmine/README.md](tools/mapmine/README.md); the same pipeline can refresh the bundled `data/` from a shell:
 
-## What updates by itself
-Live from fortnite-api.com, refreshed every launch and every few minutes in the tray:
-- Item shop, shop history, last-seen and prices
-- Cosmetics database, including the "added in latest update" and "unreleased" filters
-- Player stats, the current game build number, wishlist alerts
-
-Read from the player's own Fortnite install by Polaris itself (`src/main/datamine.cjs` running `tools/mapmine/pipeline.cjs` with the bundled exporter):
-- Map markers, the Sprites dataset, the Infinite dataset and the Updates changelog, plus any new sprite or weapon icons
-
-The setup window finds the Fortnite folder (uninstall registry, Epic launcher records, then the usual folders on every drive), lets you pick it by hand, and after installing runs the first read right there, live, with the log on screen (skipped when the data on the PC already matches the installed build). Settings can change the folder later. Every five minutes Polaris looks at the installed build number and the game's cached hotfix payload; when either moves it waits for the game files to settle, makes sure Fortnite is not running, and re-reads the game at below-normal priority (about five minutes on a desktop). Each step of the result is sanity-checked before it replaces the previous data, failed steps keep the old data, and the copy bundled with the release is always the floor. Keys come from fortnite-api.com and type mappings from fortnitecentral.com; when the mappings host is unreachable the bundled mappings are used. Results live in `%APPDATA%\polaris-fortnite\mined\current`.
-
-Polaris checks GitHub for a newer release every hour, downloads the installer in the background (Settings can turn that off), and lights up a green arrow in the header. One click runs the installer, which updates in place and restarts the app.
-
-Run the same pipeline from a shell to refresh the bundled `data/` before a release:
 ```powershell
 node tools/mapmine/pipeline.cjs --game "C:\Program Files\Epic Games\Fortnite" --out data --work tools/mapmine/work
-npm test
 ```
 
-## Your data
-Everything Polaris stores lives in `%APPDATA%\polaris-fortnite` (settings, API key, wishlist, map pins, sprite collection, a short-lived API cache). Nothing is uploaded. Settings has "Open data folder" and "Delete my data" buttons.
+<br>
 
 ## License
+
 Polaris License 1.0, see [LICENSE](LICENSE): use it and share unmodified copies freely, do not modify or sell it. Bundled third-party components and their licenses are listed in [THIRD-PARTY.txt](THIRD-PARTY.txt).
+
+<sub>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris is free, non-commercial fan content under Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</sub>

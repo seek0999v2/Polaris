@@ -34,6 +34,15 @@ contextBridge.exposeInMainWorld('fc', {
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
     onState: (cb) => ipcRenderer.on('release:state', (_e, s) => cb(s)),
   },
+  epic: {
+    state: () => ipcRenderer.invoke('epic:state'),
+    login: () => ipcRenderer.invoke('epic:login'),
+    cancelLogin: () => ipcRenderer.invoke('epic:cancelLogin'),
+    sync: () => ipcRenderer.invoke('epic:sync'),
+    forget: () => ipcRenderer.invoke('epic:forget'),
+    locker: () => ipcRenderer.invoke('epic:locker'),
+    onState: (cb) => ipcRenderer.on('epic:state', (_e, s) => cb(s)),
+  },
   datamine: {
     status: () => ipcRenderer.invoke('datamine:status'),
     start: (opts) => ipcRenderer.invoke('datamine:start', opts),

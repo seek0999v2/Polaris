@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor, safeStorage, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -193,9 +193,22 @@ function showWindow() {
   win.focus();
 }
 
+// The window fits the screen it opens on (laptops at 125% scaling have less room than it looks), and remembers where it was.
+function windowBounds() {
+  const wa = screen.getPrimaryDisplay().workAreaSize;
+  const fit = { width: Math.min(1320, wa.width - 24), height: Math.min(860, wa.height - 24) };
+  const saved = get('winBounds', null);
+  if (saved && saved.width && saved.height) {
+    const d = screen.getDisplayMatching(saved).workArea;
+    const inside = saved.x >= d.x - 8 && saved.y >= d.y - 8 && saved.x + saved.width <= d.x + d.width + 8 && saved.y + saved.height <= d.y + d.height + 8;
+    if (inside) return { ...saved, maximized: !!saved.maximized };
+  }
+  return { ...fit, maximized: wa.width <= 1400 || wa.height <= 800 };
+}
 function createWindow() {
+  const b = windowBounds();
   win = new BrowserWindow({
-    width: 1320, height: 860, minWidth: 980, minHeight: 640,
+    width: b.width, height: b.height, x: b.x, y: b.y, minWidth: Math.min(980, b.width), minHeight: Math.min(640, b.height),
     backgroundColor: '#141821',
     title: APP_NAME,
     icon: ICON,
@@ -203,7 +216,11 @@ function createWindow() {
     titleBarOverlay: { color: '#141821', symbolColor: '#ffffff', height: 45 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
   });
+  if (b.maximized) win.maximize();
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  let boundsTimer = null;
+  const remember = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win || win.isDestroyed() || win.isMinimized()) return; const nb = win.isMaximized() ? { ...(get('winBounds', null) || win.getNormalBounds()), maximized: true } : { ...win.getNormalBounds(), maximized: false }; set('winBounds', nb); }, 400); };
+  win.on('resize', remember); win.on('move', remember); win.on('maximize', remember); win.on('unmaximize', remember);
   win.on('close', (e) => {
     if (!quitting && get('closeToTray', true)) { e.preventDefault(); win.hide(); }
   });
@@ -319,6 +336,15 @@ ipcMain.handle('release:download', () => release.download());
 ipcMain.handle('release:install', () => release.install());
 ipcMain.handle('release:setAutoDownload', (_e, on) => release.setAutoDownload(on));
 
+// Epic account link: read-only profile sync for owned sprites and cosmetics
+const epic = require('./epic.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, safeStorage, openExternal: (u) => shell.openExternal(u), loadSprites: () => datamine.load('sprites') });
+ipcMain.handle('epic:state', () => epic.state());
+ipcMain.handle('epic:login', () => epic.startLogin());
+ipcMain.handle('epic:cancelLogin', () => epic.cancelLogin());
+ipcMain.handle('epic:sync', () => epic.sync('manual'));
+ipcMain.handle('epic:forget', () => epic.forget(true));
+ipcMain.handle('epic:locker', () => epic.locker());
+
 // Setup mode turns asar reading off when it loads, so nothing may be required after this line.
 const setup = require('./setup.cjs');
 const SETUP_MODE = setup.mode();
@@ -339,6 +365,7 @@ if (SETUP_MODE) {
       scheduleChecks();
       datamine.schedule();
       release.schedule();
+      epic.schedule();
       if (setup.isInstalledCopy()) { try { app.setAsDefaultProtocolClient('polaris'); } catch { /* not critical */ } }
     });
     app.on('window-all-closed', (e) => { /* keep alive in tray */ });

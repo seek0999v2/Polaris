@@ -3,11 +3,13 @@ import { esc, toast, openModal } from '../app.js';
 import { groupShop, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, matchWishlist } from '../lib/shop.js';
 import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, remaining, rarityPill, rarityColor } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
+import { lockerIds, ownsId } from '../lib/locker.js';
 import { showCosmetic } from '../lib/detail.js';
 
 export async function renderShop(root) {
-  const res = await api.shop();
+  const [res, locker] = await Promise.all([api.shop(), lockerIds()]);
   const shop = res.data;
+  const ownedEntry = (e) => (e.brItems || []).length > 0 && (e.brItems || []).every(i => ownsId(locker, i.id));
   setVbuckIcon(shop.vbuckIcon);
   const entries = shop.entries;
   const now = new Date();
@@ -109,7 +111,7 @@ export async function renderShop(root) {
     return `<div class="fn-item" data-offer="${esc(e.offerId)}" style="--rc:${first ? rarityColor(first) : 'transparent'};--i:${i}">
       <a class="fn-item-wrap ${e.tracks ? 'contain' : ''}" ${grad ? `style="background-image:${grad}"` : ''}>
         ${img ? `<img class="img" loading="lazy" src="${esc(img)}" alt="">` : ''}
-        ${tag(badges)}
+        <div class="shop-tags">${tag(badges)}${ownedEntry(e) ? '<div class="shop-tag owned">Owned</div>' : ''}</div>
         <div class="fn-item-bottom"><h3 class="fn-item-name" title="${esc(entryName(e))}">${esc(entryName(e))}</h3><div class="fn-item-price">${price}</div></div>
       </a>
       ${wl}

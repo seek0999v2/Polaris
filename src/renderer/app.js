@@ -67,9 +67,9 @@ window.fc.onRotation(() => {
 });
 
 // background refresh found something new
-const PAGE_FOR = { shop: ['shop', 'wishlist'], new: ['cosmetics'], build: ['cosmetics'], map: ['map'], sprites: ['sprites'], infinite: ['infinite'], updates: ['updates'] };
-const LABEL = { shop: 'The item shop changed', new: 'New cosmetics were added', build: 'New Fortnite build detected', map: 'Map, sprites and Infinite data refreshed from your game files', sprites: 'Sprites data refreshed from your game files', infinite: 'Infinite data refreshed from your game files', updates: 'Updates refreshed from your game files' };
-const PAGE_OF = { shop: 'shop', new: 'cosmetics', build: 'cosmetics', map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates' };
+const PAGE_FOR = { epic: ['sprites', 'cosmetics', 'settings'], shop: ['shop', 'wishlist'], new: ['cosmetics'], build: ['cosmetics'], map: ['map'], sprites: ['sprites'], infinite: ['infinite'], updates: ['updates'] };
+const LABEL = { epic: 'Synced with your Epic account', shop: 'The item shop changed', new: 'New cosmetics were added', build: 'New Fortnite build detected', map: 'Map, sprites and Infinite data refreshed from your game files', sprites: 'Sprites data refreshed from your game files', infinite: 'Infinite data refreshed from your game files', updates: 'Updates refreshed from your game files' };
+const PAGE_OF = { epic: 'sprites', shop: 'shop', new: 'cosmetics', build: 'cosmetics', map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates' };
 window.fc.onDataChanged((kinds0) => {
   const kinds = kinds0.filter(k => LABEL[k]); if (!kinds.length) return;
   const k = kinds.find(x => PAGE_FOR[x]?.includes(current)) || kinds[0];

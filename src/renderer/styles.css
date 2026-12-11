@@ -114,10 +114,12 @@ h3 { margin: 0; }
 .fn-item-price s { color: rgba(255,255,255,.55); margin-right: 2px; font-weight: 400; }
 .fn-item-meta { margin: 7px 2px 0; color: var(--muted); font-size: 12px; line-height: 1.3; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fn-item-meta b { color: var(--text); font-weight: 500; }
-.shop-tag { position: absolute; left: 8px; top: 8px; z-index: 3; padding: 2px 8px; background: var(--aurora); color: var(--ink); font: 12px fn, sans-serif; letter-spacing: .4px; border-radius: 6px; pointer-events: none; }
+.shop-tags { position: absolute; left: 8px; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; gap: 5px; max-width: calc(100% - 48px); pointer-events: none; }
+.shop-tag { padding: 2px 8px; background: var(--aurora); color: var(--ink); font: 12px fn, sans-serif; letter-spacing: .4px; border-radius: 6px; pointer-events: none; }
 .shop-tag.back { background: rgba(7,9,16,.78); color: var(--text); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
 .shop-tag.last { background: var(--red); color: #2a0a0f; }
 .shop-tag.sale { background: var(--amber); color: #2a1a00; }
+.shop-tag.owned { background: #4ade80; color: #052e16; }
 .wl-btn { position: absolute; top: 8px; right: 8px; z-index: 3; width: 30px; height: 30px; padding: 0; background: rgba(7,9,16,.7); border: 0; border-radius: 50%; color: #ddd; font-size: 15px; line-height: 30px; text-align: center; cursor: pointer; opacity: 0; transition: opacity .12s, transform .15s cubic-bezier(.2,.8,.2,1), color .15s; }
 .fn-item:hover .wl-btn, .item-icon:hover .wl-btn, .wl-btn.on { opacity: 1; }
 .wl-btn:hover { transform: scale(1.15); }
@@ -790,3 +792,26 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 #upd-pop .up-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 #upd-pop .up-acts .button, #upd-pop .up-acts .button-grey { height: 32px; padding: 0 12px; font-size: 13px; }
 #upd-pop .up-go { background: linear-gradient(135deg, #4ade80, #22c55e); color: #052e16; box-shadow: 0 8px 20px rgba(74,222,128,.25); }
+
+/* ---------- Epic account ---------- */
+.ep-modal { width: 440px; max-width: 92vw; padding: 26px 28px 22px; text-align: center; }
+.ep-modal h2 { position: static; background: none; padding: 0 0 6px; }
+.ep-p { margin: 8px 0 0; color: var(--text); font-size: 14px; line-height: 1.5; }
+.ep-dim { color: var(--muted); font-size: 12.5px; }
+.ep-dim a { color: var(--accent); }
+.ep-code { margin: 18px auto 6px; padding: 14px 18px; display: inline-block; font: 40px/1 Consolas, "Cascadia Mono", monospace; letter-spacing: 8px; color: #fff; background: var(--surface-2); border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line), 0 0 30px rgba(44,201,232,.18); user-select: all; }
+.ep-wait { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; color: var(--muted); font-size: 13px; }
+.ep-wait i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--surface-3); border-top-color: var(--accent); animation: ep-spin .9s linear infinite; }
+@keyframes ep-spin { to { transform: rotate(360deg); } }
+.ep-acts { justify-content: center; margin-top: 18px; }
+.setting.ep .hint b { color: #fff; font-weight: 600; }
+
+/* ---------- Epic-synced marks ---------- */
+.sp-epic { display: inline-flex; align-items: center; gap: 7px; margin-right: 8px; padding: 0 10px; height: 28px; border-radius: 8px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); color: var(--text); font-size: 12.5px; white-space: nowrap; }
+.sp-epic i { width: 8px; height: 8px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 8px rgba(74,222,128,.8); }
+.sp-epic-cta { height: 28px; margin-right: 8px; padding: 0 10px; border: 0; border-radius: 8px; background: linear-gradient(135deg, rgba(44,201,232,.18), rgba(139,92,246,.18)); color: var(--text); font-size: 12.5px; cursor: pointer; box-shadow: inset 0 0 0 1px rgba(44,201,232,.35); }
+.sp-epic-cta:hover { box-shadow: inset 0 0 0 1px var(--accent); }
+.sp-v.epic.on::after { content: ""; position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: #4ade80; box-shadow: 0 0 0 2px var(--bg); }
+.item-icon .own-mark { position: absolute; left: 6px; top: 6px; z-index: 2; width: 20px; height: 20px; border-radius: 50%; background: #4ade80; color: #052e16; font: 700 12px/20px fn, sans-serif; text-align: center; box-shadow: 0 2px 8px rgba(0,0,0,.4); }
+.item-icon.owned .item-icon-img { box-shadow: inset 0 0 0 1.5px rgba(74,222,128,.55); }
+.d-owned { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; padding: 0 9px; height: 24px; border-radius: 12px; background: rgba(74,222,128,.15); color: #4ade80; font-size: 12px; font-weight: 600; vertical-align: middle; }

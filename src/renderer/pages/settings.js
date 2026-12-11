@@ -14,6 +14,7 @@ export async function renderSettings(root) {
         <div class="dm-prog" id="dm-prog" hidden><div class="dm-bar"><i id="dm-bar"></i></div><div class="dm-text" id="dm-text"></div></div>
         <details class="dm-logwrap"><summary>Details</summary><pre class="dm-log" id="dm-log"></pre></details></div>
         <div class="setting-r"><button class="button" id="dm-run">Update now</button><label class="toggle" title="Re-read the game files on its own when Fortnite updates or a hotfix lands"><input type="checkbox" id="dm-auto"><i></i></label></div></div>
+      <div class="setting ep"><div class="setting-l"><label>Epic account</label><div class="hint" id="ep-status">Checking…</div></div><div class="setting-r" id="ep-acts"></div></div>
       <div class="setting"><div class="setting-l"><label>Player stats</label><div class="hint">Wins, K/D and per-mode stats for any public account.</div></div><div class="setting-r"><button class="button" id="stats">Look up a player</button></div></div>
       <div class="setting"><div class="setting-l"><label for="key">Fortnite-API key</label><div class="hint">Free, only for player stats: <a href="https://dashboard.fortnite-api.com">dashboard.fortnite-api.com</a>.</div></div>
         <div class="setting-r"><input type="password" class="input plain" id="key" value="${esc(apiKey)}" placeholder="Paste your key"><button class="button" id="save">Save</button><button class="button-grey" id="show">Show</button></div></div>
@@ -81,6 +82,47 @@ export async function renderSettings(root) {
     try { await window.fc.release.check(); paintRel(await window.fc.release.state()); } catch (err) { toast(/NO_REPOSITORY/.test(err.message) ? 'This build has no update source.' : 'Could not reach GitHub. Try again later.'); }
     e.target.disabled = false; e.target.textContent = 'Check for updates';
   };
+  // ---- Epic account
+  const fmtWhen = (iso) => iso ? timeAgo(iso) : 'never';
+  function paintEpic(st) {
+    const el = root.querySelector('#ep-status'), acts = root.querySelector('#ep-acts'); if (!el) return;
+    const a = st.account;
+    if (st.connected && a) {
+      const sp = a.sprites && !a.sprites.unmapped ? ` · ${a.sprites.counts.owned} sprite variants across ${a.sprites.counts.sprites} sprites${a.sprites.unknown?.length ? ` (${a.sprites.unknown.length} older one${a.sprites.unknown.length === 1 ? '' : 's'} unmatched)` : ''}` : '';
+      el.innerHTML = `<b>${esc(a.displayName || 'Connected')}</b>${a.level != null ? ` · level ${a.level.toLocaleString()}` : ''} · ${a.lockerCount != null ? a.lockerCount.toLocaleString() + ' cosmetics' : 'not synced yet'}${sp}${a.vbucks != null ? ` · ${a.vbucks.toLocaleString()} V-Bucks` : ''}<br>Read-only. Synced ${fmtWhen(a.lastSync)}${st.encrypted ? '. Sign-in stored in the Windows keychain.' : '.'}`;
+      acts.innerHTML = `<button class="button-grey" id="ep-sync" ${st.syncing ? 'disabled' : ''}>${st.syncing ? 'Syncing…' : 'Sync now'}</button><button class="button-grey" id="ep-out">Disconnect</button>`;
+      acts.querySelector('#ep-sync').onclick = async () => { try { await window.fc.epic.sync(); toast('Synced with your Epic account'); } catch (e) { toast(epicError(e)); } };
+      acts.querySelector('#ep-out').onclick = async () => { await window.fc.epic.forget(); toast('Epic account disconnected'); };
+    } else {
+      el.textContent = 'Connect your Epic account and Polaris lights up the sprites and cosmetics you own. Read-only: it never changes anything on your account, and the sign-in stays on this PC.';
+      acts.innerHTML = '<button class="button" id="ep-in">Connect Epic account</button>';
+      acts.querySelector('#ep-in').onclick = connectEpic;
+    }
+  }
+  const epicError = (e) => { const m = e.message || ''; return /EPIC_CLIENT_DISABLED/.test(m) ? 'Epic has switched off this sign-in path. Polaris needs an update.' : /EPIC_SIGNED_OUT/.test(m) ? 'Epic signed this PC out. Connect again.' : /TIMEOUT|NETWORK/.test(m) ? 'Could not reach Epic. Try again in a moment.' : 'Epic sign-in failed: ' + m.replace(/^.*Error: /, '').slice(0, 120); };
+  async function connectEpic() {
+    let l;
+    try { l = await window.fc.epic.login(); } catch (e) { toast(epicError(e)); return; }
+    const card = openModal(`<div class="ep-modal">
+      <h2>Sign in with Epic</h2>
+      <p class="ep-p">Epic's own sign-in page just opened in your browser. Sign in there and enter this code when it asks:</p>
+      <div class="ep-code" id="ep-code">${esc(l.code)}</div>
+      <p class="ep-p ep-dim">Did the page not open? <a href="${esc(l.url)}">Open it again</a> or go to epicgames.com/activate and type the code.</p>
+      <div class="ep-wait" id="ep-wait"><i></i><span>Waiting for you to approve on Epic's page…</span></div>
+      <div class="su-acts ep-acts"><button class="button-grey" id="ep-cancel">Cancel</button></div>
+    </div>`);
+    card.querySelector('#ep-cancel').onclick = async () => { await window.fc.epic.cancelLogin(); closeModal(); };
+  }
+  window.fc.epic.state().then(paintEpic).catch(() => {});
+  window.fc.epic.onState((st) => {
+    if (!root.isConnected) return;
+    paintEpic(st);
+    const w = document.querySelector('#ep-wait span');
+    if (st.loginError) { closeModal(); toast(epicError({ message: st.loginError })); return; }
+    if (st.login?.state === 'linking' && w) w.textContent = 'Approved. Linking this PC…';
+    if (!st.login && st.connected && document.querySelector('#ep-code')) { closeModal(); toast(`Connected as ${st.account?.displayName || 'your Epic account'}. Syncing…`); }
+  });
+
   root.querySelector('#stats').onclick = () => navigate('stats');
   root.querySelector('#save').onclick = async () => { await window.fc.store.set('apiKey', root.querySelector('#key').value.trim()); toast('API key saved'); };
   root.querySelector('#show').onclick = (e) => { const i = root.querySelector('#key'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };

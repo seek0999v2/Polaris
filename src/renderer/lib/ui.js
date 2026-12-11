@@ -66,10 +66,10 @@ export function remaining(iso, now = Date.now()) {
   return d > 0 ? `${d}D ${h}H` : h > 0 ? `${h}H ${m}M` : `${m}M`;
 }
 
-export function cosmeticCard(item, { wished = false, extra = '', index = 0 } = {}) {
+export function cosmeticCard(item, { wished = false, extra = '', index = 0, owned = false } = {}) {
   const img = item.images?.icon || item.images?.smallIcon || '';
-  return `<a class="item-icon" data-id="${esc(item.id)}" style="--i:${index};--rc:${rarityColor(item)}">
-    <div class="item-icon-img">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ''}</div>
+  return `<a class="item-icon ${owned ? 'owned' : ''}" data-id="${esc(item.id)}" style="--i:${index};--rc:${rarityColor(item)}">
+    <div class="item-icon-img">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ''}${owned ? '<span class="own-mark" title="In your locker">✓</span>' : ''}</div>
     <div class="item-icon-name">${esc(item.name)}</div>
     <button class="wl-btn ${wished ? 'on' : ''}" data-wl="${esc(item.id)}" title="Wishlist">★</button>
     ${extra ? `<div class="item-icon-sub">${esc(extra)}</div>` : ''}

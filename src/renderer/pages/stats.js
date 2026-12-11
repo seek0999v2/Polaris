@@ -6,7 +6,8 @@ const INPUTS = [['all', 'All inputs'], ['keyboardMouse', 'Keyboard & Mouse'], ['
 const state = { name: '', accountType: 'epic', timeWindow: 'lifetime', input: 'all' };
 
 export async function renderStats(root) {
-  const recent = await window.fc.store.get('recentPlayers', []);
+  const [recent, epic] = await Promise.all([window.fc.store.get('recentPlayers', []), window.fc.epic.state().catch(() => null)]);
+  if (!state.name && epic?.account?.displayName) state.name = epic.account.displayName;
   if (!state.name && recent[0]) state.name = recent[0].name;
   root.innerHTML = `<div class="page-head"><h1>Player stats<div>Look up any Epic, PlayStation or Xbox name · <a href="#" id="back-settings">back to Settings</a></div></h1></div>
     <div class="inputs">
