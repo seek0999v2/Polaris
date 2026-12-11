@@ -49,9 +49,9 @@ Serilog.Log.Logger = new Serilog.LoggerConfiguration().MinimumLevel.Warning().Wr
 var provider = new DefaultFileProvider(paks, SearchOption.AllDirectories, new VersionContainer(Enum.Parse<EGame>(Environment.GetEnvironmentVariable("UE_GAME") ?? "GAME_UE5_LATEST")));
 provider.MappingsContainer = new FileUsmapTypeMappingsProvider(usmap, StringComparer.OrdinalIgnoreCase);
 Console.Error.WriteLine($"game: {provider.Versions.Game}  oodle: {(OodleHelper.Instance != null ? "ok" : "MISSING")}");
-// Fortnite streams most cosmetic content on demand (IAS). Off by default: the map, sprite and Infinite data all live in the
-// installed paks, and mounting IAS costs a 500 MB download on a fresh machine. IAS_HOST=<url> turns it on.
-var iasHost = Environment.GetEnvironmentVariable("IAS_HOST") ?? "off";
+// Fortnite keeps part of its content in on-demand containers (IAS), including older seasons' sprite tables. Their TOCs are
+// fetched from Epic's CDN once (about 500 MB, cached in IAS_CACHE); IAS_HOST=off skips them.
+var iasHost = Environment.GetEnvironmentVariable("IAS_HOST") ?? "https://download.epicgames.com";
 if (iasHost != "off") {
     var iasCache = Environment.GetEnvironmentVariable("IAS_CACHE") ?? Path.Combine(Path.GetTempPath(), "polaris-ias");
     Directory.CreateDirectory(iasCache);

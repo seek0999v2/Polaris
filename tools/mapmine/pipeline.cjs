@@ -15,7 +15,7 @@ const MAPPINGS_SOURCES = [
 // Floors below which a step's output is not believed: a half-mounted game or a changed asset layout must not replace good data
 const SANITY = { map: (m) => m.groups.reduce((n, g) => n + g.cats.reduce((k, c) => k + c.count, 0), 0) >= 800 && m.groups.reduce((n, g) => n + g.cats.length, 0) >= 15, sprites: (s) => s.counts.sprites >= 30 && s.counts.variants >= 60, infinite: (i) => (i.weapons || []).length >= 5 && (i.levels || []).length >= 5, updates: (u) => Array.isArray(u.entries) };
 const UA = 'PolarisFortnite/0.2';
-const IAS_HOST = process.env.POLARIS_IAS || 'off'; // 'off', or a chunk host URL to mount on-demand content too
+const IAS_HOST = process.env.POLARIS_IAS || 'https://download.epicgames.com'; // older seasons' sprite tables live in on-demand containers; 'off' skips them (fast, incomplete)
 // one search over the game files feeds every builder; the hits are sorted into groups below
 const FIND_RE = '(/ESD_[^/]+\\.uasset$|DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|/LET_Sprites_|SpriteLibrary_LootPackages|DT_ExtractionPoints|DT_SpriteBoons_ScalablePerks_GameData|SpriteLibrary_GameData_|/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates|SpriteChest_Variants/.*StreamingObject_|DT_UI_BrightCalm|DT_BrightCalm_|BrightCalmGameData|BrightCalmChampionRewards|TacOvershieldGameData_BrightCalm|BrightCalmUIGameData|LegendaryPOIGameData|LegendaryPOITagsTable|InfinitePOITags_Staggered_Table|ST_UI_BrightCalm_Gameplay|StrTable_BrightCalm_InfiniteWeapons|MapLegendEntries_WorldModifiers|TurtlePecanRangedWeapons|/Athena/Items/Weapons/AthenaRangedWeapons\\.uasset$|TurtlePecanExoticGameplay/.*/(WID|AGID)_[^/]+\\.uasset$)';
 const GROUPS = {
