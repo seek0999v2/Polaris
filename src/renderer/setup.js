@@ -198,6 +198,7 @@ function onMine(p) {
   }
   $('mine-acts').innerHTML = '<button class="button-grey" id="m-later">Close</button><button class="button su-primary" id="m-launch">Launch Polaris</button>';
   $('m-launch').onclick = () => window.setup.launch(mineDir); $('m-later').onclick = () => window.setup.close(); $('m-launch').focus();
+  if (info?.autoUpdate && last.ok) { let n = 4, stop = false; $('m-later').onclick = () => { stop = true; window.setup.close(); }; const tick = () => { if (stop) return; if (n <= 0) { window.setup.launch(mineDir); return; } $('m-launch').textContent = `Launching in ${n}…`; n--; setTimeout(tick, 1000); }; tick(); }
 }
 let mineDir = '';
 window.setup.onMineProgress(onMine);
