@@ -10,11 +10,12 @@ const { spawn } = require('node:child_process');
 const AES_URL = 'https://fortnite-api.com/v2/aes';
 // Type mappings for the installed build, tried in order. Each source answers [{url, fileName, version, uploaded}].
 const MAPPINGS_SOURCES = [
-  async () => (await fetchJson('https://fortnitecentral.com/api/v1/mappings')).map(m => ({ url: m.url, fileName: m.fileName, version: m.meta?.version || '', uploaded: m.uploaded })),
+  async () => (await fetchJson('https://fortnitecentral.com/api/v1/mappings', 8000)).map(m => ({ url: m.url, fileName: m.fileName, version: m.meta?.version || '', uploaded: m.uploaded })),
 ];
 // Floors below which a step's output is not believed: a half-mounted game or a changed asset layout must not replace good data
 const SANITY = { map: (m) => m.groups.reduce((n, g) => n + g.cats.reduce((k, c) => k + c.count, 0), 0) >= 800 && m.groups.reduce((n, g) => n + g.cats.length, 0) >= 15, sprites: (s) => s.counts.sprites >= 30 && s.counts.variants >= 60, infinite: (i) => (i.weapons || []).length >= 5 && (i.levels || []).length >= 5, updates: (u) => Array.isArray(u.entries) };
-const UA = 'PolarisFortnite/0.1';
+const UA = 'PolarisFortnite/0.2';
+const IAS_HOST = process.env.POLARIS_IAS || 'off'; // 'off', or a chunk host URL to mount on-demand content too
 // one search over the game files feeds every builder; the hits are sorted into groups below
 const FIND_RE = '(/ESD_[^/]+\\.uasset$|DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|/LET_Sprites_|SpriteLibrary_LootPackages|DT_ExtractionPoints|DT_SpriteBoons_ScalablePerks_GameData|SpriteLibrary_GameData_|/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates|SpriteChest_Variants/.*StreamingObject_|DT_UI_BrightCalm|DT_BrightCalm_|BrightCalmGameData|BrightCalmChampionRewards|TacOvershieldGameData_BrightCalm|BrightCalmUIGameData|LegendaryPOIGameData|LegendaryPOITagsTable|InfinitePOITags_Staggered_Table|ST_UI_BrightCalm_Gameplay|StrTable_BrightCalm_InfiniteWeapons|MapLegendEntries_WorldModifiers|TurtlePecanRangedWeapons|/Athena/Items/Weapons/AthenaRangedWeapons\\.uasset$|TurtlePecanExoticGameplay/.*/(WID|AGID)_[^/]+\\.uasset$)';
 const GROUPS = {
@@ -53,7 +54,7 @@ const parseSection = (t) => { try { return JSON.parse(t); } catch { return null;
 
 /** @param {object} o  game, out, work, mm, scripts, bundled, node:{exec,args,env}, usmapFallback, steps, log, progress, signal, ems, appVersion */
 async function run(o) {
-  try { return await runInner(o); } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); }
+  try { return await runInner(o); } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); try { o.__closeBatch?.(); } catch { /* gone */ } }
 }
 async function runInner(o) {
   const t0 = Date.now();
@@ -66,7 +67,7 @@ async function runInner(o) {
   if (!fs.existsSync(o.mm)) throw new Error('EXPORTER_MISSING');
   const W = (...p) => path.join(o.work, ...p), O = (...p) => path.join(o.out, ...p), B = (...p) => o.bundled ? path.join(o.bundled, ...p) : null;
   for (const d of [o.work, W('dump'), W('icons', 'sprites'), W('icons', 'infinite'), W('ias'), o.out]) await fsp.mkdir(d, { recursive: true });
-  const manifest = { started: new Date(t0).toISOString(), game: o.game, steps: {}, build: null };
+  const manifest = { started: new Date(t0).toISOString(), game: o.game, steps: {}, build: null, format: o.format ?? null };
   const STEP_DIR = { map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates' };
   const stepFail = (name, e) => { manifest.steps[name] = { ok: false, error: String(e && e.message || e).slice(0, 400) }; log(`[${name}] FAILED ${e && e.stack || e}`); try { fs.rmSync(O(STEP_DIR[name]), { recursive: true, force: true }); } catch { /* fine */ } };
   const okStep = (name, extra) => { manifest.steps[name] = { ok: true, ...extra }; };
@@ -75,31 +76,46 @@ async function runInner(o) {
   o.__onAbort = onAbort; o.signal?.addEventListener('abort', onAbort);
   const checkAbort = () => { if (aborted || o.signal?.aborted) throw new Error('CANCELLED'); };
 
-  // ---- mapmine as a child process; stdout to a file or a string, stderr to the log
-  function mm(mode, extra, { stdoutTo = null, env = {}, label = mode } = {}) {
+  // ---- the exporter: one process for the whole run. It mounts the game once and answers one command per JSON line;
+  // each command's output goes to a file (stdoutTo, or a scratch file read back as a string), its stderr to the log.
+  let batch = null, errTail = [];
+  function closeBatch() { const b = batch; batch = null; if (!b) return; try { b.p.stdin.write('exit\n'); } catch { /* gone */ } setTimeout(() => { try { b.p.kill(); } catch { /* gone */ } }, 1500); }
+  o.__closeBatch = closeBatch;
+  function ensureBatch() {
+    if (batch) return batch.ready.then(() => batch);
     checkAbort();
-    return new Promise((resolve, reject) => {
-      const args = [mode, paks, usmapFile, aesFile, ...extra];
-      const p = spawn(o.mm, args, { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_CACHE: W('ias'), FIND_MAX: '50000', ...env } });
-      child = p;
-      try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ }
-      let outBuf = [], ws = null, wsErr = null;
-      if (stdoutTo) { ws = fs.createWriteStream(stdoutTo); ws.on('error', (e) => { wsErr = e; try { p.kill(); } catch { /* gone */ } }); p.stdout.pipe(ws); } else p.stdout.on('data', d => outBuf.push(d));
-      let errTail = []; let errBuf = '';
-      p.stderr.on('data', d => { errBuf += d; let i; while ((i = errBuf.indexOf('\n')) >= 0) { const l = errBuf.slice(0, i).trimEnd(); errBuf = errBuf.slice(i + 1); if (!l) continue; errTail.push(l); if (errTail.length > 30) errTail.shift(); if (/^(mounted|files|done|exported|umaps|\d+\/\d+ maps|game:)/.test(l)) log(`[${label}] ${l}`); if (/^(\d+)\/(\d+) maps/.test(l)) { const m = l.match(/^(\d+)\/(\d+) maps/); progress({ step: label, sub: +m[1] / +m[2] }); } } });
-      p.on('error', reject);
-      p.on('close', (code) => {
-        child = null;
-        const finish = () => { if (aborted || o.signal?.aborted) reject(new Error('CANCELLED')); else if (wsErr) reject(new Error(`could not write ${path.basename(stdoutTo)}: ${wsErr.message}`)); else if (code !== 0) reject(new Error(`mapmine ${mode} exited ${code}: ${errTail.slice(-3).join(' | ')}`)); else resolve(stdoutTo ? stdoutTo : Buffer.concat(outBuf).toString('utf8')); };
-        if (ws) ws.end(finish); else finish();
-      });
-    });
+    const p = spawn(o.mm, ['batch', paks, usmapFile, aesFile], { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_HOST, IAS_CACHE: W('ias'), FIND_MAX: '50000' } });
+    child = p;
+    try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ }
+    const b = batch = { p, pending: new Map(), next: 1, label: 'mount', ready: null };
+    b.ready = new Promise((resolve, reject) => { b.readyResolve = resolve; b.readyReject = reject; });
+    let outBuf = '';
+    p.stdout.on('data', d => { outBuf += d; let i; while ((i = outBuf.indexOf('\n')) >= 0) { const l = outBuf.slice(0, i).trim(); outBuf = outBuf.slice(i + 1); if (!l) continue; let j; try { j = JSON.parse(l); } catch { continue; } if (j.ready) { log(`[mount] ready in ${(j.ms / 1000).toFixed(1)}s, ${j.files} files`); b.readyResolve(j); continue; } const q = b.pending.get(j.id); if (q) { b.pending.delete(j.id); q(j); } } });
+    let errBuf = '';
+    p.stderr.on('data', d => { errBuf += d; let i; while ((i = errBuf.indexOf('\n')) >= 0) { const l = errBuf.slice(0, i).trimEnd(); errBuf = errBuf.slice(i + 1); if (!l) continue; errTail.push(l); if (errTail.length > 30) errTail.shift(); if (/^(mounted|files|done|exported|umaps|\d+\/\d+ maps|game:)/.test(l)) log(`[${b.label}] ${l}`); } });
+    p.on('error', (e) => { b.readyReject(e); for (const q of b.pending.values()) q({ ok: false, error: e.message }); b.pending.clear(); });
+    p.on('close', (code) => { if (child === p) child = null; if (batch === b) batch = null; const err = `mapmine exited ${code}: ${errTail.slice(-3).join(' | ')}`; b.readyReject(new Error(err)); for (const q of b.pending.values()) q({ ok: false, error: err }); b.pending.clear(); });
+    return b.ready.then(() => b);
+  }
+  async function mm(mode, extra, { stdoutTo = null, env = {}, label = mode } = {}) {
+    checkAbort();
+    const b = await ensureBatch();
+    checkAbort();
+    const id = b.next++, out = stdoutTo || W('tmp', `${id}.txt`);
+    await fsp.mkdir(path.dirname(out), { recursive: true });
+    b.label = label;
+    const t1 = Date.now();
+    const res = await new Promise((resolve) => { b.pending.set(id, resolve); b.p.stdin.write(JSON.stringify({ id, args: [mode, ...extra], out, env }) + '\n'); });
+    if (aborted || o.signal?.aborted) throw new Error('CANCELLED');
+    if (!res.ok) throw new Error(`mapmine ${mode} failed: ${res.error || ('exit ' + res.code)} | ${errTail.slice(-3).join(' | ')}`);
+    log(`[${label}] ${((res.ms ?? Date.now() - t1) / 1000).toFixed(1)}s`);
+    return stdoutTo ? stdoutTo : await fsp.readFile(out, 'utf8');
   }
   function runNode(script, args, env = {}) {
     checkAbort();
     return new Promise((resolve, reject) => {
       const exec = o.node?.exec || process.execPath;
-      const p = spawn(exec, [...(o.node?.args || []), path.join(scripts, script), ...args], { cwd: o.work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(o.node?.env || {}), POLARIS_OUT: o.out, POLARIS_WORK: o.work, POLARIS_AES: aesFile, POLARIS_USMAP: usmapFile, POLARIS_MM: o.mm, POLARIS_POIS: path.join(scripts, 'pois.json'), POLARIS_BUNDLED: o.bundled || '', ...env } });
+      const p = spawn(exec, [...(o.node?.args || []), path.join(scripts, script), ...args], { cwd: o.work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(o.node?.env || {}), POLARIS_OUT: o.out, POLARIS_WORK: o.work, POLARIS_AES: aesFile, POLARIS_USMAP: usmapFile, POLARIS_MM: o.mm, IAS_HOST, IAS_CACHE: W('ias'), POLARIS_POIS: path.join(scripts, 'pois.json'), POLARIS_BUNDLED: o.bundled || '', ...env } });
       child = p;
       let out = '', err = '';
       p.stdout.on('data', d => { out += d; });

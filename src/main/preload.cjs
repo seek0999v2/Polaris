@@ -28,7 +28,11 @@ contextBridge.exposeInMainWorld('fc', {
   release: {
     check: () => ipcRenderer.invoke('release:check'),
     latest: () => ipcRenderer.invoke('release:latest'),
-    onLatest: (cb) => ipcRenderer.on('release:latest', (_e, r) => cb(r)),
+    state: () => ipcRenderer.invoke('release:state'),
+    download: () => ipcRenderer.invoke('release:download'),
+    install: () => ipcRenderer.invoke('release:install'),
+    setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
+    onState: (cb) => ipcRenderer.on('release:state', (_e, s) => cb(s)),
   },
   datamine: {
     status: () => ipcRenderer.invoke('datamine:status'),

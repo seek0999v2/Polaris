@@ -110,7 +110,7 @@ async function runInstall() {
     clearInterval(tipTimer);
     busy = false;
     const m = r.mine || {};
-    const why = !m.game ? '' : !m.exporter ? 'This copy of Polaris cannot read game files.' : m.running ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed.' : (m.free != null && m.free < 2 * 1024 * 1024 * 1024) ? 'This drive has less than 2 GB free, so Polaris will read the game files later, once there is room.' : null;
+    const why = !m.game ? '' : m.current ? 'The map, sprites, Infinite and update data on this PC already match your Fortnite, so nothing needs re-reading.' : !m.exporter ? 'This copy of Polaris cannot read game files.' : m.running ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed.' : (m.free != null && m.free < 2 * 1024 * 1024 * 1024) ? 'This drive has less than 2 GB free, so Polaris will read the game files later, once there is room.' : null;
     if (why === null) { startMine(r.dir, m); return; }
     showDone(r.dir, why ? why + ' ' : '');
   } catch (e) { clearInterval(tipTimer); fail(e, runInstall); }

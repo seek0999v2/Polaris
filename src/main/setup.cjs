@@ -133,7 +133,8 @@ function miner() {
 }
 async function mineInfo() {
   const game = await G.findGame(readStore().gamePath || '');
-  return { game, build: game ? G.installedBuild(game) : null, exporter: fs.existsSync(path.join(process.env.POLARIS_MAPMINE || '', 'mapmine.exe')), running: game ? await G.gameRunning() : false, free: G.freeSpace(dataDir()) };
+  let current = false; try { current = !!game && await miner().isCurrent(); } catch { /* no data yet */ }
+  return { game, build: game ? G.installedBuild(game) : null, exporter: fs.existsSync(path.join(process.env.POLARIS_MAPMINE || '', 'mapmine.exe')), running: game ? await G.gameRunning() : false, free: G.freeSpace(dataDir()), current };
 }
 function stopMining() { try { dm?.cancel(); } catch { /* nothing running */ } }
 

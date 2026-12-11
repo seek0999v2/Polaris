@@ -311,9 +311,13 @@ app.on('will-quit', () => { datamine.cancel(); });
 if (process.platform === 'win32') app.setAppUserModelId('app.polaris.fortnite');
 
 // New-version check: GitHub release of this repository, every 6 hours and on demand
-const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify });
+const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, quit: () => { quitting = true; app.quit(); } });
 ipcMain.handle('release:check', () => release.check(true));
 ipcMain.handle('release:latest', () => release.latest());
+ipcMain.handle('release:state', () => release.state());
+ipcMain.handle('release:download', () => release.download());
+ipcMain.handle('release:install', () => release.install());
+ipcMain.handle('release:setAutoDownload', (_e, on) => release.setAutoDownload(on));
 
 // Setup mode turns asar reading off when it loads, so nothing may be required after this line.
 const setup = require('./setup.cjs');

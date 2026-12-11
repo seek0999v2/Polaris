@@ -1,7 +1,7 @@
 {
   "name": "polaris-fortnite",
   "productName": "Polaris",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Polaris: an unofficial Fortnite companion. Item shop, cosmetics, player stats, datamined map, sprites, Infinite and patch-by-patch updates.",
   "author": "seek0",
   "homepage": "https://github.com/seek0999v2/Polaris",
@@ -42,12 +42,12 @@
         }
       ]
     },
-    "artifactName": "Polaris-Setup-${version}.${ext}",
+    "artifactName": "Polaris-Setup.${ext}",
     "extraMetadata": {
       "productName": "Polaris"
     },
     "portable": {
-      "artifactName": "Polaris-Setup-${version}.${ext}",
+      "artifactName": "Polaris-Setup.${ext}",
       "requestExecutionLevel": "user",
       "unpackDirName": "polaris-setup",
       "splashImage": "build/splash.bmp"

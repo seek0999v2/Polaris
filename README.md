@@ -4,7 +4,7 @@ Windows desktop app (Electron) and unofficial companion for Fortnite: live Item 
 
 > Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris is free, non-commercial fan content under Epic's [Fan Content Policy](https://www.epicgames.com/site/en-US/fan-art-policy).
 
-**Download:** the latest installer is on the [Releases](../../releases/latest) page. Polaris tells you in the app when a newer version is out.
+**Download:** [Polaris-Setup.exe](https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe), always the latest version. Run it over an existing install to update in place; your data is kept.
 
 ## Features
 - **Item Shop**: today's shop grouped like in-game, with rotation countdown, NEW / BACK AFTER N DAYS / LAST DAY / discount badges, "last seen" per item, search and filters, total V-Bucks for everything.
@@ -42,9 +42,9 @@ Live from fortnite-api.com, refreshed every launch and every few minutes in the 
 Read from the player's own Fortnite install by Polaris itself (`src/main/datamine.cjs` running `tools/mapmine/pipeline.cjs` with the bundled exporter):
 - Map markers, the Sprites dataset, the Infinite dataset and the Updates changelog, plus any new sprite or weapon icons
 
-The setup window finds the Fortnite folder (uninstall registry, Epic launcher records, then the usual folders on every drive), lets you pick it by hand, and after installing runs the first read right there, live, with the log on screen. Settings can change the folder later. Every five minutes Polaris looks at the installed build number and the game's cached hotfix payload; when either moves it waits for the game files to settle, makes sure Fortnite is not running, and re-reads the game at below-normal priority (about five minutes on a desktop). Each step of the result is sanity-checked before it replaces the previous data, failed steps keep the old data, and the copy bundled with the release is always the floor. Keys come from fortnite-api.com and type mappings from fortnitecentral.com; when the mappings host is unreachable the bundled mappings are used. Results live in `%APPDATA%\polaris-fortnite\mined\current`.
+The setup window finds the Fortnite folder (uninstall registry, Epic launcher records, then the usual folders on every drive), lets you pick it by hand, and after installing runs the first read right there, live, with the log on screen (skipped when the data on the PC already matches the installed build). Settings can change the folder later. Every five minutes Polaris looks at the installed build number and the game's cached hotfix payload; when either moves it waits for the game files to settle, makes sure Fortnite is not running, and re-reads the game at below-normal priority (about five minutes on a desktop). Each step of the result is sanity-checked before it replaces the previous data, failed steps keep the old data, and the copy bundled with the release is always the floor. Keys come from fortnite-api.com and type mappings from fortnitecentral.com; when the mappings host is unreachable the bundled mappings are used. Results live in `%APPDATA%\polaris-fortnite\mined\current`.
 
-Polaris itself does not self-update. Every six hours it asks GitHub for the latest release and shows a bar in the app with a download button when a newer version exists.
+Polaris checks GitHub for a newer release every hour, downloads the installer in the background (Settings can turn that off), and lights up a green arrow in the header. One click runs the installer, which updates in place and restarts the app.
 
 Run the same pipeline from a shell to refresh the bundled `data/` before a release:
 ```powershell

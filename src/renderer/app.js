@@ -77,18 +77,39 @@ window.fc.onDataChanged((kinds0) => {
   toast(LABEL[k] || 'Data updated', { label: onPage ? 'Reload' : 'Open', onClick: () => navigate(onPage ? current : PAGE_OF[k]) });
 });
 
-// a newer Polaris was released
-const updateBar = document.getElementById('update-bar');
-async function showRelease(r) {
-  if (!r?.newer || (await window.fc.store.get('releaseDismissed', '')) === r.version) { updateBar.classList.add('hidden'); document.body.classList.remove('has-update'); return; }
-  updateBar.innerHTML = `<span>Polaris ${esc(r.version)} is out. You have ${esc(r.current)}.</span><button class="button" id="ub-dl">Download</button><button class="button-grey" id="ub-notes">What’s new</button><button class="ub-x" title="Not now">✕</button>`;
-  updateBar.querySelector('#ub-dl').onclick = () => window.fc.open(r.download);
-  updateBar.querySelector('#ub-notes').onclick = () => window.fc.open(r.page);
-  updateBar.querySelector('.ub-x').onclick = async () => { await window.fc.store.set('releaseDismissed', r.version); updateBar.classList.add('hidden'); document.body.classList.remove('has-update'); };
-  updateBar.classList.remove('hidden'); document.body.classList.add('has-update');
+
+// a newer Polaris: the arrow in the header lights up (blue = available, green = downloaded), the popover does the rest
+const updBtn = document.getElementById('upd-btn'), updPop = document.getElementById('upd-pop');
+let rel = null;
+const fmtMB = (b) => (b / 1048576).toFixed(0) + ' MB';
+export function paintRelease(s) {
+  rel = s;
+  const l = s?.latest, d = s?.download;
+  const show = !!(l && l.newer);
+  updBtn.classList.toggle('hidden', !show);
+  if (!show) { updPop.classList.add('hidden'); return; }
+  const ready = d && d.done, busy = d && d.active && !d.done;
+  updBtn.classList.toggle('ready', !!ready); updBtn.classList.toggle('busy', !!busy);
+  updBtn.style.setProperty('--p', busy ? `${d.pct}%` : '0%');
+  updBtn.title = ready ? `Polaris ${l.version} is ready to install` : busy ? `Downloading Polaris ${l.version}: ${d.pct}%` : `Polaris ${l.version} is out`;
+  if (!updPop.classList.contains('hidden')) renderPop();
 }
-window.fc.release.latest().then(showRelease).catch(() => {});
-window.fc.release.onLatest(showRelease);
+function renderPop() {
+  const l = rel.latest, d = rel.download;
+  const ready = d && d.done, busy = d && d.active && !d.done, failed = d && d.error;
+  const when = l.published ? new Date(l.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+  updPop.innerHTML = `<div class="up-h"><b>Polaris ${esc(l.version)}</b><span>${when ? esc(when) + ' · ' : ''}you have ${esc(l.current)}</span></div>
+    <div class="up-s">${ready ? 'Downloaded and ready. Installing takes about a minute and keeps everything you track.' : busy ? `Downloading… ${d.pct}% of ${fmtMB(d.total)}` : failed ? 'The download did not finish. Try again.' : `${fmtMB(l.size)} to download.`}</div>
+    ${busy ? `<div class="up-bar"><i style="width:${d.pct}%"></i></div>` : ''}
+    <div class="up-acts"><button class="button-grey" id="up-notes">What’s new</button>${ready ? '<button class="button up-go" id="up-install">Install and restart</button>' : busy ? '' : '<button class="button up-go" id="up-dl">Download</button>'}</div>`;
+  updPop.querySelector('#up-notes').onclick = () => window.fc.open(l.page);
+  const i = updPop.querySelector('#up-install'); if (i) i.onclick = async () => { i.disabled = true; i.textContent = 'Starting the installer…'; try { await window.fc.release.install(); } catch (e) { i.disabled = false; i.textContent = 'Install and restart'; toast('Could not start the installer. Download it again.'); } };
+  const g = updPop.querySelector('#up-dl'); if (g) g.onclick = () => { window.fc.release.download().catch(() => toast('Download failed. Check your connection and try again.')); renderPop(); };
+}
+updBtn.onclick = (e) => { e.stopPropagation(); if (!rel?.latest?.newer) return; const open = updPop.classList.toggle('hidden'); if (!open) renderPop(); };
+document.addEventListener('click', (e) => { if (!updPop.contains(e.target)) updPop.classList.add('hidden'); });
+window.fc.release.state().then(paintRelease).catch(() => {});
+window.fc.release.onState(paintRelease);
 
 // modal
 const modal = document.getElementById('modal'), modalCard = document.getElementById('modal-card');

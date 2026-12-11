@@ -24,6 +24,7 @@ export async function renderSettings(root) {
       <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button><button class="button-grey" id="test">Test notification</button></div></div>
       <div class="setting"><div class="setting-l"><label>Your data</label><div class="hint">Everything stays on this PC. Nothing is uploaded.</div></div><div class="setting-r"><button class="button-grey" id="opendata">Open data folder</button><button class="button-red" id="wipe">Delete my data…</button></div></div>
       <div class="setting"><div class="setting-l"><label>Version</label><div class="hint" id="rel">Polaris v${esc(version)}</div></div><div class="setting-r"><button class="button hidden" id="reldl">Download</button><button class="button-grey" id="relcheck">Check for updates</button></div></div>
+      <div class="setting"><div class="setting-l"><label for="autodl">Download updates automatically</label><div class="hint">New versions download in the background; the green arrow in the header installs them when you are ready.</div></div><div class="setting-r">${toggle('autodl', true)}</div></div>
       <div class="setting"><div class="setting-l"><label>About</label><div class="hint">Polaris is an unofficial Fortnite companion. Free, no ads, nothing for sale. Live data from <a href="https://fortnite-api.com">fortnite-api.com</a>; map and sprite data read from your installed game files.<br><br>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris follows Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</div></div><div class="setting-r"><button class="button-red" id="quit">Quit Polaris</button></div></div>
     </div>`;
   // ---- datamine panel
@@ -61,16 +62,23 @@ export async function renderSettings(root) {
   root.querySelector('#dm-auto').onchange = async (e) => { paintDm(await window.fc.datamine.setAuto(e.target.checked)); toast(e.target.checked ? 'Polaris will re-read the game files when Fortnite updates' : 'Automatic updates off'); };
   root.querySelector('#dm-browse').onclick = async () => { const r = await window.fc.datamine.browseGame(); if (!r) return; if (r.error) { toast('That folder does not contain Fortnite. Pick the one with FortniteGame inside.'); return; } paintDm(r); toast('Fortnite folder saved'); };
 
-  const paintRel = (r) => {
+  const paintRel = (st) => {
     const el = root.querySelector('#rel'), dl = root.querySelector('#reldl'); if (!el) return;
+    const r = st?.latest, d = st?.download;
+    root.querySelector('#autodl').checked = st?.autoDownload !== false;
     if (!r) { el.textContent = `Polaris v${version}`; dl.classList.add('hidden'); return; }
-    el.textContent = r.newer ? `Polaris ${r.version} is out. You have ${version}.` : `Polaris v${version} is the latest version. Checked ${timeAgo(r.checked)}.`;
-    dl.classList.toggle('hidden', !r.newer); dl.onclick = () => window.fc.open(r.download);
+    if (!r.newer) { el.textContent = `Polaris v${version} is the latest version. Checked ${timeAgo(r.checked)}.`; dl.classList.add('hidden'); return; }
+    const ready = d && d.done, busy = d && d.active && !d.done;
+    const have = st?.current || version; el.textContent = ready ? `Polaris ${r.version} is downloaded and ready to install. You have ${have}.` : busy ? `Downloading Polaris ${r.version}: ${d.pct}%.` : `Polaris ${r.version} is out. You have ${have}.`;
+    dl.classList.remove('hidden'); dl.disabled = !!busy; dl.textContent = ready ? 'Install and restart' : busy ? 'Downloading…' : 'Download';
+    dl.onclick = () => { if (ready) window.fc.release.install().catch(() => toast('Could not start the installer. Download it again.')); else window.fc.release.download().catch(() => toast('Download failed. Check your connection and try again.')); };
   };
-  window.fc.release.latest().then(paintRel).catch(() => paintRel(null));
+  window.fc.release.state().then(paintRel).catch(() => paintRel(null));
+  window.fc.release.onState((st) => { if (root.isConnected) paintRel(st); });
+  root.querySelector('#autodl').onchange = async (e) => { paintRel(await window.fc.release.setAutoDownload(e.target.checked)); toast(e.target.checked ? 'Updates download on their own' : 'Updates wait for you to click Download'); };
   root.querySelector('#relcheck').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
-    try { paintRel(await window.fc.release.check()); } catch (err) { toast(/NO_REPOSITORY/.test(err.message) ? 'This build has no update source.' : 'Could not reach GitHub. Try again later.'); }
+    try { await window.fc.release.check(); paintRel(await window.fc.release.state()); } catch (err) { toast(/NO_REPOSITORY/.test(err.message) ? 'This build has no update source.' : 'Could not reach GitHub. Try again later.'); }
     e.target.disabled = false; e.target.textContent = 'Check for updates';
   };
   root.querySelector('#stats').onclick = () => navigate('stats');

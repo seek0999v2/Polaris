@@ -9,6 +9,7 @@ const { pathToFileURL } = require('node:url');
 const G = require('./game.cjs');
 
 const MIN = 60 * 1000;
+const DATA_FORMAT = 1;
 const MIN_FREE = 2 * 1024 * 1024 * 1024; // the work folder, caches and dumps need room
 const FILES = { map: ['map', 'markers.json'], sprites: ['sprites', 'sprites.json'], infinite: ['infinite', 'infinite.json'], updates: ['updates', 'updates.json'] };
 const clOf = (build) => +((String(build || '').match(/CL-(\d+)/) || [])[1] || 0);
@@ -35,7 +36,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     const [dir, file] = FILES[kind];
     const b = path.join(bundled(), dir, file), m = path.join(current(), dir, file);
     const man = manifest();
-    if (man && man.appVersion === app.getVersion() && man.steps?.[kind]?.ok && fs.existsSync(m)) {
+    if (man && man.format === DATA_FORMAT && man.steps?.[kind]?.ok && fs.existsSync(m)) {
       const mined = readJson(m);
       if (mined && clOf(man.installed || mined.build) >= clOf(readJson(b)?.build)) return { file: m, mined: true, dir: path.join(current(), dir) };
     }
@@ -93,7 +94,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
         if (fs.existsSync(current())) await fsp.cp(current(), staging(), { recursive: true });
         const { run: pipeline } = require(path.join(scriptsDir(), 'pipeline.cjs'));
         man = await pipeline({
-          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps, signal: ac.signal,
+          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps, signal: ac.signal, format: DATA_FORMAT,
           node: { exec: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }, appVersion: app.getVersion(),
           log: (l) => { run.log.push(l); if (run.log.length > 400) run.log.shift(); send('datamine:log', l); },
           progress: (p) => { if (p.step) run.step = p.step; if (p.pct != null) { run.pct = p.pct; run.sub = null; } if (p.text) run.text = p.text; if (p.sub != null) run.sub = p.sub; push(); },
@@ -101,7 +102,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
         if (man.ok) {
           // steps that did not run or failed keep what we already had, and the manifest remembers every step's last good result
           const prevMan = manifest();
-          const merged = { ...man, steps: { ...(prevMan?.appVersion === app.getVersion() ? prevMan.steps : {}), ...man.steps } };
+          const merged = { ...man, steps: { ...(prevMan?.format === DATA_FORMAT ? prevMan.steps : {}), ...man.steps } };
           for (const [kind, [dir]] of Object.entries(FILES)) {
             if (man.steps[kind]?.ok) continue;
             const from = path.join(current(), dir), to = path.join(staging(), dir);
@@ -147,7 +148,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     const installed = G.installedBuild(g); if (!installed?.cl) return;
     const last = get('mineLast', null);
     const man = manifest();
-    const have = Math.max(man?.appVersion === app.getVersion() ? clOf(man.installed) : 0, clOf(readJson(path.join(bundled(), 'map', 'markers.json'))?.build));
+    const have = Math.max(man?.format === DATA_FORMAT ? clOf(man.installed) : 0, clOf(readJson(path.join(bundled(), 'map', 'markers.json'))?.build));
     const newBuild = +installed.cl > have;
     let hot = false;
     try {
@@ -178,6 +179,13 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     try { require('electron').powerMonitor?.on('resume', () => setTimeout(() => check().catch(() => {}), 60 * 1000)); } catch { /* not in electron */ }
   }
 
+  // true when the current data was read from this very build with every step good, so a new read would change nothing
+  function isCurrent() {
+    const man = manifest(); if (!man || man.format !== DATA_FORMAT) return false;
+    const g = gameDir; const installed = g ? G.installedBuild(g) : null; if (!installed?.cl) return false;
+    return clOf(man.installed) === +installed.cl && Object.keys(FILES).every(k => man.steps?.[k]?.ok);
+  }
   async function setGame(dir) { const n = G.normalizeGameDir(dir); set('gamePath', n || ''); gameDir = null; return status(); }
-  return { load, resolve, status, start, cancel, schedule, setGame, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
+  return { load, resolve, status, start, cancel, schedule, setGame, isCurrent: async () => { await game(); return isCurrent(); }, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
 };
+module.exports.DATA_FORMAT = DATA_FORMAT;
