@@ -104,7 +104,7 @@ window.setup.onProgress(onProgress);
 
 async function runInstall() {
   busy = true;
-  show(progress); $('prog-title').textContent = info.existing ? 'Updating Polaris' : 'Installing Polaris'; startTips();
+  show(progress); $('prog-title').textContent = info.existing ? `Updating Polaris to ${info.version}` : 'Installing Polaris'; startTips();
   try {
     const r = await window.setup.install(opts);
     clearInterval(tipTimer);
@@ -124,6 +124,11 @@ function showDone(dir, note, head) {
   $('launch').onclick = () => window.setup.launch(dir);
   $('later').onclick = () => window.setup.close();
   $('launch').focus();
+  if (info?.autoUpdate) {
+    let n = 3, stop = false; $('later').onclick = () => { stop = true; window.setup.close(); };
+    const tick = () => { if (stop) return; if (n <= 0) { window.setup.launch(dir); return; } $('launch').textContent = `Launching in ${n}…`; n--; setTimeout(tick, 1000); };
+    tick();
+  }
 }
 
 // ---- the first read of the game files, shown as it happens
@@ -230,6 +235,7 @@ function fail(e, retry) {
   info = await window.setup.info();
   opts.dir = info.dir; opts.desktop = info.desktop; opts.startMenu = info.startMenu;
   opts.game = info.game || '';
-  if (mode === 'uninstall') { $('feats').hidden = true; renderUninstall(); } else renderInstall();
-  show(setup);
+  if (mode === 'uninstall') { $('feats').hidden = true; renderUninstall(); show(setup); }
+  else if (info.autoUpdate) { opts.game = info.game || opts.game; runInstall(); }
+  else { renderInstall(); show(setup); }
 })();

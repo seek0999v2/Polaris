@@ -73,13 +73,18 @@ const storeFile = () => path.join(dataDir(), 'store.json');
 function readStore() { try { return JSON.parse(fs.readFileSync(storeFile(), 'utf8')); } catch { return {}; } }
 async function writeStore(patch) { const j = { ...readStore(), ...patch }; await fsp.mkdir(dataDir(), { recursive: true }); await fsp.writeFile(storeFile(), JSON.stringify(j, null, 2)); }
 
+// Started by Polaris itself for an update: the note names the version it downloaded and is good for a quarter of an hour.
+function autoUpdateNote() {
+  const f = path.join(dataDir(), 'updates', 'auto-update.json');
+  try { const n = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return n.version === app.getVersion() && Date.now() - n.at < 15 * 60 * 1000; } catch { return false; }
+}
 async function info() {
   const ex = await installed();
   const files = await walk(sourceDir());
   const game = await G.findGame(readStore().gamePath || '');
   return {
     game, gameBuild: game ? G.installedBuild(game) : null,
-    version: app.getVersion(), source: sourceDir(), dir: ex?.dir || defaultDir(), existing: ex, dataDir: dataDir(), test: !!TEST,
+    version: app.getVersion(), source: sourceDir(), dir: ex?.dir || defaultDir(), existing: ex, dataDir: dataDir(), test: !!TEST, autoUpdate: !!ex && autoUpdateNote(),
     sizeBytes: files.reduce((n, f) => n + f.size, 0), files: files.length, mode: mode(),
     desktop: ex?.marker ? ex.marker.desktop !== false : true, startMenu: ex?.marker ? ex.marker.startMenu !== false : true,
   };

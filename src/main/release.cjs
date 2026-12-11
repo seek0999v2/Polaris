@@ -104,6 +104,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     if (!dl || !dl.done) throw new Error('NOT_DOWNLOADED');
     const st = await fsp.stat(dl.file); if (st.size !== dl.total) { dl = null; throw new Error('NOT_DOWNLOADED'); }
     const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
+    await fsp.writeFile(path.join(dir(), 'auto-update.json'), JSON.stringify({ version: dl.version, at: Date.now() }));
     const child = spawn(dl.file, ['--setup'], { detached: true, stdio: 'ignore', cwd: path.dirname(dl.file), env, windowsHide: false });
     child.unref();
     setTimeout(() => quit(), 400);
