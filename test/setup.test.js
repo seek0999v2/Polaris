@@ -38,3 +38,12 @@ test('chosenDir installs into a Polaris subfolder unless one was picked', () => 
   assert.equal(chosenDir('D:\\Apps\\polaris\\'), 'D:\\Apps\\polaris\\');
   assert.equal(chosenDir(null), null);
 });
+
+test('winfix reads the keys a registry search finds', async () => {
+  const { parseKeys } = require('../src/main/winfix.cjs');
+  const out = '\r\nHKEY_CURRENT_USER\\Software\\X\\g1\r\n    UninstallString    REG_SZ    "C:\\Nope\\Uninstall Polaris.exe" /currentuser\r\n\r\nEnd of search: 1 match(es) found.\r\n';
+  const keys = parseKeys(out);
+  assert.equal(keys.length, 1);
+  assert.equal(keys[0].key, 'HKEY_CURRENT_USER\\Software\\X\\g1');
+  assert.equal(keys[0].values.UninstallString, '"C:\\Nope\\Uninstall Polaris.exe" /currentuser');
+});

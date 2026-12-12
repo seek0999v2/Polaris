@@ -120,7 +120,7 @@ async function install(win, opts) {
   for (const [k, v] of Object.entries(entry.dwords)) await reg(['add', KEY, '/v', k, '/t', 'REG_DWORD', '/d', String(v), '/f']);
   send({ phase: 'shortcuts', pct: 96, text: 'Creating shortcuts' });
   shortcut(path.join(desktopDir(), 'Polaris.lnk'), dir, !!opts.desktop);
-  shortcut(path.join(startMenuDir(), 'Polaris.lnk'), dir, !!opts.startMenu);
+  shortcut(path.join(startMenuDir(), 'Polaris.lnk'), dir, true); // always: Windows takes Polaris's name, icon and notifications from it
   await fsp.writeFile(markerOf(dir), JSON.stringify({ version: app.getVersion(), installedAt: new Date().toISOString(), desktop: !!opts.desktop, startMenu: !!opts.startMenu, test: !!TEST }, null, 2));
   if (opts.game !== undefined) { try { await writeStore({ gamePath: opts.game || '' }); } catch (e) { console.error('game path', e.message); } }
   send({ phase: 'done', pct: 100, text: 'Installed' });

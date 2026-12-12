@@ -363,7 +363,8 @@ ipcMain.handle('datamine:browseGame', browseGame);
 ipcMain.handle('datamine:openFolder', () => { const d = datamine.folder(); try { fs.mkdirSync(d, { recursive: true }); } catch { /* fine */ } shell.openPath(d); return d; });
 app.on('will-quit', () => { datamine.cancel(); });
 
-if (process.platform === 'win32') app.setAppUserModelId('app.polaris.fortnite');
+// the installed app's Windows identity; a run from the source gets its own, so its shortcuts never take over the real app's name and icon
+if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'app.polaris.fortnite' : 'app.polaris.fortnite.dev');
 
 // New-version check: GitHub release of this repository, every 6 hours and on demand
 const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, quit: () => { quitting = true; app.quit(); } });
@@ -481,6 +482,7 @@ if (SETUP_MODE) {
       datamine.schedule();
       release.schedule();
       epic.schedule();
+      if (process.platform === 'win32' && app.isPackaged) setTimeout(() => require('./winfix.cjs').repair({ shell, exe: process.execPath, version: app.getVersion(), startMenuDir: path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs') }).then(d => { if (d.length) console.log('[winfix]', d.join(', ')); }).catch(e => console.error('[winfix]', e.message)), 8000);
     });
     app.on('window-all-closed', (e) => { /* keep alive in tray */ });
     app.on('before-quit', () => { quitting = true; });

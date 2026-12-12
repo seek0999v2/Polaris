@@ -54,7 +54,6 @@ function renderInstall() {
     </div>
     <div class="su-opts">
       <label class="su-check"><input type="checkbox" id="desktop" ${opts.desktop ? 'checked' : ''}><i></i><span>Desktop shortcut</span></label>
-      <label class="su-check"><input type="checkbox" id="startmenu" ${opts.startMenu ? 'checked' : ''}><i></i><span>Start Menu shortcut</span></label>
     </div>
     <div class="su-foot">
       <div class="su-fine">Free, no ads. Needs Windows 10 or 11, 64-bit. Live data comes from fortnite-api.com.</div>
@@ -69,7 +68,6 @@ function renderInstall() {
     $('game-note').textContent = `Fortnite ${shortBuild(r.gameBuild)} found. Polaris reads the map, sprites and Infinite data straight from these files and keeps them current when the game updates.`;
   };
   $('desktop').onchange = (e) => { opts.desktop = e.target.checked; };
-  $('startmenu').onchange = (e) => { opts.startMenu = e.target.checked; };
   $('go').onclick = runInstall;
 }
 
