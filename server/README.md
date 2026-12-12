@@ -37,7 +37,7 @@ You need a free Cloudflare account and an Anthropic API key. The accounts and ke
 2. **API key:** in the Anthropic Console (console.anthropic.com) → API keys → Create key. Copy it; you paste it in step 4.
 3. **Sign in to Cloudflare from this folder:**
    ```powershell
-   cd C:\Users\seek0\Downloads\Fortnite\server
+   cd server   # from the repository folder
    npx wrangler login
    ```
 4. **Storage and secrets:**
