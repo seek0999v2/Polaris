@@ -1,0 +1,27 @@
+# polaris-health: the status page for Ask, at status.polaris.fm. Checks run every 10 minutes on a schedule and the
+# page only reads the last result, so visitors can't make it spend anything. Free: it never calls Claude.
+name = "polaris-health"
+main = "src/index.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "status.polaris.fm", custom_domain = true }]
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[vars]
+API = "https://api.polaris.fm"
+BUDGET_USD = "25"
+
+# reaches the API Worker directly, without going back out through Cloudflare's public edge
+[[services]]
+binding = "APISVC"
+service = "polaris-api"
+
+# the API's storage: reads the month's spend, keeps the last check in one record
+[[kv_namespaces]]
+binding = "KV"
+id = "d795f420f4bf4c3ea81a66b06d50131b"
+
+[observability]
+enabled = false
