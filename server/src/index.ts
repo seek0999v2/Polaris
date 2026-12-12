@@ -1,0 +1,159 @@
+// api.polaris.fm
+//   POST /v1/auth    { install, code }  -> { pass, expires } | 403 { error: 'not_eligible', why }
+//                    code: a one-time Epic exchange code from the Polaris app; see epic.ts and trust.ts
+//   POST /v1/ask     { install, pass, page?, messages: [{ role, content, sig? }] } -> { reply, sig, blocked?, remaining }
+//   GET  /v1/status  -> { ok, daily }
+// Nothing about a conversation is stored: only counters and links keyed by hashes (limits.ts, trust.ts).
+import Anthropic from '@anthropic-ai/sdk';
+import { quickCheck, checkQuestion, checkReply, REFUSALS, GATE_MODEL, type Block, type Turn } from './guard.ts';
+import { answer, MODEL } from './assistant.ts';
+import { check, count, spend, cost, hash, sign } from './limits.ts';
+import { checkAccount, EpicCheckError } from './epic.ts';
+import { judgeAccount, judgeLinks, cooldown, makePass, readPass } from './trust.ts';
+
+type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
+
+export interface Env {
+  LIMITS: KVNamespace;
+  ANTHROPIC_API_KEY: string;   // secret
+  SIGNING_SECRET: string;      // secret: signs assistant replies and salts the hashes
+  DAILY_LIMIT: string;
+  MONTHLY_BUDGET_USD: string;
+  DATA_BASE: string;           // where the website publishes data/ (sprites, map, Infinite, patches)
+  ALLOWED_ORIGINS: string;     // comma-separated, for the website; the app calls from its main process
+  RL_ASK: Limiter;             // Cloudflare rate limiters, per network (wrangler.toml)
+  RL_AUTH: Limiter;
+}
+
+// Repeated single questions ("what's in the shop today?") are answered from Cloudflare's cache for a while: same
+// answer, no model cost. Only first messages are cached, keyed by the page and the question as typed, tidied.
+const CACHE_SECONDS = 900;
+async function cacheKey(page: string | undefined, q: string): Promise<Request> {
+  const norm = q.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const h = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${page || ''}|${norm}`)))].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return new Request(`https://cache.polaris.fm/ask/${h}`);
+}
+
+const MAX_TURNS = 12, MAX_CHARS = 1500, MAX_TOTAL = 9000;
+const PAGES = new Set(['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinite', 'updates', 'account', 'wishlist', 'stats', 'settings']);
+
+function cors(req: Request, env: Env): Record<string, string> {
+  const o = req.headers.get('Origin');
+  const ok = o && env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).includes(o);
+  return ok ? { 'Access-Control-Allow-Origin': o!, 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' } : {};
+}
+const json = (body: unknown, status: number, h: Record<string, string>) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
+
+type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown };
+
+// The conversation as the client sends it: user turns as typed, assistant turns only if their signature checks out.
+export async function readTurns(body: Incoming, secret: string): Promise<Turn[] | string> {
+  if (!Array.isArray(body.messages) || !body.messages.length) return 'messages missing';
+  const raw = body.messages.slice(-MAX_TURNS);
+  const turns: Turn[] = [];
+  for (const m of raw as any[]) {
+    if (!m || (m.role !== 'user' && m.role !== 'assistant') || typeof m.content !== 'string') return 'bad message';
+    const content = m.content.replace(/\u0000/g, '').trim();
+    if (!content) continue;
+    if (content.length > MAX_CHARS) return 'message too long';
+    if (m.role === 'assistant' && (typeof m.sig !== 'string' || m.sig !== await sign(secret, content))) continue; // not ours: dropped
+    turns.push({ role: m.role, content });
+  }
+  // the API wants user and assistant to take turns, starting with the user
+  const clean: Turn[] = [];
+  for (const t of turns) { if (!clean.length && t.role !== 'user') continue; if (clean.length && clean[clean.length - 1].role === t.role) clean[clean.length - 1] = t; else clean.push(t); }
+  if (!clean.length || clean[clean.length - 1].role !== 'user') return 'last message must be from the user';
+  if (clean.reduce((n, t) => n + t.content.length, 0) > MAX_TOTAL) return 'conversation too long';
+  return clean;
+}
+
+export default {
+  async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const h = cors(req, env);
+    const url = new URL(req.url);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+    if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
+    if ((url.pathname !== '/v1/ask' && url.pathname !== '/v1/auth') || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
+    const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+    const limiter = url.pathname === '/v1/auth' ? env.RL_AUTH : env.RL_ASK;
+    if (limiter && !(await limiter.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
+    if (Number(req.headers.get('Content-Length') || 0) > 32_000) return json({ error: 'too_big' }, 413, h);
+
+    let body: Incoming;
+    try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, h); }
+    if (typeof body.install !== 'string' || !/^[a-f0-9-]{16,64}$/i.test(body.install)) return json({ error: 'bad_install' }, 400, h);
+    const now = new Date();
+    const installH = await hash(env.SIGNING_SECRET, 'install:' + body.install);
+    const netH = await hash(env.SIGNING_SECRET + now.toISOString().slice(0, 10), ip);
+
+    // ---- sign-in: prove an established Fortnite account, get a pass for a week
+    if (url.pathname === '/v1/auth') {
+      if (typeof body.code !== 'string' || !/^[a-f0-9]{32}$/i.test(body.code)) return json({ error: 'bad_code' }, 400, h);
+      let facts;
+      try { facts = await checkAccount(body.code); }
+      catch (e) { return json({ error: e instanceof EpicCheckError ? e.code : 'epic_down' }, e instanceof EpicCheckError && e.code === 'bad_code' ? 400 : 503, h); }
+      const accountH = await hash(env.SIGNING_SECRET, 'account:' + facts.accountId);
+      let v = judgeAccount(facts, now.getTime());
+      if (v.ok) v = await judgeLinks(env.LIMITS, { account: accountH, install: installH, net: netH, now: now.getTime() });
+      if (!v.ok) { if (v.why !== 'cooldown') await cooldown(env.LIMITS, installH); return json({ error: 'not_eligible', why: v.why }, 403, h); }
+      return json(await makePass(env.SIGNING_SECRET, accountH, installH, now.getTime()), 200, h);
+    }
+
+    // ---- a question: only with a pass
+    const who = await readPass(env.SIGNING_SECRET, body.pass, installH, now.getTime());
+    if (!who) return json({ error: 'sign_in' }, 401, h);
+    const turns = await readTurns(body, env.SIGNING_SECRET);
+    if (typeof turns === 'string') return json({ error: 'bad_request', detail: turns }, 400, h);
+    const page = typeof body.page === 'string' && PAGES.has(body.page) ? body.page : undefined;
+
+    const daily = Number(env.DAILY_LIMIT) || 30, budget = Number(env.MONTHLY_BUDGET_USD) || 25;
+    // the daily limit belongs to the Epic account, so a new install or a cleared PC doesn't reset it
+    const lim = await check(env.LIMITS, { install: who.account, ip: netH, daily, budget, now });
+    if (!lim.ok) return json({ error: lim.why === 'budget' ? 'resting' : 'daily_limit', resetsAt: lim.resetsAt }, lim.why === 'budget' ? 503 : 429, h);
+    await count(env.LIMITS, lim.keys);
+    const remaining = lim.remaining - 1;
+
+    const question = turns[turns.length - 1].content;
+    const refuse = async (b: Block) => json({ reply: REFUSALS[b], sig: await sign(env.SIGNING_SECRET, REFUSALS[b]), blocked: b, remaining }, 200, h);
+
+    // layer 1
+    if (quickCheck(question)) return refuse('cheats_exploits');
+
+    // a repeat of a recent first question: the cached answer, at no cost
+    const single = turns.length === 1;
+    const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
+    const key = single && cache ? await cacheKey(page, question) : null;
+    if (key) {
+      const hit = await cache?.match(key).catch(() => undefined);
+      if (hit) { const reply = await hit.text(); return json({ reply, sig: await sign(env.SIGNING_SECRET, reply), remaining, cached: true }, 200, h); }
+    }
+
+    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
+    let usd = 0;
+    try {
+      // layer 2: judged with the recent turns, so a request spread over several messages is seen whole
+      const gate = await checkQuestion(client, turns.slice(-6));
+      usd += cost(GATE_MODEL, gate.usage);
+      if (gate.verdict !== 'allow') return refuse(gate.verdict);
+
+      const a = await answer(client, turns, { base: env.DATA_BASE, today: now.toISOString().slice(0, 10), page });
+      usd += a.usage.reduce((n, u) => n + cost(MODEL, u), 0);
+      if (a.refused) return refuse('harmful');
+      if (a.empty) return refuse('unavailable');
+
+      // layer 3
+      const out = await checkReply(client, question, a.text);
+      usd += cost(GATE_MODEL, out.usage);
+      if (!out.ok) return refuse(out.problem === 'unchecked' ? 'unavailable' : out.problem === 'off_topic' ? 'off_topic' : out.problem === 'harmful' ? 'harmful' : out.problem === 'leaks_instructions' ? 'prompt_attack' : 'cheats_exploits');
+
+      if (key && cache) ctx.waitUntil(cache.put(key, new Response(a.text, { headers: { 'Cache-Control': `public, max-age=${CACHE_SECONDS}` } })).catch(() => {}));
+      return json({ reply: a.text, sig: await sign(env.SIGNING_SECRET, a.text), remaining }, 200, h);
+    } catch (e) {
+      console.error('ask failed', e instanceof Error ? e.message : e);
+      return refuse('unavailable');
+    } finally {
+      await spend(env.LIMITS, now, usd);
+    }
+  },
+};

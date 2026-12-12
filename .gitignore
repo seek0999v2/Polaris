@@ -32,3 +32,7 @@ release/
 # local review screenshots and editor settings
 /review/
 /.claude/
+
+# api.polaris.fm: local secrets and wrangler state never go in git
+server/.dev.vars
+server/.wrangler/

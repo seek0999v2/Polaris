@@ -1,0 +1,36 @@
+# api.polaris.fm on Cloudflare Workers. Setup steps: server/README.md
+name = "polaris-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# a temporary address until polaris.fm is active on Cloudflare; then api.polaris.fm is switched on below
+workers_dev = true
+# routes = [{ pattern = "api.polaris.fm", custom_domain = true }]
+
+[vars]
+DAILY_LIMIT = "30"
+MONTHLY_BUDGET_USD = "25"
+DATA_BASE = "https://seek0999v2.github.io/Polaris/data"
+# Ask needs an Epic sign-in, which only the Windows app has, so no website is allowed to call it
+ALLOWED_ORIGINS = ""
+
+# Create it once with: npx wrangler kv namespace create LIMITS   (then paste the id here)
+# Cloudflare's rate limiter, per network: questions and sign-ins
+[[ratelimits]]
+name = "RL_ASK"
+namespace_id = "1001"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "RL_AUTH"
+namespace_id = "1002"
+simple = { limit = 6, period = 60 }
+
+[[kv_namespaces]]
+binding = "LIMITS"
+id = "d795f420f4bf4c3ea81a66b06d50131b"
+
+# No request logs: the privacy policy says chats aren't kept. Turn on briefly with `wrangler tail` when debugging.
+[observability]
+enabled = false
