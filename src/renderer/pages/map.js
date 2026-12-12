@@ -32,6 +32,7 @@ const chanceText = (c) => c == null ? '' : `${c}% per match`;
 const sw = (c, cls = '') => c.icon ? `<i class="ic ic-${esc(c.style)} ${c.spawn === 'chance' ? 'chance' : ''} ${cls}" style="--c:${esc(c.color)}"><img src="${c.icon}" alt=""></i>` : `<i class="sw sw-${esc(c.shape)} ${cls}" style="--c:${esc(c.color)}"></i>`;
 
 export async function renderMap(root) {
+  let raf = 0; // up here: cached marker icons can finish loading before the canvas code below is reached
   const [apiMap, pins0, userLayers, markers, catState, settings0] = await Promise.all([
     api.map().catch(() => null), window.fc.store.get('mapPins', []), window.fc.mapLayers().catch(() => []), window.fc.mapMarkers().catch(() => null), window.fc.store.get('mapCats', null), window.fc.store.get('mapSettings', null),
   ]);
@@ -42,7 +43,7 @@ export async function renderMap(root) {
   const gamePois = (markers?.pois || []).map((p, i) => ({ id: 'poi:' + i, name: p.name, kind: p.kind, desc: p.note, loc: { x: p.x, y: p.y, z: 0 }, ...toPx(p) }));
   const pois = gamePois.length ? gamePois : (apiMap?.data?.pois || []).filter(p => p.name).map(p => ({ id: p.id, name: p.name, kind: /UnNamed|Landmark/i.test(p.id) ? 'landmark' : 'named', loc: p.location, ...toPx(p.location) }));
   let pins = pins0;
-  const named = pois.filter(p => p.kind === 'named').length, landmarks = pois.filter(p => p.kind === 'landmark').length;
+  const named = pois.filter(p => p.kind === 'named' || p.kind === 'island').length, landmarks = pois.filter(p => p.kind === 'landmark').length;
 
   // marker categories (from data/map/markers.json, produced by tools/mapmine)
   const cats = [];
@@ -158,7 +159,7 @@ export async function renderMap(root) {
     const groups = [];
     for (const c of cats) { let g = groups.find(x => x.key === c.group); if (!g) groups.push(g = { key: c.group, name: c.groupName, cats: [] }); g.cats.push(c); }
     for (const g of groups) {
-      const vis = g.cats.filter(c => !f || c.name.toLowerCase().includes(f) || g.name.toLowerCase().includes(f));
+      const vis = g.cats.filter(c => !f || c.name.toLowerCase().includes(f) || (c.label || '').toLowerCase().includes(f) || g.name.toLowerCase().includes(f));
       if (!vis.length) continue;
       const on = g.cats.filter(c => catOn.get(c.key)).length;
       const open = f || !collapsed.has(g.key);
@@ -299,7 +300,6 @@ export async function renderMap(root) {
     c.near = near && near.d * UNIT / 100 < 260 ? near.p.name : null;
     return c;
   }
-  let raf = 0;
   function drawCanvas() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
   const TWEEN = 280;
   const onScreen = (x, y, m = 40) => x >= -m && y >= -m && x <= stage.clientWidth + m && y <= stage.clientHeight + m;
@@ -638,7 +638,7 @@ export async function renderMap(root) {
   setShare(() => {
     const on = cats.filter(cat => catOn.get(cat.key) && !hidden.has(cat.group));
     const count = on.reduce((n, cat) => n + cat.count, 0);
-    openShare({ title: 'Share the map', choices: [{ key: 'm', label: 'This map', build: async () => ({ kind: 'list', file: 'map', kicker: 'The island · v' + (buildShort || '?'), title: on.length === 1 ? on[0].label : on.length ? 'The island, marked' : 'The island', subtitle: on.length ? count.toLocaleString() + ' markers across ' + on.length + ' layer' + (on.length === 1 ? '' : 's') + ', read from the game files.' : 'Named locations, read from the game files.', sections: [{ type: 'image', src: await snapshot(), legend: on.slice(0, 18).map(cat => ({ icon: cat.icon || '', color: cat.color, label: cat.label, count: cat.count.toLocaleString() })) }] }) }] });
+    openShare({ title: 'Share the map', choices: [{ key: 'm', group: 'Map', label: 'This map', hint: 'The island with the layers you have on', build: async () => ({ kind: 'list', file: 'map', kicker: 'The island · v' + (buildShort || '?'), title: on.length === 1 ? on[0].label : on.length ? 'The island, marked' : 'The island', subtitle: on.length ? count.toLocaleString() + ' markers across ' + on.length + ' layer' + (on.length === 1 ? '' : 's') + ', read from the game files.' : 'Named locations, read from the game files.', sections: [{ type: 'image', src: await snapshot(), legend: on.slice(0, 18).map(cat => ({ icon: cat.icon || '', color: cat.color, label: cat.label, count: cat.count.toLocaleString() })) }] }) }] });
   });
   const ro = new ResizeObserver(() => { const nf = islandFit(); if (Math.abs(s - fitS) < 1e-6) { fitS = nf; fit(false); } else { fitS = nf; drawCanvas(); } });
   ro.observe(stage);

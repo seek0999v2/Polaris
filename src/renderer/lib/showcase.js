@@ -1,7 +1,7 @@
 // Locker showcase: the "show off my account" images. Every outfit in one wall, every item with all of its styles
 // unlocked, the rare stuff, and every set owned in full. Built from the synced locker and fortnite-api data.
 // Each comes full size or phone size (a 9:16 card of the best of it).
-import { openShare } from './share.js';
+import { openShare, wallLayout as layout } from './share.js';
 import { rarityColor, rarityLabel } from './ui.js';
 
 const DAY = 864e5;
@@ -11,16 +11,6 @@ const groupOf = (c) => c.series?.value ? title(c.series.value) : title(c.rarity?
 const added = (c) => Date.parse(c.added || '') || 0;
 const img = (c) => c.images?.smallIcon || c.images?.icon || '';
 
-// width and columns so a wall of n tiles stays readable and under the image size limit
-function layout(n) {
-  if (n <= 24) return { width: 1200, cols: 6 };
-  if (n <= 64) return { width: 1200, cols: 8 };
-  if (n <= 150) return { width: 1200, cols: 10 };
-  if (n <= 320) return { width: 1400, cols: 14 };
-  if (n <= 640) return { width: 1600, cols: 18, scale: 1.75 };
-  if (n <= 1200) return { width: 1600, cols: 22, scale: 1.5 };
-  return { width: 2000, cols: 28, scale: 1.25 };
-}
 
 // rarity first, then the series (biggest first), then epic down to common; oldest first inside a group
 export function sortWall(items) {
@@ -86,7 +76,12 @@ const passSeason = (c) => { for (const t of c.gameplayTags || []) { const m = t.
 // fortnite-api stamped a single shop date on dozens of items (Battle Pass skins among them) that were not sold that day
 const BULK = ['2023-12-06'];
 
-export function showcase({ all, locker, who }) {
+export function showcase(args) {
+  return openShare({ title: 'Show off your locker', who: args.who || '', choices: showcaseChoices(args) });
+}
+
+// every locker image, as studio choices (the Account page's Showcase button and the Cosmetics page's Share both use them)
+export function showcaseChoices({ all, locker, who, group = 'Locker showcase' }) {
   const ids = new Set(locker?.ids || []);
   const styles = locker?.styles || null;
   const owned = all.filter(c => ids.has(c.id.toLowerCase()));
@@ -154,20 +149,17 @@ export function showcase({ all, locker, who }) {
     done.sort((a, b) => b.items.length - a.items.length || a.name.localeCompare(b.name));
     return { done, short };
   };
-  // phone size: a 9:16 card of the first things on the full one
-  const fit = (p, size) => size !== 'phone' ? p : { ...p, phone: true, width: 540, scale: 2, cols: 5, subtitle: null, stats: (p.stats || []).slice(0, 3),
-    sections: (p.sections || []).map(s => ({ ...s, legend: null, cols: 1, count: s.count ?? (s.items || s.sets || []).length, items: s.items && s.phoneMax ? s.items.slice(0, s.phoneMax) : s.items })) };
-  const sized = (choice) => ({ ...choice, build: (size) => fit(choice.build(), size) });
+  const sized = (choice, hint) => ({ ...choice, group, hint });
 
-  return openShare({ title: 'Show off your locker', sizes: true, choices: [
+  return [
 
-    sized(typeWall('outfit', 'Outfits', 'outfits')),
+    sized(typeWall('outfit', 'Outfits', 'outfits'), 'Every outfit you own, by rarity and series'),
     sized({ key: 'styles', label: 'Max styles', build: () => {
       const list = maxed();
       return wall(list.map(x => x.c), { file: 'max-styles', kicker: 'Locker showcase', heading: `${name} max styles`, subtitle: styles ? 'Every style unlocked. Each tile shows the last one.' : 'Sync with Epic once more to read your styles.',
         stats: [{ v: list.length.toLocaleString(), k: 'maxed out' }, { v: list.filter(x => x.c.type?.value === 'outfit').length.toLocaleString(), k: 'outfits' }, { v: list.reduce((n, x) => n + x.s.count, 0).toLocaleString(), k: 'styles unlocked' }],
         tiles: list.map(x => tile(x.c, { img: x.s.image || img(x.c), tag: title(x.s.name) })), empty: styles ? 'Nothing with every style unlocked yet.' : 'Sync with Epic once more to read your styles.' });
-    } }),
+    } }, "Every item with all of its styles unlocked"),
     sized({ key: 'rare', label: 'Rare items', build: () => {
       const { pass, excl, shop } = rare();
       const total = pass.length + excl.length + shop.length, L = layout(Math.max(total, 40));
@@ -181,7 +173,7 @@ export function showcase({ all, locker, who }) {
         subtitle: tagged ? 'Battle Pass outfits from three years and more ago, exclusives that were never sold, and shop items that have not been back for 1,000 days or more.' : 'Polaris is still fetching where each item came from. Try again in a moment.',
         stats: [{ v: pass.length.toLocaleString(), k: 'old Battle Pass outfits' }, { v: excl.length.toLocaleString(), k: 'exclusives' }, { v: shop.length.toLocaleString(), k: 'shop items gone 1,000+ days' }, oldest ? { v: oldest, k: 'oldest pass' } : null].filter(Boolean),
         sections, empty: 'Nothing rare in here yet.' };
-    } }),
+    } }, "Old Battle Passes, exclusives, long-gone shop items"),
     sized({ key: 'sets', label: 'Full sets', build: () => {
       const { done, short } = completeSets();
       const pieces = done.reduce((n, s) => n + s.items.length, 0);
@@ -192,11 +184,11 @@ export function showcase({ all, locker, who }) {
         sections: done.length ? [{ type: 'sets', cols, sets: done.map(s => { const hero = s.items.find(c => c.type?.value === 'outfit') || s.items[0];
           return { name: s.name, count: s.items.length, img: img(hero), rc: rarityColor(hero), items: s.items.filter(c => c !== hero).map(c => ({ img: img(c), rc: rarityColor(c) })) }; }) }] : [],
         empty: 'No set is complete yet.' };
-    } }),
-    sized(typeWall('backpack', 'Back blings', 'back-blings')),
-    sized(typeWall('pickaxe', 'Pickaxes', 'pickaxes')),
-    sized(typeWall('glider', 'Gliders', 'gliders')),
-    sized(typeWall('emote', 'Emotes', 'emotes')),
-  ] });
+    } }, "Every set you own every piece of"),
+    sized(typeWall('backpack', 'Back blings', 'back-blings'), 'Every back bling you own'),
+    sized(typeWall('pickaxe', 'Pickaxes', 'pickaxes'), 'Every pickaxe you own'),
+    sized(typeWall('glider', 'Gliders', 'gliders'), 'Every glider you own'),
+    sized(typeWall('emote', 'Emotes', 'emotes'), 'Every emote you own'),
+  ];
 }
 export { rarityLabel };

@@ -38,7 +38,7 @@
     epic: { state: () => Promise.resolve({ connected: false }), locker: () => Promise.resolve(null), onState: noop, sync: nope, login: nope, cancelLogin: nope, forget: nope, quests: nope, questNames: nope, career: nope, value: nope },
     release: { state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, setAutoDownload: nope },
     game: { running: () => Promise.resolve(false), play: nope },
-    share: { render: nope, ready: noop, onPayload: noop, save: nope, copy: nope, reveal: nope },
+    share: { render: nope, ready: noop, onPayload: noop, save: nope, saveAll: nope, copy: nope, reveal: nope },
     open: (url) => { try { const u = new URL(url); if (u.protocol === 'https:') window.open(u.href, '_blank', 'noopener'); } catch { /* ignore */ } return Promise.resolve(true); },
     onNav: noop, onRotation: noop, onDataChanged: noop,
     checkWishlist: () => Promise.resolve(), notify: () => Promise.resolve(), refreshStatus: () => Promise.resolve({}), refreshNow: nope,

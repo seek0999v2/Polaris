@@ -67,7 +67,7 @@ export async function renderInfinite(root) {
         <div class="inf-col"><div class="inf-kicker">New at level ${level}</div>${news.map(weaponCard).join('') || '<p class="inf-note">No new weapon.</p>'}</div>
         <div class="inf-col"><div class="inf-kicker">New sprite</div>${l.sprites.map(spriteCard).join('') || '<p class="inf-note">No new sprite.</p>'}</div>
       </div>
-      ${earlier.length || earlierSprites.length ? `<div class="inf-pool"><span>Also in the pool</span>${earlier.map(w => `<button data-w="${esc(w.id)}" title="${esc(short(w.name))} · level ${w.unlockLevel}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}</button>`).join('')}${earlierSprites.map(s => `<i title="${esc(s.name)}">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="">` : ''}</i>`).join('')}</div>` : ''}`;
+      ${earlier.length || earlierSprites.length ? `<div class="inf-pool"><span>Unlocked at earlier levels</span>${earlier.map(w => `<button data-w="${esc(w.id)}" title="${esc(short(w.name))} · level ${w.unlockLevel}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}</button>`).join('')}${earlierSprites.map(s => `<i title="${esc(s.name)}">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="">` : ''}</i>`).join('')}</div>` : ''}`;
 
     const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
     const names = news.map(w => short(w.name)).join(' and ');
@@ -175,9 +175,9 @@ export async function renderInfinite(root) {
     const weapons = all.flatMap(x => x.weapons).map(id => W.get(id)).filter(Boolean);
     const sprites = all.flatMap(x => x.sprites);
     const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
-    openShare({ title: 'Share this Infinite level', choices: [{ key: 'l', label: 'Level ' + level, build: () => ({ kind: 'list', file: 'infinite-' + level, kicker: 'Infinite · level ' + level + ' of 10', title: 'Infinite level ' + level, subtitle: 'What an Infinite of this level brings into the lobby.', stats: [{ v: l.maxShield, k: 'shield' }, { v: '+' + (l.overshield ?? 0), k: 'overshield' }, { v: l.towersOpen + ' / ' + (data.counts?.towers ?? '?'), k: 'towers open' }, { v: l.templesOpen + ' / ' + (data.counts?.temples ?? '?'), k: 'temples open' }],
+    openShare({ title: 'Share the Infinite', choices: [{ key: 'l', group: 'Infinite', label: 'Level ' + level, hint: 'Weapons, sprites and where to find them at this level', build: () => ({ kind: 'list', file: 'infinite-' + level, kicker: 'Infinite · level ' + level + ' of 10', title: 'Infinite level ' + level, subtitle: 'What an Infinite of this level brings into the lobby.', stats: [{ v: l.maxShield, k: 'shield' }, { v: '+' + (l.overshield ?? 0), k: 'overshield' }, { v: l.towersOpen + ' / ' + (data.counts?.towers ?? '?'), k: 'towers open' }, { v: l.templesOpen + ' / ' + (data.counts?.temples ?? '?'), k: 'temples open' }],
       sections: [
-        { title: 'Infinite weapons in the pool', count: weapons.length, items: weapons.map(w => ({ img: w.icon ? ICONS + w.icon : '', name: short(w.name), rc: '#7dd3fc', tag: w.unlockLevel === level ? 'New' : '' })) },
+        { title: 'Infinite weapons unlocked so far', count: weapons.length, items: weapons.map(w => ({ img: w.icon ? ICONS + w.icon : '', name: short(w.name), rc: '#7dd3fc', tag: w.unlockLevel === level ? 'New' : '' })) },
         { title: 'Infinite sprites', count: sprites.length, items: sprites.map(sp => ({ img: sp.icon ? SPRITE_ICONS + sp.icon + '.png' : '', name: sp.name, rc: RARITY[sp.rarity] || '#c084fc' })) },
         { type: 'rows', title: 'Where to find them', cols: 2, rows: [
           { label: 'Tower pedestal', value: '100%', sub: 'Guaranteed. ' + l.towersOpen + ' of ' + (data.counts?.towers ?? '?') + ' towers open.' },
@@ -185,7 +185,13 @@ export async function renderInfinite(root) {
           { label: 'Chest in an Infinite POI', value: fmtPct(poiAny), sub: 'Per chest while the POI is Infinite.' },
           { label: 'Floor loot', value: fmtPct(p.floorLoot.infinitePct), sub: 'Per weapon on the ground.' },
         ] },
-      ] }) }] });
+      ] }) },
+      { key: 'ladder', group: 'Infinite', label: 'Every level', hint: 'All ' + data.levels.length + ' levels: shield, towers, what each one adds', build: () => ({ kind: 'list', file: 'infinite-levels', kicker: 'Infinite · all ' + data.levels.length + ' levels', title: 'The Infinite, level by level', subtitle: 'What each level of the Infinite in your lobby adds, read from the game files.',
+        stats: [{ v: data.levels.length, k: 'levels' }, { v: new Set(data.levels.flatMap(x => x.weapons)).size, k: 'Infinite weapons' }, { v: data.levels.at(-1).maxShield, k: 'shield at the top' }],
+        sections: [
+          { type: 'rows', title: 'Level by level', cols: 2, rows: data.levels.map(x => { const w = x.weapons.map(id => W.get(id)).filter(Boolean); return { label: 'Level ' + x.level, value: x.maxShield + ' shield', img: w[0]?.icon ? ICONS + w[0].icon : '', sub: (w.length ? w.map(v => short(v.name)).join(', ') : 'No new weapons') + ' · ' + x.towersOpen + ' tower' + (x.towersOpen === 1 ? '' : 's') + ', ' + x.templesOpen + ' temple' + (x.templesOpen === 1 ? '' : 's') }; }) },
+          { title: 'Every Infinite weapon', items: [...new Set(data.levels.flatMap(x => x.weapons))].map(id => W.get(id)).filter(Boolean).map(w => ({ img: w.icon ? ICONS + w.icon : '', name: short(w.name), rc: '#7dd3fc', tag: 'Lv ' + w.unlockLevel })) },
+        ] }) }] });
   });
   root.querySelector('#inf-map-open').onclick = async () => { await window.fc.store.set('mapPreset', 'infinite'); navigate('map'); };
   draw();

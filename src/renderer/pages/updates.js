@@ -156,9 +156,10 @@ export async function renderUpdates(root) {
     }
     const game = (e.game || []).filter(g => g.before != null && g.after != null && g.before !== g.after).map(g => ({ label: g.what || g.row, sub: g.scope || '', value: num(g.before) + ' → ' + num(g.after) }));
     const list = rows.length ? rows : game;
-    const MAXR = 18;
-    openShare({ title: 'Share this update', choices: [{ key: 'u', label: (e.kind === 'update' ? 'Update ' : 'Hotfix ') + 'v' + (e.version || '?'), build: () => ({ kind: 'list', file: 'update-' + (e.version || 'x'), kicker: (e.kind === 'update' ? 'Update' : 'Hotfix') + ' · ' + fmtDate(e.date), title: 'v' + (e.version || '?') + ' ' + (e.kind === 'update' ? 'update' : 'hotfix'), subtitle: 'Straight from the game files, down to the numbers.', stats: [{ v: rows.length || c.weapons || 0, k: 'weapons changed' }, { v: c.loot || 0, k: 'loot weights' }, { v: c.storm || 0, k: 'storm values' }, { v: c.sprites || 0, k: 'sprite values' }],
-      sections: [{ type: 'rows', title: rows.length ? 'Weapons changed' : 'Changes', count: list.length, cols: 2, rows: list.slice(0, MAXR), more: Math.max(0, list.length - MAXR) }], empty: 'No changes in this entry.' }) }] });
+    const MAXR = Infinity; // the share studio cuts the highlights version
+    openShare({ title: 'Share this update', choices: [{ key: 'u', group: 'Updates', label: (e.kind === 'update' ? 'Update ' : 'Hotfix ') + 'v' + (e.version || '?'), hint: 'Every number that changed, biggest first', build: () => ({ kind: 'list', file: 'update-' + (e.version || 'x'), kicker: (e.kind === 'update' ? 'Update' : 'Hotfix') + ' · ' + fmtDate(e.date), title: 'v' + (e.version || '?') + ' ' + (e.kind === 'update' ? 'update' : 'hotfix'), subtitle: 'Straight from the game files, down to the numbers.', stats: [{ v: rows.length || c.weapons || 0, k: 'weapons changed' }, { v: c.loot || 0, k: 'loot weights' }, { v: c.storm || 0, k: 'storm values' }, { v: c.sprites || 0, k: 'sprite values' }, e.cosmetics?.count ? { v: e.cosmetics.count, k: 'cosmetics added' } : null].filter(s => s && (s.v || !e.cosmetics?.count)),
+      sections: [list.length ? { type: 'rows', title: rows.length ? 'Weapons changed' : 'Changes', count: list.length, cols: 2, rows: list.slice(0, MAXR), more: Math.max(0, list.length - MAXR) } : null,
+        e.cosmetics?.items?.length ? { title: 'Added to the game files', count: e.cosmetics.count, items: e.cosmetics.items.map(i => ({ name: i.name, img: i.image, rc: RCOL[i.rarity] || '#9aa3b2' })), more: Math.max(0, e.cosmetics.count - e.cosmetics.items.length) } : null].filter(Boolean), empty: 'No changes in this entry.' }) }] });
   });
   draw();
 }

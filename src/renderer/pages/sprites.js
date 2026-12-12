@@ -29,8 +29,17 @@ export async function renderSprites(root) {
   };
   mergeEpic(epic0);
   const fromEpic = (id) => coll.owned[id]?.src === 'epic';
-  const status = (s) => !s.rotation ? 'vaulted' : s.enabled ? 'live' : 'coming';
+  // today on this PC's calendar (toISOString is UTC, a day ahead on US evenings)
+  const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
   const rot = (s) => data.rotations[s.rotation];
+  // the game files say which drops are in this build; the drop dates (Epic's calendar, which runs on UTC days like the
+  // shop) say whether each one has started or ended yet
+  const gameDay = new Date().toISOString().slice(0, 10);
+  const status = (s) => {
+    const r = s.rotation && rot(s); if (!r) return 'vaulted';
+    if (r.until && gameDay >= r.until) return 'vaulted';
+    return s.enabled && (!r.from || gameDay >= r.from) ? 'live' : 'coming';
+  };
   const owns = (id) => !!coll.owned[id];
   const masters = (id) => !!coll.owned[id]?.m;
   const masteredCount = () => allVariants.filter(v => masters(v.id)).length;
@@ -39,9 +48,10 @@ export async function renderSprites(root) {
   const spriteOwned = (s) => s.variants.filter(v => owns(v.id)).length;
   const liveSprites = data.sprites.filter(s => status(s) === 'live');
   const liveVariants = liveSprites.flatMap(s => s.variants);
-  const today = new Date().toISOString().slice(0, 10);
 
   const currentSeason = data.seasons[data.seasons.length - 1]?.key;
+  // a season holds the sprites released in it and the older ones brought back into its pool (rotation keys start with the season, "Ch8S1_...")
+  const inSeason = (s, key) => s.season === key || (!!s.rotation && s.rotation.toLowerCase().startsWith(key.toLowerCase() + '_'));
   let view = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false, ...((await window.fc.store.get('spritesView', null)) || {}) };
   if (view.status === 'live' || view.status === 'coming') { view.avail = view.status; view.status = 'all'; }
   if (view.tab) { view.status = { live: 'live', coming: 'coming', mine: 'owned', want: 'want' }[view.tab] || 'all'; delete view.tab; delete view.owned; }
@@ -70,7 +80,7 @@ export async function renderSprites(root) {
     <div class="inputs sp-inputs">
       <div class="search-wrap"><input class="input" id="sp-q" placeholder="Search sprites, variants, perks" value="${esc(view.q)}"></div>
       <select class="filter-select" id="sp-kind"><option value="all">Every variant</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select>
-      <select class="filter-select" id="sp-rarity"><option value="all">All rarities</option>${Object.keys(RARITY).filter(r => r !== 'Common').map(r => `<option>${r}</option>`).join('')}</select>
+      <select class="filter-select" id="sp-rarity"><option value="all">All rarities</option>${Object.keys(RARITY).filter(r => data.sprites.some(s => s.rarity === r)).map(r => `<option>${r}</option>`).join('')}</select>
       <select class="filter-select" id="sp-sort"><option value="dex">Dex order</option><option value="name">Name</option><option value="rarity">Rarity</option><option value="progress">Least collected</option><option value="newest">Newest season</option></select>
       <div class="seg" id="sp-mode"><button data-mode="list" title="Checklist">${'<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'}</button><button data-mode="grid" title="Cards">${'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'}</button></div>
       <button class="button-grey" id="sp-drops" title="When each unvault drop is live">Drops</button>
@@ -100,9 +110,9 @@ export async function renderSprites(root) {
     sel('#sp-cal').innerHTML = flags.map(([flag, r]) => {
       const list = data.sprites.filter(s => s.rotation === flag);
       if (!list.length) return '';
-      const live = list.some(s => s.enabled);
+      const live = list.some(s => status(s) === 'live');
       const when = r.from && r.until ? `${fmtDate(r.from)} – ${fmtDate(r.until)}` : r.from ? `from ${fmtDate(r.from)}` : 'date to be announced';
-      const left = r.until && live ? Math.max(0, Math.ceil((new Date(r.until) - new Date(today)) / 864e5)) : null;
+      const left = r.until && live ? Math.max(0, Math.ceil((new Date(r.until) - new Date(gameDay)) / 864e5)) : null;
       return `<div class="sp-rot ${live ? 'live' : ''}"><div class="sp-rot-h"><b>${esc(r.label)}</b><span>${esc(when)}${left != null ? ` · ${left} day${left === 1 ? '' : 's'} left` : ''}</span></div><div class="sp-rot-list">${list.map(s => `<button class="sp-mini ${spriteOwned(s) === s.variants.length ? 'done' : spriteOwned(s) ? 'part' : ''}" data-open="${esc(s.id)}" title="${esc(s.name)}">${icon(s)}</button>`).join('')}</div></div>`;
     }).join('');
     sel('#sp-cal').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSprite(data.sprites.find(s => s.id === b.dataset.open)));
@@ -125,7 +135,7 @@ export async function renderSprites(root) {
     const st = (v) => masters(v.id) ? 'mastered' : owns(v.id) ? 'have' : 'missing';
     const count = (sp) => { const h = sp.variants.filter(v => owns(v.id)).length, m = sp.variants.filter(v => masters(v.id)).length; return h + ' of ' + sp.variants.length + (m ? ' · ' + m + ' mastered' : ''); };
     const panel = (sp, vars, state = st, meta = count(sp)) => ({ name: sp.name, img: img(sp) || img(sp.variants[0]), rc: RARITY[sp.rarity] || '#9aa3c7', meta, variants: vars.map(v => ({ img: img(v), label: KIND_SHORT[v.kind] || v.kind, state: state(v), want: coll.want.includes(v.id) })) });
-    const MAXS = 40;
+    const MAXS = Infinity; // the share studio cuts the highlights version
     const group = (list, title, legend) => ({ type: 'sprites', title, count: list.length, legend, sprites: list.slice(0, MAXS), more: Math.max(0, list.length - MAXS) });
     const dexSort = (a, b) => (a.dex ?? 999) - (b.dex ?? 999) || a.name.localeCompare(b.name);
     const LEG = ['have', 'mastered', 'missing'];
@@ -137,11 +147,11 @@ export async function renderSprites(root) {
     const label = (sel) => root.querySelector(sel)?.textContent.trim();
     const viewBits = [view.season !== 'all' ? label('[data-season].active') : '', view.status !== 'all' ? label('[data-status].active') : '', view.avail !== 'any' ? label('[data-avail].active') : '', view.kind !== 'all' ? view.kind : '', view.rarity !== 'all' ? view.rarity : ''].filter(Boolean);
     const shownVariants = filtered().flatMap(sp => visibleVariants(sp).map(v => ({ ...v, sprite: sp })));
-    openShare({ title: 'Share your sprites', choices: [
-      { key: 'view', label: 'This view', build: () => { const ps = filtered().map(sp => ({ sp, vars: visibleVariants(sp) })).filter(x => x.vars.length); return { ...base, file: 'sprites-view', kicker: 'Sprites' + (viewBits.length ? ' · ' + viewBits.join(' · ') : ''), title: who ? who + "'s sprites" : 'My sprites', subtitle: view.q ? 'Matching “' + view.q + '”.' : '', stats: [{ v: ps.length, k: 'sprites' }, { v: shownVariants.filter(v => owns(v.id)).length + ' / ' + shownVariants.length, k: 'variants owned' }, { v: shownVariants.filter(v => masters(v.id)).length, k: 'mastered' }], progress: { have: shownVariants.filter(v => owns(v.id)).length, total: shownVariants.length }, sections: [group(ps.map(x => panel(x.sp, x.vars)), '', LEG)], empty: 'Nothing in this view.' }; } },
-      { key: 'have', label: 'My collection', build: () => { const ps = data.sprites.filter(sp => sp.variants.some(v => owns(v.id))).sort(dexSort); return { ...base, file: 'sprites', title: who ? who + "'s sprites" : 'My sprites', subtitle: 'Every sprite I have, with each of its variants.', stats: [{ v: ps.length + ' / ' + data.sprites.length, k: 'sprites' }, { v: have.length, k: 'variants found' }, { v: masteredCount(), k: 'variants mastered' }], progress: { have: have.length, total: data.counts.variants, label: have.length + ' of ' + data.counts.variants + ' variants' }, sections: [group(ps.map(sp => panel(sp, sp.variants)), '', LEG)], empty: 'Nothing found yet.' }; } },
-      { key: 'need', label: 'Still need', build: () => { const miss = (sp) => sp.variants.filter(v => !owns(v.id)); const now = (v, sp) => v.enabled !== false && liveSprites.includes(sp); const nowP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const laterP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => !now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const toFind = (x) => panel(x.sp, x.vars, () => 'need', x.vars.length + ' to find'); return { ...base, file: 'sprites-need', kicker: 'Sprite hunt', title: 'Sprites I still need', subtitle: needNow.length ? needNow.length + ' of the variants I am missing can drop right now.' : 'None of them are in the loot pool right now.', stats: [{ v: need.length, k: 'variants missing' }, { v: needNow.length, k: 'obtainable now' }], sections: [group(nowP.map(toFind), 'Obtainable now'), { ...group(laterP.map(toFind), 'Later or vaulted'), sprites: laterP.slice(0, Math.max(6, 24 - nowP.length)).map(toFind), more: Math.max(0, laterP.length - Math.max(6, 24 - nowP.length)) }], empty: 'Nothing left. Every variant found.' }; } },
-      { key: 'want', label: 'Wishlist', build: () => { const ps = data.sprites.map(sp => ({ sp, vars: sp.variants.filter(v => coll.want.includes(v.id)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); return { ...base, file: 'sprites-wishlist', kicker: 'Sprite wishlist', title: 'Sprites I want', stats: [{ v: want.length, k: 'on my wishlist' }, { v: want.filter(v => v.enabled !== false && liveSprites.includes(v.sprite)).length, k: 'obtainable now' }], sections: [group(ps.map(x => panel(x.sp, x.vars, (v) => owns(v.id) ? st(v) : 'want', x.vars.length + ' wanted')), '')], empty: 'Star variants in a sprite\'s details to add them here.' }; } },
+    openShare({ title: 'Share your sprites', who: who || '', choices: [
+      { key: 'view', group: 'Sprites', label: 'This view', hint: 'The filters and search on screen', build: () => { const ps = filtered().map(sp => ({ sp, vars: visibleVariants(sp) })).filter(x => x.vars.length); return { ...base, file: 'sprites-view', kicker: 'Sprites' + (viewBits.length ? ' · ' + viewBits.join(' · ') : ''), title: who ? who + "'s sprites" : 'My sprites', subtitle: view.q ? 'Matching “' + view.q + '”.' : '', stats: [{ v: ps.length, k: 'sprites' }, { v: shownVariants.filter(v => owns(v.id)).length + ' / ' + shownVariants.length, k: 'variants owned' }, { v: shownVariants.filter(v => masters(v.id)).length, k: 'mastered' }], progress: { have: shownVariants.filter(v => owns(v.id)).length, total: shownVariants.length }, sections: [group(ps.map(x => panel(x.sp, x.vars)), '', LEG)], empty: 'Nothing in this view.' }; } },
+      { key: 'have', group: 'Sprites', label: 'My collection', hint: 'Every sprite you have, each with its variants', build: () => { const ps = data.sprites.filter(sp => sp.variants.some(v => owns(v.id))).sort(dexSort); return { ...base, file: 'sprites', title: who ? who + "'s sprites" : 'My sprites', subtitle: 'Every sprite I have, with each of its variants.', stats: [{ v: ps.length + ' / ' + data.sprites.length, k: 'sprites' }, { v: have.length, k: 'variants found' }, { v: masteredCount(), k: 'variants mastered' }], progress: { have: have.length, total: data.counts.variants, label: have.length + ' of ' + data.counts.variants + ' variants' }, sections: [group(ps.map(sp => panel(sp, sp.variants)), '', LEG)], empty: 'Nothing found yet.' }; } },
+      { key: 'need', group: 'Sprites', label: 'Still need', hint: 'What is left to find, obtainable now first', build: () => { const miss = (sp) => sp.variants.filter(v => !owns(v.id)); const now = (v, sp) => v.enabled !== false && liveSprites.includes(sp); const nowP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const laterP = data.sprites.map(sp => ({ sp, vars: miss(sp).filter(v => !now(v, sp)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); const toFind = (x) => panel(x.sp, x.vars, () => 'need', x.vars.length + ' to find'); return { ...base, file: 'sprites-need', kicker: 'Sprite hunt', title: 'Sprites I still need', subtitle: needNow.length ? needNow.length + ' of the variants I am missing can drop right now.' : 'None of them are in the loot pool right now.', stats: [{ v: need.length, k: 'variants missing' }, { v: needNow.length, k: 'obtainable now' }], sections: [group(nowP.map(toFind), 'Obtainable now'), { ...group(laterP.map(toFind), 'Later or vaulted'), sprites: laterP.slice(0, Math.max(6, 24 - nowP.length)).map(toFind), more: Math.max(0, laterP.length - Math.max(6, 24 - nowP.length)) }], empty: 'Nothing left. Every variant found.' }; } },
+      { key: 'want', group: 'Sprites', label: 'Wishlist', hint: 'The variants you starred', build: () => { const ps = data.sprites.map(sp => ({ sp, vars: sp.variants.filter(v => coll.want.includes(v.id)) })).filter(x => x.vars.length).sort((a, b) => dexSort(a.sp, b.sp)); return { ...base, file: 'sprites-wishlist', kicker: 'Sprite wishlist', title: 'Sprites I want', stats: [{ v: want.length, k: 'on my wishlist' }, { v: want.filter(v => v.enabled !== false && liveSprites.includes(v.sprite)).length, k: 'obtainable now' }], sections: [group(ps.map(x => panel(x.sp, x.vars, (v) => owns(v.id) ? st(v) : 'want', x.vars.length + ' wanted')), '')], empty: 'Star variants in a sprite\'s details to add them here.' }; } },
     ] });
   }
 
@@ -163,7 +173,7 @@ export async function renderSprites(root) {
     const list = data.sprites.filter(s => {
       const st = status(s);
       if (view.avail !== 'any' && st !== view.avail) return false;
-      if (view.season !== 'all' && s.season !== view.season) return false;
+      if (view.season !== 'all' && !inSeason(s, view.season)) return false;
       if (view.rarity !== 'all' && s.rarity !== view.rarity) return false;
       if (q && ![s.name, s.codename, s.perk?.name, s.perk?.desc, s.desc, ...s.variants.map(v => v.name + ' ' + v.kind)].join(' ').toLowerCase().includes(q)) return false;
       return visibleVariants(s).length > 0;
@@ -186,7 +196,7 @@ export async function renderSprites(root) {
     root.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === view.mode));
     sel('#sp-drops').classList.toggle('active', view.drops); sel('#sp-cal').hidden = !view.drops;
     const list = filtered();
-    if (!list.length) { grid.className = ''; grid.innerHTML = `<p class="empty">${view.status === 'owned' ? 'Nothing collected yet. Click the variants you have.' : view.status === 'want' ? 'Your wishlist is empty. Star a variant in a sprite\'s details.' : view.status === 'missing' ? (view.avail === 'live' ? 'You own every variant that is obtainable right now.' : 'Nothing missing here. Nice.') : view.status === 'mastered' ? 'No sprite fully collected yet. Mastered means every variant owned.' : 'Nothing matches these filters.'}</p>`; return; }
+    if (!list.length) { grid.className = ''; grid.innerHTML = `<p class="empty">${view.status === 'owned' ? 'Nothing collected yet. Click the variants you have.' : view.status === 'want' ? 'Your wishlist is empty. Star a variant in a sprite\'s details.' : view.status === 'missing' ? (view.avail === 'live' ? 'You own every variant that is obtainable right now.' : 'Nothing missing here. Nice.') : view.status === 'mastered' ? 'No mastered variants yet. Click a variant twice to mark it mastered.' : 'Nothing matches these filters.'}</p>`; return; }
     if (view.mode === 'grid') {
       grid.className = 'sp-grid';
       grid.innerHTML = list.map((s, i) => {

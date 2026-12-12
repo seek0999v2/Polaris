@@ -3,7 +3,7 @@ import { rarityPill, fmtDate, fmtShopDate, daysAgo, vbucks } from './ui.js';
 import { wishlist } from './wishlist.js';
 import { lockerIds, ownsId } from './locker.js';
 import { loadCosmetics } from './api.js';
-import { lastSeenDays } from './shop.js';
+import { daysSinceSeen } from './shop.js';
 
 // Item view: big render left, dark info panel right.
 export async function showCosmetic(item, shopEntry = null) {
@@ -15,14 +15,14 @@ export async function showCosmetic(item, shopEntry = null) {
   const [wished, locker] = await Promise.all([wishlist.has(full.id), lockerIds()]);
   const owned = ownsId(locker, full.id);
   const hist = full.shopHistory || [];
-  const last = lastSeenDays(hist);
+  const last = daysSinceSeen(hist);
   const img = full.images?.featured || full.images?.icon || full.images?.smallIcon || '';
   const intro = full.introduction?.text?.replace(/^Introduced in /, '').replace(/\.$/, '');
   const rows = [
     ['Source:', hist.length ? 'Shop' : (full.gameplayTags ? 'Other' : '—')],
     intro ? ['Introduced in:', intro] : null,
     full.added ? ['Release date:', `${fmtDate(full.added)} (${daysAgo(full.added)})`] : null,
-    ['Last seen:', hist.length ? (last === null ? `${fmtShopDate(hist[hist.length - 1])} (today)` : `${fmtShopDate(hist[hist.length - 1])} (${last} days ago)`) : 'Never in the shop'],
+    ['Last seen:', !hist.length || last === null ? 'Never in the shop' : last === 0 ? 'In the shop today' : `${fmtShopDate(hist[hist.length - 1])} (${last} day${last === 1 ? '' : 's'} ago)`],
     ['Occurrences:', String(hist.length)],
     full.set?.value ? ['Set:', full.set.value] : null,
   ].filter(Boolean);

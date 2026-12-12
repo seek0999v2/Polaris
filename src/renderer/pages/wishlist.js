@@ -30,7 +30,11 @@ export async function renderWishlist(root) {
   setShare(async () => {
     const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName;
     const vi = (w) => ({ img: w.image, name: w.name, rc: rarityColor(w), tag: inShop.has(w.id) ? 'In the shop' : '' });
-    openShare({ title: 'Share your wishlist', choices: [{ key: 'w', label: 'Wishlist', build: () => ({ kind: 'list', file: 'wishlist', kicker: 'Wishlist', title: who ? who + "'s wishlist" : 'My wishlist', subtitle: inShop.size ? inShop.size + ' of these are in the item shop today.' : 'Waiting for these to come back to the item shop.', stats: [{ v: items.length, k: 'items wanted' }, { v: inShop.size, k: 'in the shop today' }], sections: [{ title: '', items: sorted.slice(0, 47).map(vi), more: Math.max(0, sorted.length - 47) }], footer: who ? 'by ' + who : '' }) }] });
+    const today = sorted.filter(w => inShop.has(w.id));
+    openShare({ title: 'Share your wishlist', who: who || '', choices: [
+      { key: 'w', group: 'Wishlist', label: 'My whole wishlist', hint: items.length + ' cosmetics you are waiting for', build: () => ({ kind: 'list', file: 'wishlist', kicker: 'Wishlist', title: who ? who + "'s wishlist" : 'My wishlist', subtitle: inShop.size ? inShop.size + ' of these are in the item shop today.' : 'Waiting for these to come back to the item shop.', stats: [{ v: items.length, k: 'items wanted' }, { v: inShop.size, k: 'in the shop today' }], sections: [{ title: '', items: sorted.map(vi) }], footer: who ? 'by ' + who : '' }) },
+      today.length ? { key: 'today', group: 'Wishlist', label: 'In the shop today', hint: today.length + ' of them you can buy right now', build: () => ({ kind: 'list', file: 'wishlist-today', kicker: 'Wishlist', title: 'On my wishlist and in the shop', subtitle: 'Today only, maybe. The shop resets every day.', stats: [{ v: today.length, k: 'in the shop today' }, { v: items.length, k: 'on the wishlist' }], sections: [{ title: '', items: today.map(w => ({ ...vi(w), tag: '' })) }], footer: who ? 'by ' + who : '' }) } : null,
+    ] });
   });
   root.querySelector('#check').onclick = async (e) => { e.target.disabled = true; try { await window.fc.checkWishlist(); } catch { /* offline: the page still re-renders from cache */ } await renderWishlist(root); const n = (root.querySelector('.page-head div')?.textContent.match(/(\d+) in the shop/) || [])[1]; toast(+n ? `${n} wishlisted item${n === '1' ? '' : 's'} in the shop today` : 'None of your wishlist is in the shop today'); };
   root.querySelector('#clear').onclick = () => {

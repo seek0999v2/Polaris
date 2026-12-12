@@ -80,6 +80,14 @@ export function lastSeenDays(history, now = new Date()) {
   return Math.round((todayStart - prev) / DAY_MS);
 }
 
+// days since the item was last in the shop, 0 when it is in today's shop (lastSeenDays skips today, for "back after")
+export function daysSinceSeen(history, now = new Date()) {
+  if (!history || history.length === 0) return null;
+  const todayStart = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+  if (history.some(h => Date.parse(h) >= todayStart)) return 0;
+  return lastSeenDays(history, now);
+}
+
 export function entryLastSeen(e, now = new Date()) {
   const items = e.brItems || [];
   let best = null;
@@ -135,16 +143,15 @@ export function shopSummary(entries, now = new Date()) {
 
 // Returns [{id, name, entry}] for wishlisted cosmetic ids that are in the shop today.
 export function matchWishlist(entries, wishlistIds) {
+  // an item sold alone and in bundles points at the offer with the fewest items, so its own price shows
   const want = new Set(wishlistIds);
-  const hits = [];
-  const seen = new Set();
+  const best = new Map();
   for (const e of entries) {
     for (const it of e.brItems || []) {
-      if (want.has(it.id) && !seen.has(it.id)) {
-        seen.add(it.id);
-        hits.push({ id: it.id, name: it.name, entry: e });
-      }
+      if (!want.has(it.id)) continue;
+      const had = best.get(it.id);
+      if (!had || (e.brItems || []).length < (had.entry.brItems || []).length) best.set(it.id, { id: it.id, name: it.name, entry: e });
     }
   }
-  return hits;
+  return [...best.values()];
 }

@@ -55,6 +55,7 @@ contextBridge.exposeInMainWorld('fc', {
     render: (payload) => ipcRenderer.invoke('share:render', payload),
     copy: (file) => ipcRenderer.invoke('share:copy', file),
     save: (file) => ipcRenderer.invoke('share:save', file),
+    saveAll: (files) => ipcRenderer.invoke('share:saveAll', files),
     reveal: (file) => ipcRenderer.invoke('share:reveal', file),
     onPayload: (cb) => ipcRenderer.on('share:payload', (_e, p) => cb(p)),
     ready: (height) => ipcRenderer.send('share:ready', height),

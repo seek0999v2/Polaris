@@ -48,7 +48,7 @@ export async function renderStats(root) {
     const pick = () => stats[state.input] || stats.all || {};
     const fmt = (n, dec = 0) => n === undefined || n === null ? '—' : Number(n).toLocaleString(undefined, { maximumFractionDigits: dec, minimumFractionDigits: dec });
     const hours = (m) => m === undefined ? '—' : `${Math.round(m / 60).toLocaleString()} h`;
-    const ov = (stats.all || {}).overall || {};
+    const ov = pick().overall || {};
     out.innerHTML = `
       <div style="display:flex;align-items:center;gap:16px;margin:8px 0 4px">
         <div style="width:100%"><div class="fn-detail-name">${esc(d.account.name)}</div><div class="grey" style="margin:2px 0 0;font-size:14px">${state.timeWindow === 'season' ? 'Current season' : 'Lifetime'}${d.battlePass ? ` · Battle Pass level ${d.battlePass.level}` : ''}</div></div>
@@ -63,7 +63,7 @@ export async function renderStats(root) {
       const p = pick(), o = p.overall || {};
       const inputLabel = (INPUTS.find(([k]) => k === state.input) || ['', 'All inputs'])[1];
       const modes = MODES.filter(([k]) => k !== 'overall' && p[k]);
-      openShare({ title: 'Share these stats', choices: [{ key: 's', label: d.account.name, build: () => ({ kind: 'list', file: 'stats-' + d.account.name, kicker: (state.timeWindow === 'season' ? 'Current season' : 'Lifetime') + ' · ' + inputLabel, title: d.account.name, subtitle: (d.battlePass?.level ? 'Battle Pass level ' + d.battlePass.level + '. ' : '') + fmt(o.matches) + ' matches, ' + hours(o.minutesPlayed) + ' played.', stats: [{ v: fmt(o.wins), k: 'wins' }, { v: fmt(o.winRate, 2) + '%', k: 'win rate' }, { v: fmt(o.kd, 2), k: 'K/D' }, { v: fmt(o.kills), k: 'eliminations' }],
+      openShare({ title: 'Share these stats', choices: [{ key: 's', group: 'Stats', label: d.account.name, hint: 'Wins, K/D and every mode', build: () => ({ kind: 'list', file: 'stats-' + d.account.name, kicker: (state.timeWindow === 'season' ? 'Current season' : 'Lifetime') + ' · ' + inputLabel, title: d.account.name, subtitle: (d.battlePass?.level ? 'Battle Pass level ' + d.battlePass.level + '. ' : '') + fmt(o.matches) + ' matches, ' + hours(o.minutesPlayed) + ' played.', stats: [{ v: fmt(o.wins), k: 'wins' }, { v: fmt(o.winRate, 2) + '%', k: 'win rate' }, { v: fmt(o.kd, 2), k: 'K/D' }, { v: fmt(o.kills), k: 'eliminations' }],
         sections: [{ type: 'rows', title: 'By mode', cols: 2, rows: modes.map(([k, l]) => ({ label: l, value: fmt(p[k].wins) + ' wins', sub: fmt(p[k].matches) + ' matches · ' + fmt(p[k].winRate, 2) + '% win rate · K/D ' + fmt(p[k].kd, 2) })) }] }) }] });
     });
     countUp(out);

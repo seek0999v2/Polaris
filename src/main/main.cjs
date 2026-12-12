@@ -406,13 +406,17 @@ async function renderShare(payload) {
     await w.loadFile(path.join(__dirname, '..', 'renderer', 'share.html'));
     w.webContents.setZoomFactor(SCALE);
     w.webContents.send('share:payload', payload);
-    const h = Math.max(300, Math.min(9000, Number(await ready) || 900));
-    // big locker walls: keep both sides under the GPU's 16k texture limit
-    const s = Math.min(SCALE, 16000 / h, 16000 / W);
-    if (s !== SCALE) w.webContents.setZoomFactor(s);
-    w.setContentSize(Math.ceil(W * s), Math.ceil(h * s));
-    await new Promise(r => setTimeout(r, h > 3000 ? 1200 : 350));
-    const img = await w.webContents.capturePage({ x: 0, y: 0, width: Math.ceil(W * s), height: Math.ceil(h * s) });
+    const h = Math.max(300, Math.min(15000, Number(await ready) || 900));
+    // big walls: keep both sides under the GPU's 16k texture limit and the whole image under ~28 megapixels;
+    // a page with hundreds of pictures is sometimes not ready for the first capture: wait and try again, then go smaller
+    let s = Math.min(SCALE, 16000 / h, 16000 / W, Math.sqrt(28e6 / (W * h))), img = null;
+    for (let tries = 0; !img; tries++) {
+      w.webContents.setZoomFactor(s);
+      w.setContentSize(Math.ceil(W * s), Math.ceil(h * s));
+      await new Promise(r => setTimeout(r, h > 3000 ? 1200 : 350));
+      try { img = await w.webContents.capturePage({ x: 0, y: 0, width: Math.ceil(W * s), height: Math.ceil(h * s) }); if (img.isEmpty()) throw new Error('empty capture'); }
+      catch (e) { img = null; if (process.env.POLARIS_SHARE_DEBUG) console.error('[share] capture failed at', s, e.message); if (tries >= 3) throw e; if (tries >= 1) s *= 0.7; else await new Promise(r => setTimeout(r, 1500)); }
+    }
     const dir = path.join(app.getPath('userData'), 'shares'); await fsp.mkdir(dir, { recursive: true });
     for (const f of await fsp.readdir(dir).catch(() => [])) { const p = path.join(dir, f); try { if (Date.now() - (await fsp.stat(p)).mtimeMs > 7 * 864e5) await fsp.rm(p); } catch { /* fine */ } }
     const safe = String(payload.file || payload.kind || 'polaris').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'polaris';
@@ -443,6 +447,15 @@ ipcMain.handle('share:save', async (_e, f) => {
   const r = await dialog.showSaveDialog(win, { title: 'Save image', defaultPath: path.join(app.getPath('pictures'), path.basename(f).replace(/-[a-z0-9]+\.(png|jpg)$/, jpg ? '.jpg' : '.png')), filters: [jpg ? { name: 'JPEG image', extensions: ['jpg'] } : { name: 'PNG image', extensions: ['png'] }] });
   if (r.canceled || !r.filePath) return null;
   await fsp.copyFile(f, r.filePath); return r.filePath;
+});
+ipcMain.handle('share:saveAll', async (_e, files) => {
+  if (!Array.isArray(files) || !files.length || files.length > 60 || !files.every(ownShare)) throw new Error('not Polaris images');
+  const r = await dialog.showOpenDialog(win, { title: 'Pick a folder for the ' + files.length + ' images', defaultPath: app.getPath('pictures'), properties: ['openDirectory', 'createDirectory'] });
+  if (r.canceled || !r.filePaths?.[0]) return null;
+  const dir = r.filePaths[0], base = path.basename(files[0]).replace(/-[a-z0-9]+\.(png|jpg)$/, '');
+  for (let i = 0; i < files.length; i++) await fsp.copyFile(files[i], path.join(dir, `${base}-${i + 1}-of-${files.length}${path.extname(files[i])}`));
+  shell.showItemInFolder(path.join(dir, `${base}-1-of-${files.length}${path.extname(files[0])}`));
+  return dir;
 });
 ipcMain.handle('share:reveal', (_e, f) => { if (ownShare(f)) shell.showItemInFolder(f); });
 

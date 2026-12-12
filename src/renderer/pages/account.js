@@ -5,7 +5,7 @@ import { loadCosmetics } from '../lib/api.js';
 import { rarityColor, vb } from '../lib/ui.js';
 import { showCosmetic } from '../lib/detail.js';
 import { openShare } from '../lib/share.js';
-import { showcase } from '../lib/showcase.js';
+import { showcase, showcaseChoices } from '../lib/showcase.js';
 
 const REDEEM = 'https://www.epicgames.com/redeem';
 const view = { tab: 'quests', showDone: false, setSort: 'close' };
@@ -32,6 +32,22 @@ function prettyQuest(id) {
 // a quest chain: the same id without its step number, so a 5-step chain is one row
 const chainOf = (id) => id.toLowerCase().replace(/_(bonus|q|p|step|stage)?\d+[a-z]?$/i, '').replace(/_(bonus|q|p)\d+[a-z]?$/i, '');
 const stepOf = (id) => { const m = /(\d+)[a-z]?$/.exec(id); return m ? +m[1] : 0; };
+// quests of one chain fold into one row with steps; quests that run side by side (more than one active) keep a row each
+function foldQuests(quests) {
+  const chains = new Map();
+  for (const q of quests) { const k = chainOf(q.id); if (!chains.has(k)) chains.set(k, []); chains.get(k).push(q); }
+  const groups = [];
+  for (const [k, list] of chains) {
+    if (list.filter(q => q.state === 'Active').length > 1) for (const q of list) groups.push([q.id.toLowerCase(), [q]]);
+    else groups.push([k, list]);
+  }
+  return groups.map(([k, list]) => {
+    list.sort((x, y) => stepOf(x.id) - stepOf(y.id));
+    const cur = list.find(q => q.state === 'Active') || list[list.length - 1];
+    const finished = list.every(q => q.state === 'Claimed');
+    return { k, list, cur, finished, rep: cur };
+  });
+}
 // trackers and gates the game never shows in its quest tab
 const INTERNAL = /hidden|_gate|gate\d*$|granter|tracker|_toast|purchasegate|milestone_bonusgoal/i;
 // Epic's QuestCategory tag -> the mode a quest belongs to, and the group it sits in
@@ -90,7 +106,6 @@ export async function renderAccount(root) {
   const hasNames = Object.keys(N).length > 0;
   const visible = (q) => !INTERNAL.test(q.id) && (!hasNames || !(q.id.toLowerCase() in N) || !!N[q.id.toLowerCase()].name);
   const quests = (questData?.quests || []).filter(visible);
-  const active = quests.filter(q => q.state === 'Active');
   const passTarget = a.bookLevel != null && a.bookLevel >= 100 ? 200 : 100;
 
   const tile = (icon, value, label, extra = '', cls = '') => value == null ? '' : `<div class="acc-tile ${cls}"><div class="acc-tile-i">${icon}</div><b>${value}</b><span>${label}</span>${extra}</div>`;
@@ -120,7 +135,7 @@ export async function renderAccount(root) {
       ${tile(ICON.vbucks, a.vbucks != null ? a.vbucks.toLocaleString() : null, 'V-Bucks', '', 'vb')}
     </section>
     <nav class="acc-tabs" role="tablist">
-      <button data-tab="quests">Quests<span>${active.length}</span></button>
+      <button data-tab="quests">Quests<span>${foldQuests(quests).filter(r => !r.finished).length}</span></button>
       <button data-tab="sets">Sets</button>
       <button data-tab="career">Career<span>${seasons.length}</span></button>
       <button data-tab="value">Locker value</button>
@@ -137,24 +152,24 @@ export async function renderAccount(root) {
     const full = [...sets.entries()].filter(([, items]) => items.length > 1 && items.every(c => ownedSet.has(c.id.toLowerCase()))).sort((x, y) => y[1].length - x[1].length);
     const started = [...sets.values()].filter(items => items.length > 1 && items.some(c => ownedSet.has(c.id.toLowerCase()))).length;
     const prof = [{ v: a.level != null ? a.level.toLocaleString() : null, k: 'account level' }, { v: a.bookLevel, k: 'pass level' }, { v: a.lifetimeWins != null ? a.lifetimeWins.toLocaleString() : null, k: 'wins' }, { v: owned.length.toLocaleString(), k: 'cosmetics' }];
-    const careerChoice = { key: 'c', label: 'Career', build: () => ({ kind: 'list', file: 'career', kicker: 'Fortnite career', title: (a.displayName ? a.displayName + "'s" : 'My') + ' seasons', subtitle: seasons.length + ' seasons on record' + (a.lifetimeWins != null ? ', ' + a.lifetimeWins.toLocaleString() + ' wins.' : '.'), stats: [{ v: seasons.length, k: 'seasons played' }, { v: Math.max(0, ...seasons.map(x => x.level)), k: 'best season level' }, { v: a.level != null ? a.level.toLocaleString() : null, k: 'account level' }], sections: [{ type: 'bars', title: 'Level reached each season', bars: seasons.map(x => ({ label: x.season, value: x.level, best: x.level === Math.max(...seasons.map(y => y.level)) })), caption: "By Epic's season number." }] }) };
-    const questChoice = { key: 'q', label: 'Quests', build: () => ({ kind: 'list', file: 'quests', kicker: 'Quests', title: (a.displayName ? a.displayName + "'s" : 'My') + ' quests', subtitle: 'Progress as of ' + (a.lastSync ? new Date(a.lastSync).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'the last sync') + '.', stats: [{ v: questCount ? questCount.active : questRows.filter(r => !r.done).length, k: 'active' }, { v: questRows.filter(r => !r.done && r.bar > 0).length, k: 'started' }, { v: questCount ? questCount.finished : questRows.filter(r => r.done).length, k: 'finished' }], sections: [{ type: 'rows', cols: 2, rows: [...questRows].sort((x, y) => (y.done - x.done) || ((y.bar || 0) - (x.bar || 0))).slice(0, 22), more: Math.max(0, questRows.length - 22) }], empty: 'Open the Quests tab first.' }) };
+    const careerChoice = { key: 'c', group: 'Your Fortnite', label: 'Career', hint: 'The level you reached every season', build: () => ({ kind: 'list', file: 'career', kicker: 'Fortnite career', title: (a.displayName ? a.displayName + "'s" : 'My') + ' seasons', subtitle: seasons.length + ' seasons on record' + (a.lifetimeWins != null ? ', ' + a.lifetimeWins.toLocaleString() + ' wins.' : '.'), stats: [{ v: seasons.length, k: 'seasons played' }, { v: Math.max(0, ...seasons.map(x => x.level)), k: 'best season level' }, { v: a.level != null ? a.level.toLocaleString() : null, k: 'account level' }], sections: [{ type: 'bars', title: 'Level reached each season', bars: seasons.map(x => ({ label: x.season, value: x.level, best: x.level === Math.max(...seasons.map(y => y.level)) })), caption: "By Epic's season number." }] }) };
+    const questChoice = { key: 'q', group: 'Your Fortnite', label: 'Quests', hint: 'Your quests and how far along they are', build: () => ({ kind: 'list', file: 'quests', kicker: 'Quests', title: (a.displayName ? a.displayName + "'s" : 'My') + ' quests', subtitle: 'Progress as of ' + (a.lastSync ? new Date(a.lastSync).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : 'the last sync') + '.', stats: [{ v: questCount ? questCount.active : questRows.filter(r => !r.done).length, k: 'active' }, { v: questRows.filter(r => !r.done && r.bar > 0).length, k: 'started' }, { v: questCount ? questCount.finished : questRows.filter(r => r.done).length, k: 'finished' }], sections: [{ type: 'rows', cols: 2, rows: [...questRows].sort((x, y) => (y.done - x.done) || ((y.bar || 0) - (x.bar || 0))).slice(0, 22), more: Math.max(0, questRows.length - 22) }], empty: 'Open the Quests tab first.' }) };
     const profileChoices = [
-      { key: 'p', label: 'Profile', build: () => ({ kind: 'profile', file: 'profile', kicker: 'Fortnite profile', title: a.displayName || 'My Fortnite', subtitle: outfits.length.toLocaleString() + ' outfits, ' + full.length + ' complete sets, ' + seasons.length + ' seasons played.', lineup: lineup.map(c => ({ img: c.images.icon || c.images.smallIcon, rc: rarityColor(c) })), stats: prof, sections: [{ title: 'Latest in my locker', items: recent.slice(0, 16).map(ci) }] }) },
-      { key: 's', label: 'Sets', build: () => ({ kind: 'list', file: 'sets', kicker: 'Set collector', title: (a.displayName ? a.displayName + "'s" : 'My') + ' complete sets', subtitle: 'Every piece owned, biggest sets first.', stats: [{ v: full.length, k: 'sets complete' }, { v: started, k: 'sets started' }], sections: [{ title: '', items: full.slice(0, 47).map(([name, items]) => ({ ...ci(items.find(c => c.type?.value === 'outfit') || items[0]), name, tag: items.length + '/' + items.length })), more: Math.max(0, full.length - 47) }], empty: 'No complete sets yet.' }) },
+      { key: 'p', group: 'Your Fortnite', label: 'Profile', hint: 'Level, wins, a lineup of your outfits', build: () => ({ kind: 'profile', file: 'profile', kicker: 'Fortnite profile', title: a.displayName || 'My Fortnite', subtitle: outfits.length.toLocaleString() + ' outfits, ' + full.length + ' complete sets, ' + seasons.length + ' seasons played.', lineup: lineup.map(c => ({ img: c.images.icon || c.images.smallIcon, rc: rarityColor(c) })), stats: prof, sections: [{ title: 'Latest in my locker', items: recent.slice(0, 16).map(ci) }] }) },
+      { key: 's', group: 'Your Fortnite', label: 'Sets', hint: 'Every set you own in full, as tiles', build: () => ({ kind: 'list', file: 'sets', kicker: 'Set collector', title: (a.displayName ? a.displayName + "'s" : 'My') + ' complete sets', subtitle: 'Every piece owned, biggest sets first.', stats: [{ v: full.length, k: 'sets complete' }, { v: started, k: 'sets started' }], sections: [{ title: '', items: full.map(([name, items]) => ({ ...ci(items.find(c => c.type?.value === 'outfit') || items[0]), name, tag: items.length + '/' + items.length })) }], empty: 'No complete sets yet.' }) },
     ];
-    const valueChoice = { key: 'v', label: 'Locker value', build: () => {
+    const valueChoice = { key: 'v', group: 'Your Fortnite', label: 'Locker value', hint: 'What you paid, from Epic’s purchase record', build: () => {
       const v = valueData; if (!v) return { kind: 'list', file: 'locker-value', title: 'Locker value', sections: [], empty: 'Sync with Epic first.' };
       const cur = v.money.currency, since = v.since ? new Date(v.since).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : null;
       const bought = [...v.money.bundles, ...v.money.unpriced].map(b => { const c = lead(b.ids); return c ? { ...ci(c), name: b.title || c.name, price: b.price != null ? money(b.price, cur) : undefined, money: true, tag: b.count > 1 ? '×' + b.count : undefined } : null; }).filter(Boolean);
       const big = v.biggest.map(b => { const c = lead(b.ids); return c ? { ...ci(c), price: b.paid.toLocaleString() } : null; }).filter(Boolean);
       return { kind: 'list', file: 'locker-value', kicker: 'Locker value', title: (a.displayName ? a.displayName + "'s" : 'My') + ' locker', subtitle: owned.length.toLocaleString() + ' cosmetics. What I paid' + (since ? ' since ' + since : '') + ", from Epic's purchase record.",
         stats: [{ v: v.vbucks.spent.toLocaleString(), k: 'V-Bucks spent' }, v.money.total ? { v: money(v.money.total, cur), k: 'in real money' } : null, { v: v.vbucks.free.toLocaleString(), k: 'free from the shop' }, { v: owned.length.toLocaleString(), k: 'cosmetics' }].filter(Boolean),
-        sections: [bought.length ? { title: 'Bought with real money', items: bought.slice(0, 16), more: Math.max(0, bought.length - 16) } : null, big.length ? { title: 'Biggest V-Bucks buys', items: big.slice(0, bought.length ? 16 : 24) } : null].filter(Boolean),
+        sections: [bought.length ? { title: 'Bought with real money', items: bought } : null, big.length ? { title: 'Biggest V-Bucks buys', items: big.slice(0, bought.length ? 16 : 24) } : null].filter(Boolean),
         empty: 'Nothing bought on this account yet.' };
     } };
     const byTab = { quests: [questChoice, ...profileChoices, careerChoice, valueChoice], sets: [profileChoices[1], profileChoices[0], questChoice, careerChoice, valueChoice], career: [careerChoice, ...profileChoices, questChoice, valueChoice], value: [valueChoice, ...profileChoices, questChoice, careerChoice] }[view.tab] || [...profileChoices, questChoice, careerChoice, valueChoice];
-    openShare({ title: 'Share your Fortnite', choices: byTab });
+    openShare({ title: 'Share your Fortnite', who: a.displayName || '', choices: [...byTab, ...showcaseChoices({ all, locker, who: a.displayName || '' })] });
   });
   root.querySelector('#acc-showcase').onclick = () => showcase({ all, locker, who: a.displayName || '' });
   root.querySelector('#acc-redeem').onclick = () => window.fc.open(REDEEM);
@@ -173,14 +188,7 @@ export async function renderAccount(root) {
     const done = (q) => { const n = info(q); if (!n?.objectives?.length) return Object.values(q.progress).reduce((t, v) => t + v, 0); return n.objectives.reduce((t, o) => t + Math.min(o.count || 1, q.progress[o.key] ?? 0), 0); };
     const pinned = questData?.pinned;
     // chains
-    const chains = new Map();
-    for (const q of quests) { const k = chainOf(q.id); if (!chains.has(k)) chains.set(k, []); chains.get(k).push(q); }
-    const rows = [...chains.entries()].map(([k, list]) => {
-      list.sort((x, y) => stepOf(x.id) - stepOf(y.id));
-      const cur = list.find(q => q.state === 'Active') || list[list.length - 1];
-      const finished = list.every(q => q.state === 'Claimed');
-      return { k, list, cur, finished, rep: cur };
-    });
+    const rows = foldQuests(quests);
     const shown = rows.filter(r => view.showDone || !r.finished);
     let mixed = false;
     const row = (r) => {

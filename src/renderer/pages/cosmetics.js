@@ -3,8 +3,9 @@ import { esc, scroller, setShare } from '../app.js';
 import { cosmeticCard, fmtDate, rarityColor } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { showCosmetic } from '../lib/detail.js';
-import { lastSeenDays } from '../lib/shop.js';
+import { daysSinceSeen } from '../lib/shop.js';
 import { openShare } from '../lib/share.js';
+import { showcaseChoices } from '../lib/showcase.js';
 
 const TYPES = [['', 'All'], ['outfit', 'Outfits'], ['emote', 'Emotes'], ['pickaxe', 'Pickaxes'], ['backpack', 'Back Blings'], ['glider', 'Gliders'], ['sidekick', 'Sidekicks'], ['shoe', 'Kicks'], ['wrap', 'Wraps'], ['loadingscreen', 'Loadings'], ['music', 'Music'], ['contrail', 'Contrails'], ['spray', 'Sprays'], ['emoji', 'Emoticons'], ['toy', 'Toys'], ['pet', 'Pets'], ['aura', 'Auras'], ['banner', 'Banners']];
 const RARITIES = [['', 'Rarity'], ['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['epic', 'Epic'], ['legendary', 'Legendary'], ['mythic', 'Mythic'], ['icon', 'Icon Series'], ['marvel', 'Marvel'], ['dc', 'DC'], ['starwars', 'Star Wars'], ['gaminglegends', 'Gaming Legends'], ['dark', 'Dark'], ['frozen', 'Frozen'], ['lava', 'Lava'], ['shadow', 'Shadow'], ['slurp', 'Slurp']];
@@ -33,19 +34,24 @@ export async function renderCosmetics(root) {
   const byId = new Map(all.map(c => [c.id, c]));
   const now = new Date();
   const lastSeen = new Map();
-  const ls = (c) => { if (!lastSeen.has(c.id)) lastSeen.set(c.id, lastSeenDays(c.shopHistory, now)); return lastSeen.get(c.id); };
+  const ls = (c) => { if (!lastSeen.has(c.id)) lastSeen.set(c.id, daysSinceSeen(c.shopHistory, now)); return lastSeen.get(c.id); };
 
   let list = [], shown = 0;
-  setShare(async () => {
-    const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName;
-    const src = root.querySelector('#special').selectedOptions[0];
+  // Share is only for your own cosmetics: it shares the items in this view that are in your locker, and is hidden
+  // when there are none (signed out, or nothing owned here). Browsing the whole catalogue is not something to share.
+  const shareMine = async () => {
+    const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName || '';
     const typeLabel = (TYPES.find(([v]) => v === state.type) || ['', 'All'])[1];
-    const mine = ['owned', 'fav', 'recent', 'gift', 'unseen'].includes(state.special);
-    const label = state.special ? src.text : 'Cosmetics';
-    const title = mine ? (state.special === 'owned' ? (who ? who + "'s locker" : 'My locker') : label) : label;
-    const snap = list.slice();
-    openShare({ title: 'Share this list', choices: [{ key: 'c', label: 'This list', build: () => ({ kind: 'list', file: 'cosmetics-' + (state.special || 'all'), kicker: (mine ? 'My locker' : 'Cosmetics') + (state.type ? ' · ' + typeLabel : ''), title, subtitle: state.q ? 'Matching “' + state.q + '”' : '', stats: [{ v: snap.length.toLocaleString(), k: (state.type ? typeLabel.toLowerCase() : 'items') }], sections: [{ title: '', items: snap.slice(0, 47).map(c => ({ img: c.images?.icon || c.images?.smallIcon || '', name: c.name, rc: rarityColor(c) })), more: Math.max(0, snap.length - 47) }], footer: who && mine ? 'by ' + who : '', empty: 'Nothing in this list.' }) }] });
-  });
+    const lockerView = ['fav', 'recent', 'gift', 'unseen'].includes(state.special) ? root.querySelector('#special').selectedOptions[0].text : '';
+    const view = { key: 'view', group: 'This page', label: 'This view', hint: 'The cosmetics you own in the list on screen', build: () => {
+      const snap = list.filter(isOwned);
+      return { kind: 'list', file: 'locker-' + (state.type || 'all'), kicker: 'My locker' + (state.type ? ' · ' + typeLabel : ''), title: lockerView || (who ? who + "'s locker" : 'My locker'), subtitle: state.q ? 'Matching “' + state.q + '”' : '',
+        stats: [{ v: snap.length.toLocaleString(), k: (state.type ? typeLabel.toLowerCase() : 'items') + ' owned' }, { v: snap.filter(c => ['legendary', 'mythic', 'exotic'].includes(c.rarity?.value)).length.toLocaleString(), k: 'legendary and up' }, { v: snap.filter(c => c.series?.value).length.toLocaleString(), k: 'from a series' }],
+        sections: [{ title: '', items: snap.map(c => ({ img: c.images?.icon || c.images?.smallIcon || '', name: c.name, rc: rarityColor(c) })) }], footer: who ? 'by ' + who : '', empty: 'Nothing in your locker here.' };
+    } };
+    openShare({ title: 'Share your locker', who, choices: [view, ...showcaseChoices({ all, locker, who })] });
+  };
+  const syncShare = () => setShare(owned.size && list.some(isOwned) ? shareMine : null);
   const grid = root.querySelector('#grid'), more = root.querySelector('#more'), sub = root.querySelector('#cs-sub');
 
   async function compute() {
@@ -85,12 +91,13 @@ export async function renderCosmetics(root) {
     };
     list.sort(sorters[state.sort] || sorters.added);
     sub.textContent = `Showing ${list.length.toLocaleString()} of ${all.length.toLocaleString()} cosmetics`;
+    if (root.isConnected) syncShare();
     grid.innerHTML = ''; shown = 0; drawMore();
   }
 
   function extraFor(c) {
     if (state.special === 'unreleased') return 'Not in the shop yet';
-    if (state.sort === 'lastseen' || state.special === 'rarest') { const d = ls(c); return d === null ? (c.shopHistory?.length ? 'In shop today' : 'Never sold') : `${d}d ago`; }
+    if (state.sort === 'lastseen' || state.special === 'rarest') { const d = ls(c); return d === null ? 'Never sold' : d === 0 ? 'In shop today' : `${d}d ago`; }
     if (state.sort === 'appearances') return `${c.shopHistory?.length || 0}× in shop`;
     if (state.sort === 'chapter' && c.introduction) return `C${c.introduction.chapter} S${c.introduction.season}`;
     return '';
