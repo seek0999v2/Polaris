@@ -36,3 +36,4 @@ release/
 # api.polaris.fm: local secrets and wrangler state never go in git
 server/.dev.vars
 server/.wrangler/
+/landing/.wrangler/

@@ -21,7 +21,7 @@ Live item shop, every cosmetic, the island datamined from your own install, spri
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Polaris%201.0-9aa3c7?style=flat-square&labelColor=0b0e17"></a>
 </p>
 
-<p align="center"><a href="https://seek0999v2.github.io/Polaris/">Website</a> · <a href="#is-it-safe">Is it safe?</a> · <a href="SECURITY.md">Security</a> · <a href="PRIVACY.md">Privacy</a></p>
+<p align="center"><a href="https://fortnite.polaris.fm/">Website</a> · <a href="#is-it-safe">Is it safe?</a> · <a href="SECURITY.md">Security</a> · <a href="PRIVACY.md">Privacy</a></p>
 
 <br>
 

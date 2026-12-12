@@ -1,8 +1,14 @@
 /* The website runs the app's own pages; these are the few differences from the desktop window. */
 #header { -webkit-app-region: no-drag; padding-right: 14px; }
+.web-gear { margin: 0 2px 0 0; }
+.web-ep-open { margin: 4px 0 14px; }
+.web-ep-open .button[aria-disabled] { opacity: .5; pointer-events: none; }
+.settings .hint b { color: var(--text); font-weight: 600; }
 .header-menu { padding-right: 0; margin-right: auto; }
 .web-hide { display: none !important; }
 #share-btn { display: none !important; }
+#acc-play, .acc-play { display: none !important; } /* the website can't start the game */
+#acc-showcase { display: none !important; } /* showcase images are drawn by the desktop app */
 #openlayers { display: none !important; }
 
 .web-gh { display: inline-grid; place-items: center; width: 34px; height: 30px; margin-right: 6px; border-radius: 8px; color: var(--muted); }
@@ -21,7 +27,10 @@
 .web-only { max-width: 620px; padding: 22px 24px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
 .web-only p { margin: 0 0 12px; }
 .web-only .muted { color: var(--muted); font-size: 14px; }
-.web-only .button { display: inline-block; margin-top: 6px; }
+.web-only .button { margin-top: 6px; }
+/* link buttons on the site: label centred in the box, and never wider than the screen */
+a.button, a.button-grey { justify-content: center; text-decoration: none; max-width: 100%; }
+@media (max-width: 760px) { a.button, a.button-grey { white-space: normal; height: auto; min-height: 36px; padding: 8px 14px; text-align: center; line-height: 1.2; } }
 
 .web-foot { max-width: 1260px; margin: 0 auto; padding: 18px 24px 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
 .web-foot p { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; }
@@ -38,14 +47,14 @@
   .header-logo { margin-right: auto; }
   #content { top: 94px; }
   .header-menu { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-  .web-note { display: none; } /* a phone can't run the Windows app; the header still links it */
+  .web-note, .web-dl, .web-gh { display: none; } /* a phone can't run the Windows app; Settings and the footer still link it */
+  .header-acc span { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
   .web-foot { padding: 16px 14px 28px; }
   .web-foot span { margin-left: 0; width: 100%; }
 }
-#sp-epic-connect { display: none !important; }
-/* with no Epic button on the site, Export and Import stack to fill the column beside the counters */
-.sp-hacts .btn-sm { flex-basis: 100%; height: 34px !important; }
 /* the note above the page takes room the map would otherwise use */
 .map-shell { height: max(520px, calc(100vh - 45px - 250px)); }
 @media (max-width: 900px) { .map-shell { height: auto; } }
 @media (max-width: 760px) { .sp-hacts { width: auto; } .sp-hacts .btn-sm { flex-basis: 0; } }
+/* phones: a setting's buttons go under its text instead of squeezing it */
+@media (max-width: 760px) { .settings .setting { grid-template-columns: minmax(0, 1fr); gap: 12px; } .settings .setting-r { justify-content: flex-start; } }

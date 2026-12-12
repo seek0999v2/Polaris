@@ -1,0 +1,9 @@
+# polaris.fm: the landing page and links page (index.html, links.html, g.js, s.css), served by a Worker. Deploy: npx wrangler deploy (from this folder)
+name = "polaris-landing"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+routes = [{ pattern = "polaris.fm", custom_domain = true }]
+rules = [{ type = "Text", globs = ["**/*.html", "**/g.js", "**/*.css"], fallthrough = false }]
+[observability]
+enabled = false

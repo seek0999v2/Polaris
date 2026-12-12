@@ -3,12 +3,15 @@
 //                    code: a one-time Epic exchange code from the Polaris app; see epic.ts and trust.ts
 //   POST /v1/ask     { install, pass, page?, messages: [{ role, content, sig? }] } -> { reply, sig, blocked?, remaining }
 //   GET  /v1/status  -> { ok, daily }
+//   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
+//   POST /v1/web/poll  { install, device }  -> 202 { pending } | { account, ask, athena, common_core }
 // Nothing about a conversation is stored: only counters and links keyed by hashes (limits.ts, trust.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import { quickCheck, checkQuestion, checkReply, REFUSALS, GATE_MODEL, type Block, type Turn } from './guard.ts';
 import { answer, MODEL } from './assistant.ts';
 import { check, count, spend, cost, hash, sign } from './limits.ts';
 import { checkAccount, EpicCheckError } from './epic.ts';
+import { startLogin, pollLogin, WebLoginError } from './weblogin.ts';
 import { judgeAccount, judgeLinks, cooldown, makePass, readPass } from './trust.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
@@ -34,6 +37,7 @@ async function cacheKey(page: string | undefined, q: string): Promise<Request> {
   return new Request(`https://cache.polaris.fm/ask/${h}`);
 }
 
+const ROUTES = new Set(['/v1/ask', '/v1/auth', '/v1/web/login', '/v1/web/poll']);
 const MAX_TURNS = 12, MAX_CHARS = 1500, MAX_TOTAL = 9000;
 const PAGES = new Set(['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinite', 'updates', 'account', 'wishlist', 'stats', 'settings']);
 
@@ -45,7 +49,7 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown };
+type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown };
 
 // The conversation as the client sends it: user turns as typed, assistant turns only if their signature checks out.
 export async function readTurns(body: Incoming, secret: string): Promise<Turn[] | string> {
@@ -74,9 +78,10 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
-    if ((url.pathname !== '/v1/ask' && url.pathname !== '/v1/auth') || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
+    if (!ROUTES.has(url.pathname) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
-    const limiter = url.pathname === '/v1/auth' ? env.RL_AUTH : env.RL_ASK;
+    // starting a sign-in is rare; polling one runs every few seconds while the player approves it
+    const limiter = url.pathname === '/v1/auth' || url.pathname === '/v1/web/login' ? env.RL_AUTH : env.RL_ASK;
     if (limiter && !(await limiter.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
     if (Number(req.headers.get('Content-Length') || 0) > 32_000) return json({ error: 'too_big' }, 413, h);
 
@@ -86,6 +91,30 @@ export default {
     const now = new Date();
     const installH = await hash(env.SIGNING_SECRET, 'install:' + body.install);
     const netH = await hash(env.SIGNING_SECRET + now.toISOString().slice(0, 10), ip);
+
+    // ---- the website's Epic sign-in (weblogin.ts): only from the website itself
+    if (url.pathname === '/v1/web/login' || url.pathname === '/v1/web/poll') {
+      if (!h['Access-Control-Allow-Origin']) return json({ error: 'not_found' }, 404, h);
+      try {
+        if (url.pathname === '/v1/web/login') return json(await startLogin(), 200, h);
+        if (typeof body.device !== 'string' || !/^[A-Za-z0-9_+/=-]{16,128}$/.test(body.device)) return json({ error: 'bad_device' }, 400, h);
+        const s = await pollLogin(body.device);
+        if (!s) return json({ pending: true }, 202, h);
+        // the same reads decide whether this account may use Ask, exactly as for the app
+        const accountH = await hash(env.SIGNING_SECRET, 'account:' + s.accountId);
+        let v = judgeAccount(s.facts, now.getTime());
+        if (v.ok) v = await judgeLinks(env.LIMITS, { account: accountH, install: installH, net: netH, now: now.getTime() });
+        if (!v.ok && v.why !== 'cooldown') await cooldown(env.LIMITS, installH);
+        const ask = v.ok ? { ok: true, ...(await makePass(env.SIGNING_SECRET, accountH, installH, now.getTime())) } : { ok: false, why: v.why };
+        // the profiles go to the browser as Epic sent them; nothing is parsed or kept here
+        const head = JSON.stringify({ account: { accountId: s.accountId, displayName: s.displayName }, ask });
+        const out = head.slice(0, -1) + ',"athena":' + s.athena + ',"common_core":' + (s.commonCore || 'null') + '}';
+        return new Response(out, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
+      } catch (e) {
+        const code = e instanceof WebLoginError ? e.code : 'epic_down';
+        return json({ error: code }, code === 'expired' ? 410 : 503, h);
+      }
+    }
 
     // ---- sign-in: prove an established Fortnite account, get a pass for a week
     if (url.pathname === '/v1/auth') {

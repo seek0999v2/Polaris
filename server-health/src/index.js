@@ -8,7 +8,7 @@ const CHECKS = (env) => [
   ['Epic accounts', 'Checks your account is an established one', 'https://account-public-service-prod.ol.epicgames.com/account/api/oauth/verify', (r) => r.status < 500],
   ['Fortnite profiles', 'Levels, seasons and lockers', 'https://fortnite-public-service-prod11.ol.epicgames.com/fortnite/api/version', (r) => r.status < 500],
   ['Item shop data', 'Today’s shop and every cosmetic', 'https://fortnite-api.com/v2/aes', (r) => r.ok],
-  ['Game data', 'Map, sprites, Infinite and patches', 'https://seek0999v2.github.io/Polaris/data/sprites/sprites.json', (r) => r.ok, { method: 'HEAD' }],
+  ['Game data', 'Map, sprites, Infinite and patches', 'https://fortnite.polaris.fm/data/sprites/sprites.json', (r) => r.ok, { method: 'HEAD' }],
 ];
 const KEEP = 144; // 24 hours of 10-minute checks
 

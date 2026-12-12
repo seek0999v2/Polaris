@@ -65,7 +65,7 @@ async function send(text) {
       network_busy: 'Too many new accounts have started using Ask from your network today. Try again tomorrow.',
       cooldown: 'This PC can try again tomorrow.',
     };
-    const note = r.error === 'epic_sign_in' ? 'Ask is for Fortnite players. Sign in with your Epic account (top right) to use it.'
+    const note = r.error === 'epic_sign_in' ? (r.again ? 'Your Ask pass ran out. Sign in with Epic again (top right) to keep going.' : 'Ask is for Fortnite players. Sign in with your Epic account (top right) to use it.')
       : r.error === 'not_eligible' ? NOT_ELIGIBLE[r.why] || 'This account can’t use Ask right now.'
       : r.error === 'slow_down' ? 'That’s a lot of questions at once. Give it a minute.'
       : r.error === 'daily_limit' ? `That’s today’s questions used up. More from ${reset}.`
@@ -95,7 +95,7 @@ export function openAssistant(prefill = '') {
     panel.innerHTML = `
       <div class="ask-head"><div><b>Ask</b><span class="ask-left">Fortnite questions only</span></div>
         <button class="ask-new" title="Start over" hidden>New chat</button><button class="ask-x" title="Close">✕</button></div>
-      <div class="ask-notice" hidden><p>Ask is for signed-in Fortnite players. Once a week, Polaris shows Polaris’s server (api.polaris.fm) a one-time code so it can check with Epic that your account is an established one; it never gets your password or keeps your sign-in. What you type is answered by Claude, an AI made by Anthropic. Chats aren’t kept. Answers can be wrong, so check prices and dates on the pages.</p><button class="button">Got it</button></div>
+      <div class="ask-notice" hidden><p>Ask is for signed-in Fortnite players. ${window.__web ? 'When you sign in with Epic here, Polaris’s server (api.polaris.fm) checks your profile once to see that the account is an established one, then ends the session; it never gets your password and keeps nothing.' : 'Once a week, Polaris shows Polaris’s server (api.polaris.fm) a one-time code so it can check with Epic that your account is an established one; it never gets your password or keeps your sign-in.'} What you type is answered by Claude, an AI made by Anthropic. Chats aren’t kept. Answers can be wrong, so check prices and dates on the pages.</p><button class="button">Got it</button></div>
       <div class="ask-log" aria-live="polite"></div>
       <form class="ask-form"><textarea rows="1" maxlength="1500" placeholder="Ask about Fortnite"></textarea><button class="ask-send" title="Send" type="submit">${ICON_SEND}</button></form>`;
     document.body.append(panel);

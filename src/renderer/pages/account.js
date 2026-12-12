@@ -87,7 +87,7 @@ export async function renderAccount(root) {
       <p>Connect your Epic account and Polaris shows your quest progress, how close you are to finishing every set and every season you have played. Read-only: it never changes anything on your account.</p>
       <div class="acc-empty-acts"><button class="button" id="acc-connect">Connect Epic account</button><button class="button-grey" id="acc-play">Play Fortnite</button></div>
     </div>`;
-    root.querySelector('#acc-connect').onclick = () => navigate('settings');
+    root.querySelector('#acc-connect').onclick = () => (window.__webSignIn ? window.__webSignIn().then(() => navigate('account'), () => {}) : navigate('settings'));
     root.querySelector('#acc-play').onclick = play;
     return;
   }
@@ -253,6 +253,7 @@ export async function renderAccount(root) {
   function drawValue() {
     const v = valueData;
     if (!v) {
+      if (window.__web) { body.innerHTML = '<div class="lv-empty"><p>Locker value is in the Windows app: it prices what you bought with real money from Epic’s store, which the website can’t reach.</p></div>'; return; }
       body.innerHTML = '<div class="lv-empty"><p>Polaris works this out from your purchase record on the next sync.</p><button class="button-grey" id="lv-sync">Sync now</button></div>';
       body.querySelector('#lv-sync').onclick = () => root.querySelector('#acc-sync').click();
       return;

@@ -12,8 +12,8 @@ routes = [{ pattern = "api.polaris.fm", custom_domain = true }]
 DAILY_LIMIT = "30"
 MONTHLY_BUDGET_USD = "25"
 DATA_BASE = "https://seek0999v2.github.io/Polaris/data"
-# Ask needs an Epic sign-in, which only the Windows app has, so no website is allowed to call it
-ALLOWED_ORIGINS = ""
+# the website (fortnite.polaris.fm) signs in with Epic and uses Ask; no other site may call the API from a browser
+ALLOWED_ORIGINS = "https://fortnite.polaris.fm"
 
 # Create it once with: npx wrangler kv namespace create LIMITS   (then paste the id here)
 # Cloudflare's rate limiter, per network: questions and sign-ins

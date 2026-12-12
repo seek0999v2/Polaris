@@ -1,6 +1,6 @@
 # Privacy
 
-Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`. Its one server, `api.polaris.fm`, exists only for Ask (the assistant) and hears from your PC only when you send a question.
+Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`. Its one server, `api.polaris.fm`, exists for Ask (the assistant) and for signing in with Epic on the website. The app talks to it only when you send a question.
 
 ## What it reads on your PC
 
@@ -49,7 +49,16 @@ Share images are made on your PC and saved in `%APPDATA%\polaris-fortnite\shares
 
 ## The website
 
-[The website](https://seek0999v2.github.io/Polaris/) runs the app's own pages in your browser. It loads the shop and cosmetics from `fortnite-api.com` and everything else from GitHub Pages. It has no analytics or cookies; your wishlist and sprite ticks stay in your browser's local storage. Ask isn’t on the website: it needs an Epic sign-in, which only the Windows app has.
+[The website](https://fortnite.polaris.fm/) runs the app's own pages in your browser. It loads the shop and cosmetics from `fortnite-api.com` and everything else from GitHub Pages. It has no analytics or cookies; your wishlist and sprite ticks stay in your browser's local storage.
+
+**Signing in with Epic on the website** is optional. A browser isn't allowed to talk to Epic's account service directly, so `api.polaris.fm` does it on your behalf:
+
+- It asks Epic for a sign-in code, which you approve on Epic's own page. Polaris never sees your password.
+- Once you approve, the server opens a session for your account, reads two Fortnite profiles (`athena`: your locker, styles, quests, seasons, passes and sprites; `common_core`: your V-Bucks balance, Fortnite Crew and purchase records), ends every session it opened at Epic, and sends the profiles to your browser. Unlike the app, it doesn't stay signed in: refreshing means signing in again.
+- The server keeps none of it: no profile, no token, no account details. From the same reads it decides whether the account may use Ask, exactly as for the app (see above), which stores only the hashed counters described there.
+- Your browser works out your locker with the app's own code and keeps it in its local storage. **Settings → Sign out** removes it; **Clear everything** removes all Polaris data from the browser.
+
+Signing in also turns on Ask on the website, under the same rules and limits as in the app.
 
 ## Deleting everything
 

@@ -99,7 +99,7 @@ export async function renderSprites(root) {
       <div class="sp-hacts">${epicLine()}<button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`;
     sel('#sp-export').onclick = exportColl; sel('#sp-import').onclick = importColl;
     const es = sel('#sp-epic-sync'); if (es) es.onclick = async () => { es.disabled = true; es.textContent = 'Syncing…'; try { await window.fc.epic.sync(); } catch (e) { toast('Could not sync with Epic right now.'); } es.disabled = false; es.textContent = 'Sync'; };
-    const ec = sel('#sp-epic-connect'); if (ec) ec.onclick = () => navigate('settings');
+    const ec = sel('#sp-epic-connect'); if (ec) ec.onclick = () => (window.__webSignIn ? window.__webSignIn().catch(() => {}) : navigate('settings'));
     const flags = Object.entries(data.rotations).sort((a, b) => a[1].order - b[1].order);
     sel('#sp-cal').innerHTML = flags.map(([flag, r]) => {
       const list = data.sprites.filter(s => s.rotation === flag);

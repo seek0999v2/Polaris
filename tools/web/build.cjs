@@ -34,14 +34,23 @@ for (const dir of ['pages', 'lib']) for (const f of fs.readdirSync(path.join(APP
   if (s.includes('../../data/')) fs.writeFileSync(p, s.split('../../data/').join('data/'));
 }
 patch(path.join(APP, 'app.js'), [
-  [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly } from './web.js';"],
-  [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { account: webOnly('account'), settings: webOnly('settings'), stats: webOnly('stats') });"],
+  [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly, webSettings } from './web.js';"],
+  [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { settings: webSettings, stats: webOnly('stats') });"],
   ['  current = name;\n', "  current = name;\n  if (window.__web && location.hash.slice(1) !== (name === 'shop' ? '' : name)) history.pushState(null, '', name === 'shop' ? location.pathname : '#' + name);\n"],
   [/^navigate\('shop'\);$/m, "navigate(window.__web ? (location.hash.slice(1) || 'shop') : 'shop');\nif (window.__web) window.addEventListener('popstate', () => navigate(location.hash.slice(1) || 'shop'));"],
 ]);
 fs.copyFileSync(path.join(WEB, 'web.js'), path.join(APP, 'web.js'));
 fs.copyFileSync(path.join(WEB, 'web.css'), path.join(APP, 'web.css'));
 fs.writeFileSync(path.join(APP, 'web-fc.js'), `window.__webVersion = ${JSON.stringify(version)};\n` + fs.readFileSync(path.join(WEB, 'web-fc.js'), 'utf8'));
+// the app's own profile reader (src/main/epic-derive.cjs and what it requires), wrapped for the browser, so a website
+// sign-in reads the locker, quests, seasons, passes and sprites exactly as the app does
+{
+  const MAIN = path.join(ROOT, 'src', 'main');
+  const mods = ['epic-sprites.cjs', 'passes-lib.cjs', 'epic-derive.cjs'];
+  const body = mods.map((m) => `'./${m}': function (module, exports, require) {\n${fs.readFileSync(path.join(MAIN, m), 'utf8')}\n}`).join(',\n');
+  for (const m of mods) for (const r of fs.readFileSync(path.join(MAIN, m), 'utf8').matchAll(/require\(['"]([^'"]+)['"]\)/g)) if (!mods.includes(r[1].replace('./', ''))) throw new Error(`${m} requires ${r[1]}, which the website can't load`);
+  fs.writeFileSync(path.join(APP, 'epic-derive.js'), `// built from src/main/${mods.join(', src/main/')} by tools/web/build.cjs\n(function () {\nconst defs = {\n${body}\n};\nconst cache = {};\nfunction req(n) { if (!cache[n]) { const module = { exports: {} }; cache[n] = module; defs[n](module, module.exports, req); } return cache[n].exports; }\nwindow.__polarisDerive = req('./epic-derive.cjs');\n})();\n`);
+}
 
 // Every script and style carries a fingerprint of this build's code, so a browser that cached the last deploy never runs
 // old and new files together (GitHub Pages lets browsers keep files for 10 minutes). Imports between modules get it too.
@@ -59,7 +68,7 @@ for (const p of appFiles.filter(p => p.endsWith('.js'))) {
 // 2. the game data that ships with the release
 const DATA = path.join(OUT, 'data');
 rm(DATA);
-for (const kind of ['map', 'sprites', 'infinite', 'updates', 'weapons']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
+for (const kind of ['map', 'sprites', 'infinite', 'updates', 'weapons', 'quests']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
 // Ask's lookup indexes over the full cosmetics catalogue (sets, every pass's rewards): built fresh with every site build
 {
   const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'build-ai-index.mjs'), path.join(DATA, 'ai')], { stdio: 'inherit' });
