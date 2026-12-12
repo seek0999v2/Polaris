@@ -373,6 +373,70 @@ ipcMain.handle('release:latest', () => release.latest());
 ipcMain.handle('release:state', () => release.state());
 ipcMain.handle('release:download', () => release.download());
 ipcMain.handle('release:install', () => release.install());
+
+// The assistant (Ask): questions go to api.polaris.fm with a random install ID (for the daily limit) and nothing else
+// from this PC. A source run may point it elsewhere with POLARIS_AI_URL (e.g. wrangler dev).
+const AI_BASE = (!app.isPackaged && process.env.POLARIS_AI_URL) || 'https://api.polaris.fm';
+const aiPost = async (pathName, body) => {
+  const r = await fetch(AI_BASE + pathName, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Polaris/' + app.getVersion() }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
+  return { status: r.status, ...(await r.json().catch(() => ({}))) };
+};
+// Ask is for established Fortnite players: once a week the app proves the signed-in Epic account to the server with a
+// one-time exchange code, and gets a pass back. The pass is kept here; the exchange code is used once and gone.
+async function aiPass(install, fresh = false) {
+  const saved = get('aiPass', null);
+  if (!fresh && saved?.pass && Date.parse(saved.expires) - Date.now() > 3600_000) return { pass: saved.pass };
+  if (!epic.connected()) return { error: 'epic_sign_in' };
+  let code; try { code = await epic.exchangeCode(); } catch { return { error: 'epic_sign_in' }; }
+  const r = await aiPost('/v1/auth', { install, code });
+  if (r.pass) { set('aiPass', { pass: r.pass, expires: r.expires }); return { pass: r.pass }; }
+  set('aiPass', null);
+  return { error: r.error || 'offline', why: r.why, status: r.status };
+}
+// Is the assistant's server up? The Ask button only shows when it is.
+ipcMain.handle('ai:status', async () => {
+  try { const r = await fetch(AI_BASE + '/v1/status', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(8000) }); return r.ok ? await r.json() : { ok: false }; }
+  catch { return { ok: false }; }
+});
+ipcMain.handle('ai:ask', async (_e, req) => {
+  let install = get('installId', null);
+  if (!install) { install = require('node:crypto').randomUUID(); set('installId', install); }
+  const messages = Array.isArray(req?.messages) ? req.messages.slice(-12).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 1500), ...(m.sig ? { sig: String(m.sig) } : {}) })) : [];
+  try {
+    let p = await aiPass(install);
+    if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why };
+    const page = typeof req?.page === 'string' ? req.page : undefined;
+    let r = await aiPost('/v1/ask', { install, pass: p.pass, page, messages });
+    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why }; r = await aiPost('/v1/ask', { install, pass: p.pass, page, messages }); }
+    return r;
+  } catch (e) { return { status: 0, error: 'offline' }; }
+});
+// "Update now": the window goes away and the small updating window takes over until the new version opens
+let updating = false;
+const UPDATE_ERRORS = [
+  [/CHECKSUM_MISMATCH|NOT_DOWNLOADED/, 'The download did not match the file GitHub published, so Polaris deleted it. Try again to download it fresh.'],
+  [/INSTALLER_EXITED|INSTALLER_SLOW|ENOENT|EACCES|EPERM/, 'The installer did not start. Try again, or check that your antivirus is not blocking it.'],
+  [/HTTP|ENOTFOUND|ECONN|EAI_AGAIN|timed out|socket|incomplete|network/i, 'Polaris could not reach GitHub. Check your connection and try again.'],
+];
+ipcMain.handle('release:update', async () => {
+  if (updating) return true;
+  updating = true;
+  const ui = require('./updater-ui.cjs');
+  const back = () => { updating = false; ui.close(); showWindow(); };
+  const run = async () => {
+    try { await release.update((s) => u.set(s)); }
+    catch (e) {
+      const msg = String(e?.message || e);
+      u.set({ phase: 'error', error: true, title: 'Update didn’t finish', sub: (UPDATE_ERRORS.find(([re]) => re.test(msg)) || [0, 'Something went wrong. Try again.'])[1], version: release.latest()?.version, actions: [['retry', 'Try again', true], ['open', 'Open Polaris']] });
+    }
+  };
+  // (closing it mid-download, or 'Open Polaris', goes back to the app; quitting for the installer is not that)
+  const u = ui.open((a) => { if (a === 'retry') run(); else if (!quitting) back(); });
+  win?.hide();
+  await u.shown;
+  run();
+  return true;
+});
 ipcMain.handle('release:setAutoDownload', (_e, on) => release.setAutoDownload(on));
 
 // Epic account link: read-only profile sync for mastered sprites, the locker, quests and career
@@ -466,7 +530,8 @@ const SETUP_MODE = setup.mode();
 if (SETUP_MODE) {
   // The downloaded exe installing itself, or the installed copy removing itself. A running Polaris sees the
   // {setup:true} lock data and closes so its files can be replaced.
-  app.requestSingleInstanceLock({ setup: true });
+  // (an update takes the lock only once its own updating window is up, so the switch from the old app is seamless)
+  if (SETUP_MODE !== 'update') app.requestSingleInstanceLock({ setup: true });
   app.whenReady().then(() => setup.open(SETUP_MODE));
   app.on('window-all-closed', () => app.exit(0));
 } else {

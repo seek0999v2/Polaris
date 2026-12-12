@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>Updating Polaris</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="updater.css">
+</head>
+<body class="uw-body">
+<main class="uw">
+  <div class="uw-stage" aria-hidden="true">
+    <div class="uw-icon" id="uw-icon"><img src="updater-icon.png" alt="" draggable="false"></div>
+  </div>
+  <h1 class="uw-title" id="uw-title" aria-live="polite"></h1>
+  <div class="uw-sub" id="uw-sub"></div>
+  <div class="uw-bar" id="uw-bar" role="progressbar" aria-label="Update progress"><i></i></div>
+  <div class="uw-acts" id="uw-acts" hidden></div>
+</main>
+<div class="uw-ver" id="uw-ver"></div>
+<script type="module" src="updater.js"></script>
+</body>
+</html>

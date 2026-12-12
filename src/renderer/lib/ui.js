@@ -18,6 +18,7 @@ export function rarityKey(item) {
   const k = String(r).toLowerCase().replace(/ series$/, '').replace(/[^a-z]/g, '');
   return RARITY[k] ? k : 'common';
 }
+export const rarityColors = (item) => RARITY[rarityKey(item)];
 export const rarityColor = (item) => { const [fg, bg] = RARITY[rarityKey(item)]; return rarityKey(item) === 'common' ? '#6b7382' : fg; };
 export const rarityLabel = (item) => item?.series?.value || item?.rarity?.displayValue || '';
 export function rarityPill(item) {

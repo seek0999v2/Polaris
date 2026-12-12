@@ -1,0 +1,44 @@
+/* The updating window (320 × 360, no frame). Flat, the app's own colours and type. The icon stays still; a soft
+   light sweeps across it while Polaris works, the striped bar carries the progress. */
+.uw-body { height: 100vh; margin: 0; overflow: hidden; background: var(--surface); -webkit-app-region: drag; user-select: none; cursor: default; }
+.uw { height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 58px; box-sizing: border-box; text-align: center; animation: uw-enter .4s cubic-bezier(.2,.8,.2,1) both; }
+
+/* the icon, still; a light sweeps across it every few seconds while something is happening */
+.uw-stage { position: relative; width: 96px; height: 96px; margin-bottom: 10px; }
+.uw-icon { position: relative; width: 96px; height: 96px; -webkit-mask: url(updater-icon.png) center / 100% 100% no-repeat; transition: transform .6s cubic-bezier(.2,.8,.2,1), filter .4s; }
+.uw-icon img { display: block; width: 100%; height: 100%; }
+.uw-icon::after { content: ""; position: absolute; inset: -20%; background: linear-gradient(105deg, transparent 38%, rgba(255,255,255,.22) 50%, transparent 62%); transform: translateX(-110%); animation: uw-sweep 2.8s cubic-bezier(.4,0,.2,1) .6s infinite; }
+body[data-phase="launch"] .uw-icon { transform: scale(1.07); }
+body.failed .uw-icon { filter: grayscale(.85) brightness(.8); animation: uw-shake .45s cubic-bezier(.36,.07,.19,.97) both; }
+body:is([data-phase="launch"], .failed) .uw-icon::after { animation: none; }
+
+.uw-title { height: 28px; margin: 14px 0 0; font: 24px/28px fn, sans-serif; letter-spacing: .4px; text-transform: uppercase; color: #fff; }
+.uw-sub { height: 20px; margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.uw-title.swap, .uw-sub.swap { animation: uw-swap .26s cubic-bezier(.2,.9,.3,1) both; }
+
+/* a chunky slanted bar; stripes keep moving so it never looks stuck */
+.uw-bar { position: relative; width: 208px; height: 12px; margin-top: 18px; transform: skewX(-14deg); background: var(--bg); border-radius: 3px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+.uw-bar i {
+  position: absolute; left: 0; top: 0; bottom: 0; width: 0; border-radius: 2px;
+  background: repeating-linear-gradient(-45deg, rgba(255,255,255,.16) 0 7px, transparent 7px 14px) 0 0 / 40px 40px, var(--accent-2);
+  animation: uw-stripes .7s linear infinite; transition: width .45s cubic-bezier(.2,.8,.2,1), background-color .3s;
+}
+.uw-bar.busy i { width: 100% !important; background-color: var(--surface-3); background-image: repeating-linear-gradient(-45deg, rgba(63,227,197,.55) 0 7px, transparent 7px 14px); }
+.uw-bar[hidden] { display: none; }
+
+.uw-acts { display: flex; gap: 8px; margin-top: 18px; -webkit-app-region: no-drag; animation: uw-swap .3s .15s cubic-bezier(.2,.9,.3,1) both; }
+.uw-acts[hidden] { display: none; }
+.uw-sub.wrap { height: auto; white-space: normal; max-width: 250px; line-height: 18px; }
+
+.uw-ver { position: absolute; left: 0; right: 0; bottom: 14px; text-align: center; color: rgba(139,147,176,.55); font-size: 11.5px; }
+body.failed .uw-ver { display: none; }
+body.leaving .uw { animation: uw-leave .35s ease-in both; }
+
+@keyframes uw-enter { from { opacity: 0; transform: scale(.97); } }
+@keyframes uw-leave { to { opacity: 0; transform: scale(.94); } }
+@keyframes uw-swap { from { opacity: 0; transform: translateY(5px); } }
+@keyframes uw-sweep { 0% { transform: translateX(-110%); } 45%, 100% { transform: translateX(110%); } }
+@keyframes uw-shake { 20%, 60% { transform: translateX(-4px); } 40%, 80% { transform: translateX(4px); } }
+@keyframes uw-stripes { to { background-position: 40px 0, 0 0; } }
+.uw-bar.busy i { animation-name: uw-stripes-busy; }
+@keyframes uw-stripes-busy { to { background-position: 40px 0; } }

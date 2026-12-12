@@ -176,7 +176,7 @@ Running a newer setup over an existing install updates in place and keeps your d
 
 ## Your data
 
-Everything lives in `%APPDATA%\polaris-fortnite`: settings, wishlist, pins, sprite collection, the Epic device token, the data read from your game, and a short-lived cache of web responses. None of it is uploaded: your account data goes only between your PC and Epic, and [PRIVACY.md](PRIVACY.md) lists every server Polaris talks to. Settings has Open data folder and Delete my data, and uninstalling asks whether to remove the folder too.
+Everything lives in `%APPDATA%\polaris-fortnite`: settings, wishlist, pins, sprite collection, the Epic device token, the data read from your game, and a short-lived cache of web responses. None of it is uploaded: your account data goes only between your PC and Epic, the only thing that goes to Polaris's own server is what you type into Ask, and [PRIVACY.md](PRIVACY.md) lists every server Polaris talks to. Settings has Open data folder and Delete my data, and uninstalling asks whether to remove the folder too.
 
 <br>
 

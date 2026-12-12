@@ -25,7 +25,8 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   const parse = (v) => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
   const newer = (a, b) => { const x = parse(a), y = parse(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
   const state = () => ({ latest: latest || get('release', null), download: dl, current: current(), autoDownload: get('autoDownload', true) });
-  const push = () => send('release:state', state());
+  let onProgress = null; // the updating window, while it is open
+  const push = () => { send('release:state', state()); onProgress?.(); };
 
   const headers = (extra = {}) => ({ 'User-Agent': 'Polaris/' + app.getVersion(), ...extra });
   function request(url, opts, hops = 0) {
@@ -67,7 +68,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
       set('release', latest);
       push();
       if (latest.newer) {
-        if (!manual && get('releaseNotified', '') !== version) { set('releaseNotified', version); notify(`Polaris ${version} is out`, get('autoDownload', true) ? 'It is downloading now. Install it from the green arrow in Polaris.' : 'Open Polaris to download the new version.', 'settings'); }
+        if (!manual && get('releaseNotified', '') !== version) { set('releaseNotified', version); notify(`Polaris ${version} is out`, get('autoDownload', true) ? 'It is downloading now. Click the green arrow in Polaris to update.' : 'Open Polaris to download the new version.', 'settings'); }
         if (get('autoDownload', true) && asset) download().catch(() => {});
       }
       return latest;
@@ -76,7 +77,9 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   }
 
   // Downloads the latest installer once; a finished file of the right size is reused.
-  async function download() {
+  let dlWait = null;
+  function download() { if (!dlWait) dlWait = downloadNow().finally(() => { dlWait = null; }); return dlWait; }
+  async function downloadNow() {
     const l = latest || get('release', null);
     if (!l || !l.newer || !l.size) throw new Error('NOTHING_TO_DOWNLOAD');
     if (!l.sha256) throw new Error('NO_CHECKSUM');
@@ -103,7 +106,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
       await fsp.rename(part, file);
       dl = { version: l.version, pct: 100, bytes: st.size, total: st.size, file, sha256: l.sha256, done: true };
       push();
-      notify(`Polaris ${l.version} is ready to install`, 'Click the green arrow in Polaris to install it.', 'settings');
+      notify(`Polaris ${l.version} is ready`, 'Click the green arrow in Polaris to update.', 'settings');
       return dl;
     } catch (e) {
       await fsp.rm(part, { force: true }).catch(() => {});
@@ -115,15 +118,48 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
 
   // Runs the downloaded installer, which updates this install in place, then quits so its files can be replaced.
   async function install() {
-    if (!dl || !dl.done) throw new Error('NOT_DOWNLOADED');
-    const st = await fsp.stat(dl.file); if (st.size !== dl.total) { dl = null; throw new Error('NOT_DOWNLOADED'); }
-    if (!dl.sha256 || await sha256File(dl.file) !== dl.sha256) { await fsp.rm(dl.file, { force: true }).catch(() => {}); dl = null; push(); throw new Error('CHECKSUM_MISMATCH'); }
-    const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
-    await fsp.writeFile(path.join(dir(), 'auto-update.json'), JSON.stringify({ version: dl.version, at: Date.now() }));
-    const child = spawn(dl.file, ['--setup'], { detached: true, stdio: 'ignore', cwd: path.dirname(dl.file), env, windowsHide: false });
+    await verify();
+    const child = spawnInstaller(['--setup']);
     child.unref();
     setTimeout(() => quit(), 400);
     return true;
+  }
+  async function verify() {
+    if (!dl || !dl.done) throw new Error('NOT_DOWNLOADED');
+    const st = await fsp.stat(dl.file); if (st.size !== dl.total) { dl = null; throw new Error('NOT_DOWNLOADED'); }
+    if (!dl.sha256 || await sha256File(dl.file) !== dl.sha256) { await fsp.rm(dl.file, { force: true }).catch(() => {}); dl = null; push(); throw new Error('CHECKSUM_MISMATCH'); }
+  }
+  function spawnInstaller(args) {
+    const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
+    fs.writeFileSync(path.join(dir(), 'auto-update.json'), JSON.stringify({ version: dl.version, at: Date.now() }));
+    return spawn(dl.file, args, { detached: true, stdio: 'ignore', cwd: path.dirname(dl.file), env, windowsHide: false });
+  }
+
+  // "Update now": downloads (or waits for the download already running), checks it against GitHub's checksum, then
+  // starts the installer quietly (/S: no unpack splash) in update mode. `show` gets each step for the updating window.
+  // The installer opens its own updating window and takes the single-instance lock, which closes this app; if it
+  // exits before that, or never gets there, this rejects so the window can offer to try again.
+  async function update(show) {
+    const l = latest || get('release', null);
+    if (!l || !l.newer) throw new Error('NOTHING_TO_UPDATE');
+    const v = l.version, mb = (b) => Math.max(0, Math.round(b / 1048576));
+    if (!(dl && dl.done && dl.version === v)) {
+      show({ phase: 'download', title: 'Downloading update', sub: 'Connecting to GitHub', pct: null, version: v });
+      onProgress = () => { if (dl && dl.active && !dl.done && dl.total) show({ phase: 'download', title: 'Downloading update', bytes: dl.bytes, total: dl.total, pct: dl.pct, version: v }); };
+      onProgress();
+      try { await download(); } finally { onProgress = null; }
+    }
+    show({ phase: 'verify', title: 'Checking the file', sub: 'Matching it to GitHub’s checksum', pct: null, version: v });
+    await verify();
+    show({ phase: 'handoff', title: 'Getting ready', sub: 'Polaris closes and reopens on its own', pct: null, version: v });
+    const child = spawnInstaller(['/S', '--setup', '--update']);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('INSTALLER_SLOW')), 3 * 60 * 1000);
+      child.once('error', (e) => { clearTimeout(t); reject(e); });
+      child.once('exit', (code) => { clearTimeout(t); reject(new Error('INSTALLER_EXITED ' + code)); });
+      child.unref();
+      // resolves never on success: the installer's lock closes this app first
+    });
   }
 
   function schedule() {
@@ -131,5 +167,5 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     setInterval(() => check().catch(() => {}), HOUR);
   }
 
-  return { check, download, install, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
+  return { check, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
 };

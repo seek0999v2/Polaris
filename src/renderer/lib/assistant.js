@@ -1,0 +1,115 @@
+// Ask: the assistant panel. Fortnite questions only; the server (api.polaris.fm) enforces that and the daily limit.
+// The conversation lives in memory for this session only; nothing is saved on this PC or on the server.
+import { esc } from '../app.js';
+
+const SUGGEST = ['What’s in the shop today?', 'Which sprites can I get right now?', 'Where are the sprite chests?', 'What changed in the last hotfix?'];
+let panel = null, convo = [], busy = false, remaining = null, pageNow = () => '';
+
+const ICON_SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
+// replies are plain text: paragraphs, "- " lists and **bold**, nothing else
+function format(text) {
+  const out = []; let list = null;
+  for (const raw of String(text).split(/\r?\n/)) {
+    const line = raw.trim();
+    const li = /^[-•*]\s+(.*)/.exec(line);
+    const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    if (li) { if (!list) { list = []; out.push(list); } list.push(`<li>${inline(li[1])}</li>`); continue; }
+    list = null;
+    if (line) out.push(`<p>${inline(line)}</p>`);
+  }
+  return out.map((x) => (Array.isArray(x) ? `<ul>${x.join('')}</ul>` : x)).join('');
+}
+
+function render() {
+  const log = panel.querySelector('.ask-log');
+  log.innerHTML = convo.length ? convo.map((m) => m.role === 'user'
+    ? `<div class="ask-msg me">${esc(m.content)}</div>`
+    : `<div class="ask-msg them${m.blocked ? ' blocked' : ''}${m.note ? ' note' : ''}">${format(m.content)}</div>`).join('')
+    + (busy ? '<div class="ask-msg them typing" aria-label="Answering"><i></i><i></i><i></i></div>' : '')
+    : `<div class="ask-empty"><b>Ask about Fortnite</b><span>The shop, items, sprites, the map, Infinite and patch notes, answered from Polaris’s own data.</span>
+       <div class="ask-sugg">${SUGGEST.map((s) => `<button class="ask-chip">${esc(s)}</button>`).join('')}</div></div>`;
+  log.querySelectorAll('.ask-chip').forEach((b) => { b.onclick = () => send(b.textContent); });
+  log.scrollTop = log.scrollHeight;
+  panel.querySelector('.ask-left').textContent = remaining == null ? 'Fortnite questions only' : `Fortnite questions only · ${remaining} left today`;
+  panel.querySelector('.ask-send').disabled = busy;
+  panel.querySelector('.ask-new').hidden = !convo.length;
+}
+
+async function send(text) {
+  const q = String(text || '').trim().slice(0, 1500);
+  if (!q || busy) return;
+  convo.push({ role: 'user', content: q });
+  busy = true; render();
+  const r = await window.fc.ai.ask({ page: pageNow(), messages: convo.filter((m) => !m.note).map(({ role, content, sig }) => ({ role, content, sig })) });
+  busy = false;
+  if (typeof r.remaining === 'number') remaining = r.remaining;
+  if (r.reply) convo.push({ role: 'assistant', content: r.reply, sig: r.sig, blocked: !!r.blocked });
+  else {
+    const reset = r.resetsAt ? new Date(r.resetsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
+    const NOT_ELIGIBLE = {
+      unverified_email: 'Ask needs an Epic account with a verified email. Verify it on epicgames.com, then try again.',
+      new_account: 'Ask is for established Fortnite accounts. This one is too new for now.',
+      too_little_play: 'Ask is for established Fortnite accounts. This one doesn’t have enough play on it yet.',
+      too_many_accounts_pc: 'This PC has used Ask with too many Epic accounts lately.',
+      too_many_pcs: 'This account has used Ask on too many PCs lately.',
+      network_busy: 'Too many new accounts have started using Ask from your network today. Try again tomorrow.',
+      cooldown: 'This PC can try again tomorrow.',
+    };
+    const note = r.error === 'epic_sign_in' ? 'Ask is for Fortnite players. Sign in with your Epic account (top right) to use it.'
+      : r.error === 'not_eligible' ? NOT_ELIGIBLE[r.why] || 'This account can’t use Ask right now.'
+      : r.error === 'slow_down' ? 'That’s a lot of questions at once. Give it a minute.'
+      : r.error === 'daily_limit' ? `That’s today’s questions used up. More from ${reset}.`
+      : r.error === 'resting' ? `The assistant is resting until ${new Date(r.resetsAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.`
+      : r.error === 'offline' || r.status === 0 ? 'Couldn’t reach Polaris’s server. Check your connection and try again.'
+      : 'Something went wrong. Try again in a minute.';
+    if (r.error === 'daily_limit') remaining = 0;
+    convo.pop(); // the question wasn't answered: give it back to the input
+    panel.querySelector('textarea').value = q;
+    convo.push({ role: 'assistant', content: note, note: true });
+  }
+  render();
+}
+
+async function firstTime() {
+  if (await window.fc.store.get('askNoticeSeen', false)) return;
+  const n = panel.querySelector('.ask-notice'); n.hidden = false;
+  n.querySelector('button').onclick = () => { n.hidden = true; window.fc.store.set('askNoticeSeen', true); panel.querySelector('textarea').focus(); };
+}
+
+export function initAssistant(getPage) { pageNow = getPage; }
+
+export function openAssistant(prefill = '') {
+  if (!panel) {
+    panel = document.createElement('aside');
+    panel.className = 'ask'; panel.setAttribute('aria-label', 'Ask about Fortnite');
+    panel.innerHTML = `
+      <div class="ask-head"><div><b>Ask</b><span class="ask-left">Fortnite questions only</span></div>
+        <button class="ask-new" title="Start over" hidden>New chat</button><button class="ask-x" title="Close">✕</button></div>
+      <div class="ask-notice" hidden><p>Ask is for signed-in Fortnite players. Once a week, Polaris shows Polaris’s server (api.polaris.fm) a one-time code so it can check with Epic that your account is an established one; it never gets your password or keeps your sign-in. What you type is answered by Claude, an AI made by Anthropic. Chats aren’t kept. Answers can be wrong, so check prices and dates on the pages.</p><button class="button">Got it</button></div>
+      <div class="ask-log" aria-live="polite"></div>
+      <form class="ask-form"><textarea rows="1" maxlength="1500" placeholder="Ask about Fortnite"></textarea><button class="ask-send" title="Send" type="submit">${ICON_SEND}</button></form>`;
+    document.body.append(panel);
+    const ta = panel.querySelector('textarea');
+    const grow = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+    ta.oninput = grow;
+    ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); panel.querySelector('form').requestSubmit(); } };
+    panel.querySelector('form').onsubmit = (e) => { e.preventDefault(); const v = ta.value; ta.value = ''; grow(); send(v); };
+    panel.querySelector('.ask-x').onclick = closeAssistant;
+    panel.querySelector('.ask-new').onclick = () => { convo = []; render(); ta.focus(); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel?.classList.contains('open') && !document.querySelector('#modal:not(.hidden)')) closeAssistant(); });
+    render(); firstTime();
+  }
+  void panel.offsetWidth; // let the closed position render first, so it slides in
+  panel.classList.add('open');
+  document.getElementById('ask-btn')?.classList.add('active');
+  const ta = panel.querySelector('textarea');
+  if (prefill) { ta.value = prefill; ta.dispatchEvent(new Event('input')); }
+  setTimeout(() => ta.focus(), 180);
+}
+
+export function closeAssistant() {
+  panel?.classList.remove('open');
+  document.getElementById('ask-btn')?.classList.remove('active');
+}
+export const toggleAssistant = () => (panel?.classList.contains('open') ? closeAssistant() : openAssistant());

@@ -31,9 +31,11 @@ contextBridge.exposeInMainWorld('fc', {
     state: () => ipcRenderer.invoke('release:state'),
     download: () => ipcRenderer.invoke('release:download'),
     install: () => ipcRenderer.invoke('release:install'),
+    update: () => ipcRenderer.invoke('release:update'),
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
     onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('release:state', h); return () => ipcRenderer.removeListener('release:state', h); },
   },
+  ai: { ask: (req) => ipcRenderer.invoke('ai:ask', req), status: () => ipcRenderer.invoke('ai:status') },
   epic: {
     state: () => ipcRenderer.invoke('epic:state'),
     login: () => ipcRenderer.invoke('epic:login'),
@@ -73,6 +75,13 @@ contextBridge.exposeInMainWorld('fc', {
   },
   onNav: (cb) => ipcRenderer.on('nav', (_e, page) => cb(page)),
   onRotation: (cb) => ipcRenderer.on('rotation', () => cb()),
+});
+
+// the updating window only
+contextBridge.exposeInMainWorld('updater', {
+  ready: () => ipcRenderer.invoke('updater:ready'),
+  act: (a) => ipcRenderer.invoke('updater:act', a),
+  onState: (cb) => ipcRenderer.on('updater:state', (_e, s) => cb(s)),
 });
 
 // setup window only (install / update / remove)

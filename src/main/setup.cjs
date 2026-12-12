@@ -9,6 +9,8 @@ const { spawn, execFile } = require('node:child_process');
 const { parseReg, uninstallEntry, removeScript, chosenDir } = require('./setup-lib.cjs');
 const G = require('./game.cjs');
 const createDatamine = require('./datamine.cjs');
+// loaded here, before asar reading is turned off below: nothing can be required from the app archive after that
+const updaterUi = require('./updater-ui.cjs');
 
 // Electron makes .asar archives look like folders to fs; the installer copies them as plain files.
 if (process.argv.includes('--setup') || process.argv.includes('--uninstall') || process.env.PORTABLE_EXECUTABLE_FILE) process.noAsar = true;
@@ -26,10 +28,13 @@ const startMenuDir = () => TEST ? path.join(TEST, 'shortcuts', 'StartMenu') : pa
 const dataDir = () => TEST ? path.join(TEST, 'userdata') : app.getPath('userData');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// Which mode this process runs in: 'install' for the downloaded exe, 'uninstall' for the installed copy run from Windows, else null.
+// Which mode this process runs in: 'install' for the downloaded exe, 'update' when a running Polaris started it to
+// update itself (newer builds pass --update; older ones leave the auto-update note), 'uninstall' for the installed copy
+// run from Windows, else null.
 function mode() {
   if (process.argv.includes('--uninstall')) return 'uninstall';
-  if (process.argv.includes('--setup')) return 'install';
+  if (process.argv.includes('--update')) return 'update';
+  if (process.argv.includes('--setup')) return readNote() ? 'update' : 'install';
   if (process.env.PORTABLE_EXECUTABLE_FILE && !isInstalledCopy()) return 'install';
   return null;
 }
@@ -74,10 +79,9 @@ function readStore() { try { return JSON.parse(fs.readFileSync(storeFile(), 'utf
 async function writeStore(patch) { const j = { ...readStore(), ...patch }; await fsp.mkdir(dataDir(), { recursive: true }); await fsp.writeFile(storeFile(), JSON.stringify(j, null, 2)); }
 
 // Started by Polaris itself for an update: the note names the version it downloaded and is good for a quarter of an hour.
-function autoUpdateNote() {
-  const f = path.join(dataDir(), 'updates', 'auto-update.json');
-  try { const n = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); return n.version === app.getVersion() && Date.now() - n.at < 15 * 60 * 1000; } catch { return false; }
-}
+const noteFile = () => path.join(dataDir(), 'updates', 'auto-update.json');
+function readNote() { try { const n = JSON.parse(fs.readFileSync(noteFile(), 'utf8').replace(/^\uFEFF/, '')); return n.version === app.getVersion() && Date.now() - n.at < 15 * 60 * 1000; } catch { return false; } }
+function autoUpdateNote() { const ok = readNote(); try { fs.unlinkSync(noteFile()); } catch { /* none */ } return ok; }
 async function info() {
   const ex = await installed();
   const files = await walk(sourceDir());
@@ -128,7 +132,7 @@ async function install(win, opts) {
   process.env.POLARIS_MAPMINE = path.join(dir, 'resources', 'mapmine');
   process.env.POLARIS_MM_SCRIPTS = path.join(dir, 'resources', 'mapmine', 'scripts');
   installedDir = dir;
-  return { dir, mine: await mineInfo() };
+  return { dir, mine: opts.update ? null : await mineInfo() };
 }
 
 // First read of the game files, live in the setup window. Same runner as the app, writing to the same data folder.
@@ -180,10 +184,48 @@ function launchInstalled(dir) {
   spawn(path.join(dir, exeName()), ['--welcome'], { detached: true, stdio: 'ignore', cwd: dir, env }).unref();
 }
 
+// Update mode: no installer screens, just the small updating window. It opens where the old app's one was, then takes
+// the single-instance lock (the running Polaris sees {setup:true} and closes), replaces the files and reopens Polaris.
+// The game files are not read here: the app does that on its own, in the background, never while Fortnite runs.
+const UPDATE_STEPS = { prepare: 'Closing old version', copy: 'Installing update', register: 'Finishing up', shortcuts: 'Finishing up', done: 'Finishing up' };
+const UPDATE_SUBS = { prepare: 'Waiting for it to close', register: 'Adding Polaris to Windows', shortcuts: 'Adding Polaris to Windows', done: 'Adding Polaris to Windows' };
+async function openUpdate() {
+  const ui = updaterUi;
+  const version = app.getVersion();
+  let busy = false, dir = null;
+  const go = async () => {
+    if (busy) return; busy = true; u.locked = true;
+    try {
+      const ex = await installed();
+      if (!ex) { busy = false; u.locked = false; open('install'); ui.close(); return; } // nothing to update: the normal setup
+      dir = ex.dir; autoUpdateNote();
+      const shell = { isDestroyed: () => false, webContents: { send: (_ch, p) => u.set({ phase: p.phase, title: UPDATE_STEPS[p.phase] || 'Installing update', sub: p.phase === 'copy' ? `${Math.round(p.pct)}%  ·  your data stays as it is` : UPDATE_SUBS[p.phase] || '', pct: p.phase === 'prepare' ? null : p.pct, version }) } };
+      await install(shell, { dir, desktop: ex.marker ? ex.marker.desktop !== false : true, startMenu: true, update: true });
+      u.set({ phase: 'launch', title: 'Starting Polaris', sub: `Welcome to ${version}`, pct: 100, version });
+      try { app.releaseSingleInstanceLock(); } catch { /* fine */ }
+      if (!TEST) launchInstalled(dir);
+      setTimeout(() => { u.locked = false; app.exit(0); }, 3500);
+    } catch (e) {
+      busy = false; u.locked = false;
+      const running = /still running/i.test(e.message);
+      u.set({ phase: 'error', error: true, title: 'Update didn’t finish', sub: running ? 'Polaris did not close in time. Close it from the tray and try again.' : e.message.replace(/^Error: /, '').slice(0, 160), version, actions: [['retry', 'Try again', true], ['open', 'Open Polaris']] });
+    }
+  };
+  const u = ui.open((a) => {
+    if (a === 'retry') return go();
+    if (a === 'open' && dir && !TEST && fs.existsSync(path.join(dir, exeName()))) { try { app.releaseSingleInstanceLock(); } catch { /* fine */ } launchInstalled(dir); }
+    app.exit(0);
+  });
+  await u.shown;
+  app.requestSingleInstanceLock({ setup: true });
+  go();
+}
+
 let win = null, installedDir = null;
 function open(m) {
   registerHandlers();
   if (TEST) app.setPath('userData', dataDir());
+  if (m === 'update') { openUpdate(); return null; }
   win = new BrowserWindow({
     width: 920, height: 600, resizable: false, maximizable: false, frame: false, show: false,
     backgroundColor: '#0b0e17', title: m === 'uninstall' ? 'Remove Polaris' : 'Polaris setup',

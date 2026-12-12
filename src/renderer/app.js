@@ -7,11 +7,13 @@ import { renderSettings } from './pages/settings.js';
 import { renderSprites } from './pages/sprites.js';
 import { renderInfinite } from './pages/infinite.js';
 import { renderUpdates } from './pages/updates.js';
+import { renderPasses } from './pages/passes.js';
 import { renderAccount, play } from './pages/account.js';
 import { wishlist } from './lib/wishlist.js';
+import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
@@ -107,21 +109,43 @@ export function paintRelease(s) {
   updBtn.title = ready ? `Polaris ${l.version} is ready to install` : busy ? `Downloading Polaris ${l.version}: ${d.pct}%` : `Polaris ${l.version} is out`;
   if (!updPop.classList.contains('hidden')) renderPop();
 }
+// release notes (markdown from GitHub) as plain HTML: headings, bullets, bold, code; links keep only their text
+function notesHtml(md) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+  let out = '', list = false;
+  for (const raw of String(md || '').split(/\r?\n/)) {
+    const line = raw.trim(), li = /^[-*] (.*)/.exec(line);
+    if (li) { if (!list) { out += '<ul>'; list = true; } out += `<li>${inline(li[1])}</li>`; continue; }
+    if (list) { out += '</ul>'; list = false; }
+    const h = /^#{1,4} (.*)/.exec(line);
+    if (h) out += `<h4>${inline(h[1])}</h4>`; else if (line) out += `<p>${inline(line)}</p>`;
+  }
+  return out + (list ? '</ul>' : '');
+}
+let notesOpen = false;
 function renderPop() {
   const l = rel.latest, d = rel.download;
   const ready = d && d.done, busy = d && d.active && !d.done, failed = d && d.error;
   const when = l.published ? new Date(l.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
   updPop.innerHTML = `<div class="up-h"><b>Polaris ${esc(l.version)}</b><span>${when ? esc(when) + ' · ' : ''}you have ${esc(l.current)}</span></div>
-    <div class="up-s">${ready ? 'Downloaded and ready. Installing takes about a minute and keeps everything you track.' : busy ? `Downloading… ${d.pct}% of ${fmtMB(d.total)}` : failed ? 'The download did not finish. Try again.' : `${fmtMB(l.size)} to download.`}</div>
+    <div class="up-s">${ready ? 'Ready to go. Polaris closes, updates and reopens in under a minute, and keeps everything you track.' : busy ? `Downloading in the background: ${d.pct}% of ${fmtMB(d.total)}. You can start the update now.` : failed ? 'The download stopped. Update now starts it again.' : `A ${fmtMB(l.size)} download. Polaris closes, updates and reopens on its own, and keeps everything you track.`}</div>
     ${busy ? `<div class="up-bar"><i style="width:${d.pct}%"></i></div>` : ''}
-    <div class="up-acts"><button class="button-grey" id="up-notes">What’s new</button>${ready ? '<button class="button up-go" id="up-install">Install and restart</button>' : busy ? '' : '<button class="button up-go" id="up-dl">Download</button>'}</div>`;
-  updPop.querySelector('#up-notes').onclick = () => window.fc.open(l.page);
-  const i = updPop.querySelector('#up-install'); if (i) i.onclick = async () => { i.disabled = true; i.textContent = 'Starting the installer…'; try { await window.fc.release.install(); } catch (e) { i.disabled = false; i.textContent = 'Install and restart'; toast('Could not start the installer. Download it again.'); } };
-  const g = updPop.querySelector('#up-dl'); if (g) g.onclick = () => { window.fc.release.download().catch(() => toast('Download failed. Check your connection and try again.')); renderPop(); };
+    ${notesOpen ? `<div class="up-notes">${notesHtml(l.notes) || '<p>No notes for this version.</p>'}</div>` : ''}
+    <div class="up-acts"><button class="button-grey" id="up-notes">${notesOpen ? 'Hide notes' : 'What’s new'}</button><button class="button up-go" id="up-go">Update now</button></div>`;
+  updPop.querySelector('#up-notes').onclick = (e) => { e.stopPropagation(); notesOpen = !notesOpen; renderPop(); };
+  updPop.querySelector('#up-go').onclick = async (e) => {
+    e.currentTarget.disabled = true; updPop.classList.add('hidden'); notesOpen = false;
+    try { await window.fc.release.update(); } catch { toast('Could not start the update. Try again.'); }
+  };
 }
 updBtn.onclick = (e) => { e.stopPropagation(); if (!rel?.latest?.newer) return; const open = updPop.classList.toggle('hidden'); if (!open) renderPop(); };
 document.addEventListener('click', (e) => { if (!updPop.contains(e.target)) updPop.classList.add('hidden'); });
 window.fc.release.state().then(paintRelease).catch(() => {});
+initAssistant(() => current);
+document.getElementById('ask-btn').onclick = toggleAssistant;
+// Ask appears once its server answers, and is checked again every half hour until it does
+const askCheck = () => window.fc.ai?.status?.().then((s) => { if (s?.ok) { document.getElementById('ask-btn').classList.remove('hidden'); clearInterval(askTimer); } }).catch(() => {});
+const askTimer = setInterval(askCheck, 30 * 60 * 1000); askCheck();
 window.fc.release.onState(paintRelease);
 
 // header: who is signed in, and Play

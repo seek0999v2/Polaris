@@ -1,4 +1,4 @@
-import { openModal, esc, toast } from '../app.js';
+import { openModal, closeModal, esc, toast } from '../app.js';
 import { rarityPill, fmtDate, fmtShopDate, daysAgo, vbucks } from './ui.js';
 import { wishlist } from './wishlist.js';
 import { lockerIds, ownsId } from './locker.js';
@@ -37,13 +37,18 @@ export async function showCosmetic(item, shopEntry = null) {
       <div class="fn-detail-type">${rarityPill(full)} ${esc(full.type?.displayValue || '')}${owned ? '<span class="d-owned">✓ In your locker</span>' : ''}</div>
       ${shopEntry ? `<div class="fn-item-price">${vbucks(shopEntry.finalPrice)}</div>` : ''}
       ${shopEntry?.outDate ? `<div><div class="fn-shop-text">Leaves the shop ${fmtShopDate(shopEntry.outDate)}</div></div>` : ''}
-      <div class="actions"><button class="button" id="d-wl">${wished ? '★ On your wishlist' : '☆ Add to wishlist'}</button></div>
+      <div class="actions"><button class="button" id="d-wl">${wished ? '★ On your wishlist' : '☆ Add to wishlist'}</button><button class="button-grey" id="d-ask" title="Ask the assistant about this item">Ask about this</button></div>
       ${full.description ? `<div class="fn-detail-desc grey">${esc(full.description)}</div>` : ''}
       <div id="d-styles">${stylesHtml(apiChannels, null, false)}</div>
       <div class="fn-detail-details"><table class="fn-detail-table">${rows.map(([k, v]) => `<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}</table></div>
       ${hist.length ? `<details class="hist"><summary>Shop history (${hist.length} days)</summary><div class="history">${[...hist].reverse().slice(0, 200).map(h => `<span>${fmtShopDate(h)}</span>`).join('')}</div></details>` : ''}
       <div class="id-line">ID: ${esc(full.id)}</div>
     </div></div></div>`);
+  card.querySelector('#d-ask').onclick = async () => {
+    const { openAssistant } = await import('./assistant.js');
+    closeModal();
+    openAssistant(`Tell me about ${full.name}${full.type?.displayValue ? ` (${full.type.displayValue})` : ''}: when it came out and how often it’s been in the shop.`);
+  };
   card.querySelector('#d-wl').onclick = async (e) => {
     const added = await wishlist.toggle(full);
     e.target.textContent = added ? '★ On your wishlist' : '☆ Add to wishlist';

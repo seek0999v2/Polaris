@@ -36,8 +36,20 @@
     updatesData: () => json('data/updates/updates.json').then(j => (j.mined = false, j)),
     datamine: { status: () => Promise.resolve({ game: null, exporter: false, installed: null, bundledBuild: '', mined: null, kinds: {}, auto: false, last: null, running: null, log: [] }), start: nope, cancel: nope, setAuto: nope, browseGame: nope, onProgress: noop, onLog: noop },
     epic: { state: () => Promise.resolve({ connected: false }), locker: () => Promise.resolve(null), onState: noop, sync: nope, login: nope, cancelLogin: nope, forget: nope, quests: nope, questNames: nope, career: nope, value: nope },
-    release: { state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, setAutoDownload: nope },
+    release: { state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, update: nope, setAutoDownload: nope },
     game: { running: () => Promise.resolve(false), play: nope },
+    // the assistant: same server as the app; the install ID is a random one kept in this browser
+    ai: {
+      status: () => Promise.resolve({ ok: false }), // Ask needs an Epic sign-in, which only the Windows app has
+      ask: async (req) => {
+        let install = localStorage.getItem(key('installId'));
+        if (!install) { install = crypto.randomUUID(); try { localStorage.setItem(key('installId'), install); } catch { /* private mode */ } }
+        try {
+          const r = await fetch('https://api.polaris.fm/v1/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ install, page: req.page, messages: req.messages }) });
+          return { status: r.status, ...(await r.json().catch(() => ({}))) };
+        } catch { return { status: 0, error: 'offline' }; }
+      },
+    },
     share: { render: nope, ready: noop, onPayload: noop, save: nope, saveAll: nope, copy: nope, reveal: nope },
     open: (url) => { try { const u = new URL(url); if (u.protocol === 'https:') window.open(u.href, '_blank', 'noopener'); } catch { /* ignore */ } return Promise.resolve(true); },
     onNav: noop, onRotation: noop, onDataChanged: noop,
