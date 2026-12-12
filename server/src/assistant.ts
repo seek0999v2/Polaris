@@ -130,7 +130,15 @@ const EPIC_URL = /^https:\/\/([a-z0-9-]+\.)*(fortnite\.com|epicgames\.com)\//i;
 
 export type Answer = { text: string; refused: boolean; empty: boolean; usage: Usage[]; sources: string[]; links: { title: string; url: string }[] };
 
-export async function answer(client: Anthropic, turns: Turn[], ctx: { base: string; today: string; page?: string }): Promise<Answer> {
+// what the person sees while a lookup runs (the progress line in the Ask panel)
+const STEP: Record<string, string> = {
+  item_shop: 'Checking today’s item shop', find_cosmetic: 'Looking up that cosmetic', search_cosmetics: 'Searching every cosmetic',
+  cosmetic_set: 'Looking up the set', battle_pass: 'Opening the pass', weapons: 'Reading weapon stats from the game files',
+  sprites: 'Checking the sprites', map: 'Searching the map', infinite: 'Reading the Infinite levels', patch_notes: 'Reading the patch notes',
+  news: 'Reading the lobby news', web_search: 'Searching Epic’s websites',
+};
+
+export async function answer(client: Anthropic, turns: Turn[], ctx: { base: string; today: string; page?: string; onStep?: (label: string) => void }): Promise<Answer> {
   const messages: Anthropic.Beta.BetaMessageParam[] = turns.map((t) => ({ role: t.role, content: t.content }));
   // what changes per request goes after the conversation, so the rules and tools above stay cached
   messages.push({ role: 'system', content: `Today is ${ctx.today} (UTC).${ctx.page ? ` The user has the ${ctx.page} page of Polaris open.` : ''}` } as unknown as Anthropic.Beta.BetaMessageParam);
@@ -152,7 +160,12 @@ export async function answer(client: Anthropic, turns: Turn[], ctx: { base: stri
   const searched = new Map<string, string>(); // the Epic pages its searches found, if it cites none
   for await (const m of runner) {
     usage.push(m.usage); last = m;
+    if (ctx.onStep && m.stop_reason === 'tool_use') {
+      const names = [...new Set((m.content as any[]).filter((b) => b.type === 'tool_use').map((b) => STEP[b.name] || 'Looking that up'))];
+      if (names.length) ctx.onStep(names.join(' · '));
+    }
     for (const b of m.content as any[]) {
+      if (b.type === 'server_tool_use' && ctx.onStep) ctx.onStep(STEP.web_search);
       if (b.type === 'server_tool_use') used.add("Epic's website");
       if (b.type === 'web_search_tool_result' && Array.isArray(b.content)) for (const r of b.content) if (r.url && EPIC_URL.test(r.url) && searched.size < 1) searched.set(r.url, r.title || r.url);
       for (const c of b.citations || []) if (c.url && EPIC_URL.test(c.url)) links.set(c.url, c.title || c.url);

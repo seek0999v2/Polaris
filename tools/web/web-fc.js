@@ -29,7 +29,7 @@
 
   // ---- Epic sign-in (see server/src/weblogin.ts)
   const EPIC_KEYS = ['epic', 'epic-locker', 'epic-quests', 'epic-career', 'aiPass'];
-  const listeners = new Set();
+  const listeners = new Set(), stepListeners = new Set();
   let login = null;
   const publicLogin = () => (login ? { code: login.code, url: login.url, expiresAt: login.expires, state: login.state } : null);
   const epicState = () => { const a = ls.get('epic'); return { connected: !!a, account: a, login: publicLogin(), syncing: login?.state === 'linking', web: true }; };
@@ -132,15 +132,34 @@
     // the assistant: the pass comes with the Epic sign-in above
     ai: {
       status: () => fetch(AI + '/v1/status').then((r) => r.json()).catch(() => ({ ok: false })),
+      onStep: (cb) => { stepListeners.add(cb); return () => stepListeners.delete(cb); },
       ask: async (req) => {
         if (!ls.get('epic')) return { status: 0, error: 'epic_sign_in' };
         const p = ls.get('aiPass') || {};
         if (!p.pass) return p.why ? { status: 403, error: 'not_eligible', why: p.why } : { status: 0, error: 'epic_sign_in' };
         if (Date.parse(p.expires) < Date.now() || p.install !== installId()) { ls.del('aiPass'); return { status: 401, error: 'epic_sign_in', again: true }; }
         try {
-          const r = await post('/v1/ask', { pass: p.pass, page: req.page, messages: req.messages });
+          const r = await post('/v1/ask', { pass: p.pass, page: req.page, messages: req.messages, stream: true });
           if (r.status === 401) { ls.del('aiPass'); return { status: 401, error: 'epic_sign_in', again: true }; }
-          return { status: r.status, ...(await r.json().catch(() => ({}))) };
+          if (!/ndjson/.test(r.headers.get('content-type') || '')) return { status: r.status, ...(await r.json().catch(() => ({}))) };
+          // progress lines while it works, then the answer
+          const reader = r.body.getReader(), dec = new TextDecoder();
+          let buf = '', final = null;
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let i;
+            while ((i = buf.indexOf('\n')) >= 0) {
+              const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+              if (!l) continue;
+              let o; try { o = JSON.parse(l); } catch { continue; }
+              if (o.done) final = o; else for (const cb of stepListeners) { try { cb(o); } catch { /* panel closed */ } }
+            }
+          }
+          if (!final) return { status: 0, error: 'offline' };
+          const { done, status, ...rest } = final;
+          return { status, ...rest };
         } catch { return { status: 0, error: 'offline' }; }
       },
     },

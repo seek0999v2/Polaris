@@ -1,7 +1,9 @@
 // api.polaris.fm
 //   POST /v1/auth    { install, code }  -> { pass, expires } | 403 { error: 'not_eligible', why }
 //                    code: a one-time Epic exchange code from the Polaris app; see epic.ts and trust.ts
-//   POST /v1/ask     { install, pass, page?, messages: [{ role, content, sig? }] } -> { reply, sig, blocked?, remaining }
+//   POST /v1/ask     { install, pass, page?, messages: [{ role, content, sig? }], stream? } -> { reply, sig, blocked?, remaining }
+//                    with stream: true, newline-delimited JSON: progress lines { step, label? } while it works, then the
+//                    same answer as one last line { done: true, status, ... }. The answer is checked whole before it is sent.
 //   GET  /v1/status  -> { ok, daily }
 //   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
 //   POST /v1/web/poll  { install, device }  -> 202 { pending } | { account, ask, athena, common_core }
@@ -49,7 +51,8 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown };
+type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown };
+type Step = { step: 'reading' | 'thinking' | 'tool' | 'checking'; label?: string };
 
 // The conversation as the client sends it: user turns as typed, assistant turns only if their signature checks out.
 export async function readTurns(body: Incoming, secret: string): Promise<Turn[] | string> {
@@ -144,51 +147,69 @@ export default {
     const remaining = lim.remaining - 1;
 
     const question = turns[turns.length - 1].content;
-    const refuse = async (b: Block) => json({ reply: REFUSALS[b], sig: await sign(env.SIGNING_SECRET, REFUSALS[b]), blocked: b, remaining }, 200, h);
 
-    // layer 1
-    if (quickCheck(question)) return refuse('cheats_exploits');
+    // everything from here can take a while: it returns the answer, and reports progress through emit as it goes
+    const work = async (emit: (s: Step) => void): Promise<[Record<string, unknown>, number]> => {
+      const refuse = async (b: Block): Promise<[Record<string, unknown>, number]> => [{ reply: REFUSALS[b], sig: await sign(env.SIGNING_SECRET, REFUSALS[b]), blocked: b, remaining }, 200];
 
-    // a repeat of a recent first question: the cached answer, at no cost
-    const single = turns.length === 1;
-    const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
-    const key = single && cache ? await cacheKey(page, question) : null;
-    if (key) {
-      const hit = await cache?.match(key).catch(() => undefined);
-      if (hit) {
-        const raw = await hit.text();
-        let c: { reply: string; sources?: string[]; links?: { title: string; url: string }[] };
-        try { c = JSON.parse(raw); } catch { c = { reply: raw }; }
-        return json({ ...c, sig: await sign(env.SIGNING_SECRET, c.reply), remaining, cached: true }, 200, h);
+      // layer 1
+      if (quickCheck(question)) return refuse('cheats_exploits');
+
+      // a repeat of a recent first question: the cached answer, at no cost
+      const single = turns.length === 1;
+      const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
+      const key = single && cache ? await cacheKey(page, question) : null;
+      if (key) {
+        const hit = await cache?.match(key).catch(() => undefined);
+        if (hit) {
+          const raw = await hit.text();
+          let c: { reply: string; sources?: string[]; links?: { title: string; url: string }[] };
+          try { c = JSON.parse(raw); } catch { c = { reply: raw }; }
+          return [{ ...c, sig: await sign(env.SIGNING_SECRET, c.reply), remaining, cached: true }, 200];
+        }
       }
-    }
 
-    const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
-    let usd = 0;
-    try {
-      // layer 2: judged with the recent turns, so a request spread over several messages is seen whole
-      const gate = await checkQuestion(client, turns.slice(-6));
-      usd += cost(GATE_MODEL, gate.usage);
-      if (gate.verdict !== 'allow') return refuse(gate.verdict);
+      const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
+      let usd = 0;
+      try {
+        emit({ step: 'reading' });
+        // layer 2: judged with the recent turns, so a request spread over several messages is seen whole
+        const gate = await checkQuestion(client, turns.slice(-6));
+        usd += cost(GATE_MODEL, gate.usage);
+        if (gate.verdict !== 'allow') return refuse(gate.verdict);
 
-      const a = await answer(client, turns, { base: env.DATA_BASE, today: now.toISOString().slice(0, 10), page });
-      usd += a.usage.reduce((n, u) => n + cost(MODEL, u), 0);
-      if (a.refused) return refuse('harmful');
-      if (a.empty) return refuse('unavailable');
+        emit({ step: 'thinking' });
+        const a = await answer(client, turns, { base: env.DATA_BASE, today: now.toISOString().slice(0, 10), page, onStep: (label) => emit({ step: 'tool', label }) });
+        usd += a.usage.reduce((n, u) => n + cost(MODEL, u), 0);
+        if (a.refused) return refuse('harmful');
+        if (a.empty) return refuse('unavailable');
 
-      // layer 3
-      const out = await checkReply(client, question, a.text);
-      usd += cost(GATE_MODEL, out.usage);
-      if (!out.ok) return refuse(out.problem === 'unchecked' ? 'unavailable' : out.problem === 'off_topic' ? 'off_topic' : out.problem === 'harmful' ? 'harmful' : out.problem === 'leaks_instructions' ? 'prompt_attack' : 'cheats_exploits');
+        // layer 3
+        emit({ step: 'checking' });
+        const out = await checkReply(client, question, a.text);
+        usd += cost(GATE_MODEL, out.usage);
+        if (!out.ok) return refuse(out.problem === 'unchecked' ? 'unavailable' : out.problem === 'off_topic' ? 'off_topic' : out.problem === 'harmful' ? 'harmful' : out.problem === 'leaks_instructions' ? 'prompt_attack' : 'cheats_exploits');
 
-      const body = { reply: a.text, sources: a.sources, links: a.links };
-      if (key && cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), { headers: { 'Cache-Control': `public, max-age=${CACHE_SECONDS}` } })).catch(() => {}));
-      return json({ ...body, sig: await sign(env.SIGNING_SECRET, a.text), remaining }, 200, h);
-    } catch (e) {
-      console.error('ask failed', e instanceof Error ? e.message : e);
-      return refuse('unavailable');
-    } finally {
-      await spend(env.LIMITS, now, usd);
-    }
+        const body = { reply: a.text, sources: a.sources, links: a.links };
+        if (key && cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), { headers: { 'Cache-Control': `public, max-age=${CACHE_SECONDS}` } })).catch(() => {}));
+        return [{ ...body, sig: await sign(env.SIGNING_SECRET, a.text), remaining }, 200];
+      } catch (e) {
+        console.error('ask failed', e instanceof Error ? e.message : e);
+        return refuse('unavailable');
+      } finally {
+        await spend(env.LIMITS, now, usd);
+      }
+    };
+
+    if (body.stream !== true) { const [b, s] = await work(() => {}); return json(b, s, h); }
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+    const w = writable.getWriter(), enc = new TextEncoder();
+    const line = (o: unknown) => w.write(enc.encode(JSON.stringify(o) + '\n')).catch(() => {});
+    ctx.waitUntil((async () => {
+      try { const [b, s] = await work((st) => { line(st); }); await line({ done: true, status: s, ...b }); }
+      catch { await line({ done: true, status: 503, error: 'unavailable' }); }
+      finally { await w.close().catch(() => {}); }
+    })());
+    return new Response(readable, { status: 200, headers: { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform', ...h } });
   },
 };

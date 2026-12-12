@@ -1335,6 +1335,16 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 .ask-src a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line); }
 .ask-src a:hover { color: var(--text); }
 .ask-msg.blocked, .ask-msg.note { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+/* what Ask is doing: finished steps fade back with a tick, the current one shimmers beside a turning star */
+.ask-work { align-self: flex-start; display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 2px; font-size: 13px; animation: ask-in .22s cubic-bezier(.2,.8,.2,1) both; }
+.ask-step { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ask-step svg { flex: none; width: 13px; height: 13px; }
+.ask-step.done { opacity: .6; } .ask-step.done svg { color: #4ade80; }
+.ask-step.now svg { fill: var(--text); animation: ask-spin 2.4s cubic-bezier(.45,.05,.55,.95) infinite; }
+.ask-step.now span { background: linear-gradient(90deg, var(--muted) 0%, var(--muted) 35%, var(--text) 50%, var(--muted) 65%, var(--muted) 100%); background-size: 250% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: ask-shimmer 1.8s linear infinite; }
+@keyframes ask-spin { to { transform: rotate(180deg); } }
+@keyframes ask-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@media (prefers-reduced-motion: reduce) { .ask-step.now svg, .ask-step.now span { animation: none; } .ask-step.now span { color: var(--text); background: none; } }
 .ask-msg.typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
 .ask-msg.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: ask-dot 1.1s ease-in-out infinite; }
 .ask-msg.typing i:nth-child(2) { animation-delay: .15s; } .ask-msg.typing i:nth-child(3) { animation-delay: .3s; }

@@ -4,6 +4,38 @@ import { esc } from '../app.js';
 
 const SUGGEST = ['What’s in the shop today?', 'Which sprites can I get right now?', 'Thunder Shotgun stats', 'When is Renegade Raider back?'];
 let panel = null, convo = [], busy = false, remaining = null, pageNow = () => '';
+// what Ask is doing right now, as the server reports it: each step it has finished, and the one it's on
+let steps = [];
+const STEP_TEXT = { reading: 'Reading your question', thinking: 'Thinking', checking: 'Double-checking the answer' };
+const stepText = (s) => (s.step === 'tool' ? s.label : STEP_TEXT[s.step]) || 'Working';
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ICON_STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l1.6 8 8 1.5-8 1.6-1.6 7.9-1.5-7.9-8-1.6 8-1.5z"/></svg>';
+const ICON_DONE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.2 4.2L19 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function working() {
+  const now = steps.length ? steps[steps.length - 1] : 'Sending';
+  return `<div class="ask-work" aria-label="${esc(now)}">${steps.slice(0, -1).slice(-3).map((s) => `<div class="ask-step done">${ICON_DONE}<span>${esc(s)}</span></div>`).join('')}<div class="ask-step now">${ICON_STAR}<span>${esc(now)}</span></div></div>`;
+}
+function paintWorking() {
+  const el = panel?.querySelector('.ask-work'); if (!el) return;
+  el.outerHTML = working();
+  const log = panel.querySelector('.ask-log'); log.scrollTop = log.scrollHeight;
+}
+// the checked answer arrives whole; it is shown word by word, quickly, then its sources
+function reveal(m) {
+  const bubbles = panel.querySelectorAll('.ask-msg.them'), el = bubbles[bubbles.length - 1], log = panel.querySelector('.ask-log');
+  const finish = () => { m.revealing = false; render(); };
+  if (!el || still()) { finish(); return; }
+  const words = m.content.split(/(\s+)/); let n = 0;
+  const per = Math.max(2, Math.ceil(words.length / 40));
+  const tick = () => {
+    if (!m.revealing) return;
+    n = Math.min(words.length, n + per);
+    el.innerHTML = format(words.slice(0, n).join(''));
+    log.scrollTop = log.scrollHeight;
+    if (n < words.length) setTimeout(tick, 16); else finish();
+  };
+  tick();
+}
 
 const ICON_SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
@@ -34,8 +66,8 @@ function render() {
   const log = panel.querySelector('.ask-log');
   log.innerHTML = convo.length ? convo.map((m) => m.role === 'user'
     ? `<div class="ask-msg me">${esc(m.content)}</div>`
-    : `<div class="ask-msg them${m.blocked ? ' blocked' : ''}${m.note ? ' note' : ''}">${format(m.content)}</div>${m.blocked || m.note ? '' : sources(m)}`).join('')
-    + (busy ? '<div class="ask-msg them typing" aria-label="Answering"><i></i><i></i><i></i></div>' : '')
+    : `<div class="ask-msg them${m.blocked ? ' blocked' : ''}${m.note ? ' note' : ''}">${m.revealing ? '' : format(m.content)}</div>${m.blocked || m.note || m.revealing ? '' : sources(m)}`).join('')
+    + (busy ? working() : '')
     : `<div class="ask-empty"><b>Ask about Fortnite</b><span>The shop, every cosmetic and pass, this season’s weapon stats, sprites, the map, Infinite and patch notes. Answered from the game files, the cosmetics catalogue and Epic’s own sites.</span>
        <div class="ask-sugg">${SUGGEST.map((s) => `<button class="ask-chip">${esc(s)}</button>`).join('')}</div></div>`;
   log.querySelectorAll('.ask-chip').forEach((b) => { b.onclick = () => send(b.textContent); });
@@ -49,11 +81,11 @@ async function send(text) {
   const q = String(text || '').trim().slice(0, 1500);
   if (!q || busy) return;
   convo.push({ role: 'user', content: q });
-  busy = true; render();
+  steps = []; busy = true; render();
   const r = await window.fc.ai.ask({ page: pageNow(), messages: convo.filter((m) => !m.note).map(({ role, content, sig }) => ({ role, content, sig })) });
   busy = false;
   if (typeof r.remaining === 'number') remaining = r.remaining;
-  if (r.reply) convo.push({ role: 'assistant', content: r.reply, sig: r.sig, blocked: !!r.blocked, sources: r.sources, links: r.links });
+  if (r.reply) { const m = { role: 'assistant', content: r.reply, sig: r.sig, blocked: !!r.blocked, sources: r.sources, links: r.links, revealing: true }; convo.push(m); render(); reveal(m); return; }
   else {
     const reset = r.resetsAt ? new Date(r.resetsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     const NOT_ELIGIBLE = {
@@ -86,7 +118,10 @@ async function firstTime() {
   n.querySelector('button').onclick = () => { n.hidden = true; window.fc.store.set('askNoticeSeen', true); panel.querySelector('textarea').focus(); };
 }
 
-export function initAssistant(getPage) { pageNow = getPage; }
+export function initAssistant(getPage) {
+  pageNow = getPage;
+  window.fc.ai.onStep?.((s) => { if (!busy) return; const text = stepText(s); if (steps[steps.length - 1] !== text) steps.push(text); paintWorking(); });
+}
 
 export function openAssistant(prefill = '') {
   if (!panel) {

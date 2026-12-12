@@ -35,7 +35,7 @@ contextBridge.exposeInMainWorld('fc', {
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
     onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('release:state', h); return () => ipcRenderer.removeListener('release:state', h); },
   },
-  ai: { ask: (req) => ipcRenderer.invoke('ai:ask', req), status: () => ipcRenderer.invoke('ai:status') },
+  ai: { ask: (req) => ipcRenderer.invoke('ai:ask', req), status: () => ipcRenderer.invoke('ai:status'), onStep: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('ai:step', h); return () => ipcRenderer.removeListener('ai:step', h); } },
   epic: {
     state: () => ipcRenderer.invoke('epic:state'),
     login: () => ipcRenderer.invoke('epic:login'),

@@ -381,6 +381,28 @@ const aiPost = async (pathName, body) => {
   const r = await fetch(AI_BASE + pathName, { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Polaris/' + app.getVersion() }, body: JSON.stringify(body), signal: AbortSignal.timeout(90_000) });
   return { status: r.status, ...(await r.json().catch(() => ({}))) };
 };
+// A question, with progress: the server sends a line per step while it works, then the answer; each step goes to the panel
+const aiAsk = async (body, onStep) => {
+  const r = await fetch(AI_BASE + '/v1/ask', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Polaris/' + app.getVersion() }, body: JSON.stringify({ ...body, stream: true }), signal: AbortSignal.timeout(120_000) });
+  if (!/ndjson/.test(r.headers.get('content-type') || '')) return { status: r.status, ...(await r.json().catch(() => ({}))) };
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  let buf = '', final = null;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (!l) continue;
+      let o; try { o = JSON.parse(l); } catch { continue; }
+      if (o.done) final = o; else onStep(o);
+    }
+  }
+  if (!final) return { status: 0, error: 'offline' };
+  const { done, status, ...rest } = final;
+  return { status, ...rest };
+};
 // Ask is for established Fortnite players: once a week the app proves the signed-in Epic account to the server with a
 // one-time exchange code, and gets a pass back. The pass is kept here; the exchange code is used once and gone.
 async function aiPass(install, fresh = false) {
@@ -398,7 +420,8 @@ ipcMain.handle('ai:status', async () => {
   try { const r = await fetch(AI_BASE + '/v1/status', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(8000) }); return r.ok ? await r.json() : { ok: false }; }
   catch { return { ok: false }; }
 });
-ipcMain.handle('ai:ask', async (_e, req) => {
+ipcMain.handle('ai:ask', async (e, req) => {
+  const step = (s) => { try { e.sender.send('ai:step', s); } catch { /* window gone */ } };
   let install = get('installId', null);
   if (!install) { install = require('node:crypto').randomUUID(); set('installId', install); }
   const messages = Array.isArray(req?.messages) ? req.messages.slice(-12).map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '').slice(0, 1500), ...(m.sig ? { sig: String(m.sig) } : {}) })) : [];
@@ -406,8 +429,8 @@ ipcMain.handle('ai:ask', async (_e, req) => {
     let p = await aiPass(install);
     if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why };
     const page = typeof req?.page === 'string' ? req.page : undefined;
-    let r = await aiPost('/v1/ask', { install, pass: p.pass, page, messages });
-    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why }; r = await aiPost('/v1/ask', { install, pass: p.pass, page, messages }); }
+    let r = await aiAsk({ install, pass: p.pass, page, messages }, step);
+    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why }; r = await aiAsk({ install, pass: p.pass, page, messages }, step); }
     return r;
   } catch (e) { return { status: 0, error: 'offline' }; }
 });
