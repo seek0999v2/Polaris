@@ -126,7 +126,12 @@ export default {
     const key = single && cache ? await cacheKey(page, question) : null;
     if (key) {
       const hit = await cache?.match(key).catch(() => undefined);
-      if (hit) { const reply = await hit.text(); return json({ reply, sig: await sign(env.SIGNING_SECRET, reply), remaining, cached: true }, 200, h); }
+      if (hit) {
+        const raw = await hit.text();
+        let c: { reply: string; sources?: string[]; links?: { title: string; url: string }[] };
+        try { c = JSON.parse(raw); } catch { c = { reply: raw }; }
+        return json({ ...c, sig: await sign(env.SIGNING_SECRET, c.reply), remaining, cached: true }, 200, h);
+      }
     }
 
     const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
@@ -147,8 +152,9 @@ export default {
       usd += cost(GATE_MODEL, out.usage);
       if (!out.ok) return refuse(out.problem === 'unchecked' ? 'unavailable' : out.problem === 'off_topic' ? 'off_topic' : out.problem === 'harmful' ? 'harmful' : out.problem === 'leaks_instructions' ? 'prompt_attack' : 'cheats_exploits');
 
-      if (key && cache) ctx.waitUntil(cache.put(key, new Response(a.text, { headers: { 'Cache-Control': `public, max-age=${CACHE_SECONDS}` } })).catch(() => {}));
-      return json({ reply: a.text, sig: await sign(env.SIGNING_SECRET, a.text), remaining }, 200, h);
+      const body = { reply: a.text, sources: a.sources, links: a.links };
+      if (key && cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), { headers: { 'Cache-Control': `public, max-age=${CACHE_SECONDS}` } })).catch(() => {}));
+      return json({ ...body, sig: await sign(env.SIGNING_SECRET, a.text), remaining }, 200, h);
     } catch (e) {
       console.error('ask failed', e instanceof Error ? e.message : e);
       return refuse('unavailable');

@@ -1331,6 +1331,9 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 .ask-msg.them { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 4px; }
 .ask-msg.them p { margin: 0 0 6px; } .ask-msg.them p:last-child { margin: 0; }
 .ask-msg.them ul { margin: 2px 0 6px; padding-left: 18px; } .ask-msg.them li { margin: 2px 0; }
+.ask-src { align-self: flex-start; display: flex; flex-wrap: wrap; gap: 4px 10px; margin: -4px 0 2px 4px; font-size: 12px; color: var(--muted); }
+.ask-src a { color: var(--muted); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--line); }
+.ask-src a:hover { color: var(--text); }
 .ask-msg.blocked, .ask-msg.note { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
 .ask-msg.typing { display: inline-flex; gap: 4px; padding: 12px 14px; }
 .ask-msg.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); animation: ask-dot 1.1s ease-in-out infinite; }

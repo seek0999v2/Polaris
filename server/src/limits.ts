@@ -5,6 +5,7 @@
 import type { Usage } from './guard.ts';
 
 // $ per million tokens: [input, output]. Cache writes cost 1.25 × input, cache reads 0.1 × input (0.05 × on Opus 5.5).
+// Web searches (Epic's sites only) are $10 per 1,000.
 const PRICE: Record<string, { in: number; out: number; read: number }> = {
   'claude-opus-5-5': { in: 4, out: 20, read: 0.2 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5, read: 0.01 },
@@ -12,7 +13,8 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
 export function cost(model: string, u?: Usage): number {
   if (!u) return 0;
   const p = PRICE[model]; if (!p) return 0;
-  return (u.input_tokens * p.in + (u.cache_creation_input_tokens || 0) * p.in * 1.25 + (u.cache_read_input_tokens || 0) * p.read + u.output_tokens * p.out) / 1e6;
+  return (u.input_tokens * p.in + (u.cache_creation_input_tokens || 0) * p.in * 1.25 + (u.cache_read_input_tokens || 0) * p.read + u.output_tokens * p.out) / 1e6
+    + (u.server_tool_use?.web_search_requests || 0) * 0.01;
 }
 
 export async function hash(salt: string, value: string): Promise<string> {

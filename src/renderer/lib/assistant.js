@@ -2,7 +2,7 @@
 // The conversation lives in memory for this session only; nothing is saved on this PC or on the server.
 import { esc } from '../app.js';
 
-const SUGGEST = ['What’s in the shop today?', 'Which sprites can I get right now?', 'Where are the sprite chests?', 'What changed in the last hotfix?'];
+const SUGGEST = ['What’s in the shop today?', 'Which sprites can I get right now?', 'Thunder Shotgun stats', 'When is Renegade Raider back?'];
 let panel = null, convo = [], busy = false, remaining = null, pageNow = () => '';
 
 const ICON_SEND = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14m0 0-6-6m6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -21,13 +21,22 @@ function format(text) {
   return out.map((x) => (Array.isArray(x) ? `<ul>${x.join('')}</ul>` : x)).join('');
 }
 
+// where an answer came from: Polaris's data by kind, and any Epic pages it used (only ever fortnite.com or epicgames.com)
+const EPIC = /^https:\/\/([a-z0-9-]+\.)*(fortnite\.com|epicgames\.com)\//i;
+function sources(m) {
+  const kinds = (m.sources || []).filter((s) => typeof s === 'string').slice(0, 4);
+  const links = (m.links || []).filter((l) => l && EPIC.test(String(l.url))).slice(0, 3);
+  if (!kinds.length && !links.length) return '';
+  return `<div class="ask-src">${kinds.length ? `<span>From ${kinds.map(esc).join(', ')}</span>` : ''}${links.map((l) => `<a href="${esc(l.url)}" target="_blank" rel="noopener" title="${esc(l.url)}">${esc(String(l.title || 'Epic').slice(0, 60))} ↗</a>`).join('')}</div>`;
+}
+
 function render() {
   const log = panel.querySelector('.ask-log');
   log.innerHTML = convo.length ? convo.map((m) => m.role === 'user'
     ? `<div class="ask-msg me">${esc(m.content)}</div>`
-    : `<div class="ask-msg them${m.blocked ? ' blocked' : ''}${m.note ? ' note' : ''}">${format(m.content)}</div>`).join('')
+    : `<div class="ask-msg them${m.blocked ? ' blocked' : ''}${m.note ? ' note' : ''}">${format(m.content)}</div>${m.blocked || m.note ? '' : sources(m)}`).join('')
     + (busy ? '<div class="ask-msg them typing" aria-label="Answering"><i></i><i></i><i></i></div>' : '')
-    : `<div class="ask-empty"><b>Ask about Fortnite</b><span>The shop, items, sprites, the map, Infinite and patch notes, answered from Polaris’s own data.</span>
+    : `<div class="ask-empty"><b>Ask about Fortnite</b><span>The shop, every cosmetic and pass, this season’s weapon stats, sprites, the map, Infinite and patch notes. Answered from the game files, the cosmetics catalogue and Epic’s own sites.</span>
        <div class="ask-sugg">${SUGGEST.map((s) => `<button class="ask-chip">${esc(s)}</button>`).join('')}</div></div>`;
   log.querySelectorAll('.ask-chip').forEach((b) => { b.onclick = () => send(b.textContent); });
   log.scrollTop = log.scrollHeight;
@@ -44,7 +53,7 @@ async function send(text) {
   const r = await window.fc.ai.ask({ page: pageNow(), messages: convo.filter((m) => !m.note).map(({ role, content, sig }) => ({ role, content, sig })) });
   busy = false;
   if (typeof r.remaining === 'number') remaining = r.remaining;
-  if (r.reply) convo.push({ role: 'assistant', content: r.reply, sig: r.sig, blocked: !!r.blocked });
+  if (r.reply) convo.push({ role: 'assistant', content: r.reply, sig: r.sig, blocked: !!r.blocked, sources: r.sources, links: r.links });
   else {
     const reset = r.resetsAt ? new Date(r.resetsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '';
     const NOT_ELIGIBLE = {

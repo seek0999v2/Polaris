@@ -59,7 +59,12 @@ for (const p of appFiles.filter(p => p.endsWith('.js'))) {
 // 2. the game data that ships with the release
 const DATA = path.join(OUT, 'data');
 rm(DATA);
-for (const kind of ['map', 'sprites', 'infinite', 'updates']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
+for (const kind of ['map', 'sprites', 'infinite', 'updates', 'weapons']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
+// Ask's lookup indexes over the full cosmetics catalogue (sets, every pass's rewards): built fresh with every site build
+{
+  const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'build-ai-index.mjs'), path.join(DATA, 'ai')], { stdio: 'inherit' });
+  if (r.status !== 0) console.warn('ai index: not built this time (fortnite-api unreachable?); Ask says it cannot look up sets and passes until the next build');
+}
 
 // 3. the page itself
 const build = (JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'map', 'markers.json'), 'utf8')).build || '').match(/Release-(\d+\.\d+)/)?.[1];

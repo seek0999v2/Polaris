@@ -125,3 +125,127 @@ export async function patches(base: string, version = '', limit = 3): Promise<st
     return `${e.kind === 'hotfix' ? 'Hotfix' : 'Update'} ${e.version} on ${day(e.date)} · changes: ${counts}${w ? `\n${w}` : ''}`;
   }).join('\n\n'));
 }
+
+// ---------- deeper cosmetics lookups ----------
+// shop history in numbers: how often, first and last time, days since, and the usual wait between appearances
+export function shopStats(hist: string[], now = Date.now()): string {
+  if (!hist?.length) return 'never in the item shop';
+  const days = [...new Set(hist.map((d) => d.slice(0, 10)))].sort();
+  const t = days.map((d) => Date.parse(d + 'T00:00:00Z'));
+  const runs: number[] = []; // gaps between separate visits (consecutive days are one visit)
+  for (let i = 1; i < t.length; i++) { const g = (t[i] - t[i - 1]) / 86400_000; if (g > 1) runs.push(g); }
+  const since = Math.floor((now - t[t.length - 1]) / 86400_000);
+  const median = runs.length ? runs.sort((a, b) => a - b)[Math.floor(runs.length / 2)] : null;
+  return `in the item shop on ${days.length} day${days.length === 1 ? '' : 's'} (${runs.length + 1} separate visit${runs.length ? 's' : ''}), first ${days[0]}, last ${days[days.length - 1]} (${since === 0 ? 'in the shop today' : since + ' days ago'})${median ? `, usually back after about ${Math.round(median)} days` : ''}`;
+}
+
+const SOURCE = (c: any) => {
+  const t = (c.gameplayTags || []).join(' ');
+  const bp = /Cosmetics\.Source\.Season(\d+)\.BattlePass(\.\w+)*/.exec(t);
+  if (bp) return `Battle Pass, season ${bp[1]}${/\.Free/.test(bp[0]) ? ' (free)' : /Additional/.test(bp[0]) ? ' (bonus reward)' : ''}`;
+  if (/Source\.SparksPass/.test(t)) return 'Music Pass';
+  if (/Source\.ItemShop/.test(t)) return 'Item shop';
+  return sourceTag(t) || 'not recorded';
+};
+const sourceTag = (t: string): string => {
+  const m = /Cosmetics\.Source\.([\w.]+)/.exec(t); if (!m) return '';
+  const WORDS: Record<string, string> = { RMT: 'Real-money pack', VMT: 'V-Bucks pack', FNCS: 'FNCS reward', CompReward: 'Competitive reward', QuestReward: 'Quest reward', Promo: 'Promotion', CrewPack: 'Fortnite Crew', FirstWin: 'First win', DefaultItem: 'Default item', Levelup: 'Level up', LevelUp: 'Level up', SparksPass: 'Music Pass', Granted: 'Granted', StarterPack: 'Starter pack', STWStarterPack: 'Save the World starter pack' };
+  const parts = m[1].split('.');
+  const season = parts.map((p) => /^Season(\d+)$/.exec(p)?.[1]).find(Boolean);
+  const rest = parts.filter((p) => !/^Season\d+$/.test(p)).map((p) => WORDS[p] || p.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/([A-Za-z])(\d)/g, '$1 $2')).join(', ');
+  return [rest || 'Season', season ? `season ${season}` : ''].filter(Boolean).join(', ');
+};
+
+export function describeCosmetic(c: any, now = Date.now()): string {
+  const styles = (c.variants || []).reduce((n: number, v: any) => n + (v.options?.length || 0), 0);
+  return [
+    `${c.name} · ${c.type?.displayValue || '?'} · ${c.series?.value || c.rarity?.displayValue || '?'}${c.set?.value ? ` · set "${c.set.value}"` : ''}`,
+    c.description ? `"${c.description}"` : '',
+    c.introduction?.text || '',
+    `how it was obtained: ${SOURCE(c)}`,
+    styles ? `${styles} style options` : '',
+    c.added ? `added to the game files ${day(c.added)}` : '',
+    shopStats(c.shopHistory || [], now),
+  ].filter(Boolean).join('\n  ');
+}
+
+export async function cosmeticDetails(name: string): Promise<string> {
+  const q = encodeURIComponent(name.slice(0, 60));
+  let list: any[] = [];
+  try { const j = await getJson(`${FN_API}/v2/cosmetics/br/search/all?name=${q}&matchMethod=contains&responseFlags=6`, 3600); list = j?.data || []; }
+  catch (e) { if (!/404/.test(String(e))) throw e; }
+  if (!list.length) return `No cosmetic found named like "${name}".`;
+  const exact = list.filter((c) => norm(c.name) === norm(name));
+  return clip((exact.length ? exact : list).slice(0, 8).map((c) => describeCosmetic(c)).join('\n'));
+}
+
+// filtered search over the catalogue (fortnite-api does the filtering)
+export async function cosmeticSearch(f: { type?: string; rarity?: string; chapter?: string; season?: string; name?: string }): Promise<string> {
+  const p = new URLSearchParams({ responseFlags: '4' });
+  if (f.name) { p.set('name', f.name.slice(0, 60)); p.set('matchMethod', 'contains'); }
+  if (f.type) p.set('type', f.type);
+  if (f.rarity) p.set('rarity', f.rarity);
+  if (f.chapter) p.set('introductionChapter', f.chapter);
+  if (f.season) p.set('introductionSeason', f.season);
+  let list: any[] = [];
+  try { const j = await getJson(`${FN_API}/v2/cosmetics/br/search/all?${p}`, 3600); list = j?.data || []; }
+  catch (e) { if (!/404/.test(String(e))) throw e; }
+  if (!list.length) return 'No cosmetics match.';
+  const byType = new Map<string, string[]>();
+  for (const c of list) { const k = c.type?.displayValue || 'Other'; byType.set(k, [...(byType.get(k) || []), `${c.name} (${c.series?.value || c.rarity?.displayValue || '?'})`]); }
+  return clip(`${list.length} match${list.length === 1 ? '' : 'es'}.\n` + [...byType].map(([k, v]) => `${k} (${v.length}): ${v.slice(0, 40).join(', ')}${v.length > 40 ? ', …' : ''}`).join('\n'));
+}
+
+export async function cosmeticSet(base: string, name: string): Promise<string> {
+  let names: string[] = [];
+  try { names = await getJson(`${base}/ai/sets/names.json`, 3600); } catch { return 'The set index is not available right now.'; }
+  const words = (s: string) => norm(s).replace(/'s\b/g, '').split(/[^a-z0-9]+/).filter((w) => w && w !== 'the' && w !== 'set').map((w) => w.replace(/s$/, ''));
+  const q = words(name);
+  if (!q.length) return 'Which set?';
+  // the exact set first, then sets with every word asked for, then sets sharing a word
+  const ranked = names.map((s) => { const w = words(s); const hit = q.filter((x) => w.includes(x)).length; return { s, score: w.join(' ') === q.join(' ') ? 99 : hit === q.length ? 50 + hit - w.length / 100 : hit }; })
+    .filter((x) => x.score > 0).sort((x, y) => y.score - x.score);
+  if (!ranked.length) return `No set named like "${name}".`;
+  const pick = ranked[0].score >= 99 ? ranked.slice(0, 1) : ranked.filter((x) => x.score >= (ranked[0].score >= 50 ? 50 : 1)).slice(0, 4);
+  const out: string[] = [];
+  for (const { s } of pick) {
+    const k = /^[a-z]/i.test(s) ? s[0].toLowerCase() : '0';
+    const shard: Record<string, any[]> = await getJson(`${base}/ai/sets/${k}.json`, 3600);
+    const items = shard[s] || [];
+    out.push(`Set "${s}" (${items.length} items):\n` + items.map((i: any) => `  ${i.name} · ${i.type} · ${i.rarity}${i.intro ? ` · ${i.intro}` : ''}${i.source ? ` · ${i.source}` : ''}`).join('\n'));
+  }
+  const more = ranked.length - pick.length;
+  return clip(out.join('\n') + (more > 0 ? `\nOther sets with a similar name: ${ranked.slice(pick.length, pick.length + 8).map((x) => x.s).join(', ')}` : ''));
+}
+
+export async function battlePass(base: string, o: { season?: number; chapter?: number; chapterSeason?: string; family?: string }): Promise<string> {
+  let index: any[] = [];
+  try { index = await getJson(`${base}/ai/passes/index.json`, 3600); } catch { return 'The pass index is not available right now.'; }
+  const fam = o.family === 'music' ? 'music' : 'battle';
+  let pick = index.filter((p) => p.family === fam);
+  if (o.season) pick = pick.filter((p) => p.season === o.season);
+  else if (o.chapter) pick = pick.filter((p) => norm(p.title).startsWith(norm(`chapter ${o.chapter} season ${o.chapterSeason || ''}`).trim()));
+  if (!pick.length) return `No ${fam === 'music' ? 'Music Pass' : 'Battle Pass'} like that. Known: ${index.filter((p) => p.family === fam).map((p) => `${p.title} (season ${p.season})`).join(', ')}.`;
+  if (pick.length > 1) return clip(`Several match: ${pick.map((p) => `${p.title} (season ${p.season}, ${p.rewards} rewards)`).join('; ')}. Ask for one.`);
+  const p = await getJson(`${base}/ai/passes/${pick[0].key}.json`, 3600);
+  const tiers = new Map<string, string[]>();
+  for (const r of p.rewards) tiers.set(r.tier, [...(tiers.get(r.tier) || []), `${r.name} (${r.type}, ${r.rarity})`]);
+  return clip(`${p.title} · ${p.sub} · ${p.rewards.length} rewards.${p.note ? ' ' + p.note : ''}\n` + [...tiers].map(([t, v]) => `${t === 'pass' ? 'Paid pass' : t === 'free' ? 'Free' : 'Bonus rewards'}: ${v.join(', ')}`).join('\n'));
+}
+
+// ---------- weapons ----------
+export async function weapons(base: string, name = '', kind = ''): Promise<string> {
+  const d = await getJson(`${base}/weapons/weapons.json`, 3600);
+  const list = (d.weapons || []).filter((w: any) => matches(`${w.name} ${w.family} ${w.rarities.map((r: any) => r.name).join(' ')}`, name) && matches(w.class, kind));
+  if (!list.length) return `No weapon like that in this season's stat table. Weapons: ${(d.weapons || []).map((w: any) => w.name).join(', ')}.`;
+  const row = (r: any) => `${r.rarity}${r.name && r.rarity === 'Mythic' ? ` (${r.name})` : ''}: ${r.damage}${r.pellets > 1 ? ` x ${r.pellets} pellets` : ''} damage, headshot x${r.headshotMultiplier} (${r.headshotDamage}${r.pellets > 1 ? ' a pellet' : ''}), ${r.fireRate}/s, mag ${r.magazine}, reload from empty ${r.reloadSeconds}s${r.reloadShellsAtATime ? ` (${r.reloadShellsAtATime} shell${r.reloadShellsAtATime > 1 ? 's' : ''} at a time)` : ''},${r.maxDamagePerShot ? ` one shot can do at most ${r.maxDamagePerShot} (all pellets and headshots together),` : ''} buildings ${r.structureDamage}, body DPS about ${r.bodyDpsApprox}`;
+  return clip(`This season's weapon stats from the game files (${d.build || 'current build'}). ${d.notes}\n` + list.slice(0, 6).map((w: any) => `${w.name} (${w.class}):\n  ` + w.rarities.map(row).join('\n  ')).join('\n'));
+}
+
+// ---------- in-game news ----------
+export async function news(): Promise<string> {
+  const j = await getJson(`${FN_API}/v2/news/br`, 900);
+  const m = j?.data?.motds || [];
+  if (!m.length) return 'No news in the game right now.';
+  return clip(`In-game news (Battle Royale), as of ${day(j?.data?.date)}:\n` + m.map((x: any) => `- ${x.title}: ${x.body || ''}`).join('\n'));
+}
