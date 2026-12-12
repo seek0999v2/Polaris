@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('fc', {
     locker: () => ipcRenderer.invoke('epic:locker'),
     quests: () => ipcRenderer.invoke('epic:quests'),
     career: () => ipcRenderer.invoke('epic:career'),
+    value: () => ipcRenderer.invoke('epic:value'),
     questNames: () => ipcRenderer.invoke('epic:questNames'),
     onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('epic:state', h); return () => ipcRenderer.removeListener('epic:state', h); },
   },

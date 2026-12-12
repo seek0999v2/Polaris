@@ -12,6 +12,8 @@ const FORTNITE = 'https://fortnite-public-service-prod11.ol.epicgames.com';
 const LOGIN_CLIENT = { id: '98f7e42c2e3a4f86a74eb43fbb41ed39', secret: '0a2449a2-001a-451e-afec-3e812901c4d7' }; // device-code sign-in
 const DATA_CLIENT = { id: '3f69e56c7649492c8cc29f1af08a8a12', secret: 'b51ee9cb12234f50a69efa67ef53812e' }; // profile reads
 const PROFILES = ['athena', 'collections', 'common_core'];
+const STORE_OFFERS = 'https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/fn/bulk/offers';
+const COSMETIC = /^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)|CosmeticShoes)$/i;
 const HOUR = 60 * 60 * 1000;
 const basic = (c) => 'basic ' + Buffer.from(`${c.id}:${c.secret}`).toString('base64');
 const form = (o) => Object.entries(o).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&');
@@ -148,6 +150,7 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta }));
       await fsp.writeFile(path.join(dir(), 'quests.json'), JSON.stringify({ at: Date.now(), ...summary.questInfo }));
       await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career }));
+      try { await fsp.writeFile(path.join(dir(), 'value.json'), JSON.stringify(await lockerValue(profiles, s, summary))); } catch (err) { log('value', err.code || err.message); }
       const pub = { accountId: s.accountId, displayName: s.displayName, since: (get('epic', {}) || {}).since || null, lastSync: new Date().toISOString(), reason, level: summary.level, seasonLevel: summary.seasonLevel, vbucks: summary.vbucks, lockerCount: summary.locker.length, lifetimeWins: summary.lifetimeWins, bookLevel: summary.bookLevel, season: summary.season, crewUntil: summary.crew, questsActive: summary.questInfo.quests.filter(q => q.state === 'Active').length, sprites: summary.sprites, spriteCandidates: summary.spriteCandidates };
       set('epic', pub);
       push();
@@ -200,6 +203,98 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
   }
   const compact = (a) => { if (!a) return undefined; const o = {}; for (const [k, v] of Object.entries(a)) { if (['item_seen', 'favorite', 'archived'].includes(k)) continue; o[k] = typeof v === 'object' ? JSON.stringify(v).slice(0, 600) : v; } return o; };
   const trim = (c) => { const o = {}; for (const [k, v] of Object.entries(c)) o[k] = Array.isArray(v) ? { count: v.length, sample: v.slice(0, 12) } : v; return o; };
+  // ---- locker value: what the account paid, from Epic's own purchase records. V-Bucks are exact; real money is
+  // priced from the Epic Games Store for the account's country, at today's prices, since Epic keeps no amounts.
+  async function lockerValue(profiles, s, summary) {
+    const cc = profiles.common_core?.stats?.attributes || {};
+    const lockerSet = new Set(summary.locker);
+    const cos = (loot) => (loot || []).filter(r => COSMETIC.test(String(r.itemType || '').split(':')[0])).map(r => String(r.itemType).split(':')[1].toLowerCase());
+    const all = cc.mtx_purchase_history?.purchases || [];
+    const kept = all.filter(p => !p.refundDate);
+    const paid = kept.filter(p => p.totalMtxPaid > 0);
+    const free = kept.filter(p => !p.totalMtxPaid && cos(p.lootResult).length);
+    const dates = kept.map(p => p.purchaseDate).filter(Boolean).sort();
+    const vbIds = new Set(paid.flatMap(p => cos(p.lootResult)).filter(id => lockerSet.has(id)));
+    const freeIds = new Set(free.flatMap(p => cos(p.lootResult)).filter(id => lockerSet.has(id) && !vbIds.has(id)));
+    const biggest = paid.map(p => ({ ids: cos(p.lootResult), paid: p.totalMtxPaid, date: p.purchaseDate })).filter(p => p.ids.length).sort((x, y) => y.paid - x.paid).slice(0, 24);
+
+    // real money: group the purchases by what was bought
+    const rmt = cc.rmt_purchase_history?.purchases || [];
+    const groups = new Map();
+    for (const p of rmt) {
+      const ids = cos(p.lootResult);
+      const vb = (p.lootResult || []).filter(r => /^Currency:MtxPurchased$/i.test(r.itemType)).reduce((n, r) => n + (r.quantity || 0), 0);
+      const key = p.fulfillmentId || ids.join(',') || 'vb' + vb;
+      const g = groups.get(key) || { fid: p.fulfillmentId || null, ids, vb, count: 0, last: null };
+      g.count++; if (!g.last || p.purchaseDate > g.last) g.last = p.purchaseDate;
+      groups.set(key, g);
+    }
+    const rmIds = new Set([...groups.values()].flatMap(g => g.ids).filter(id => lockerSet.has(id) && !vbIds.has(id)));
+    let country = null, priced = {};
+    if (groups.size) {
+      try {
+        const acc = await request('GET', `${ACCOUNT}/account/api/public/account/${s.accountId}`, { headers: { Authorization: 'bearer ' + s.token, ua } });
+        country = acc.country || null;
+      } catch (err) { log('country', err.code || err.message); }
+      try { priced = await storePrices(s, [...groups.values()], country || 'US'); } catch (err) { log('prices', err.code || err.message); }
+    }
+    const bundles = [], packs = [], unpriced = [];
+    let total = 0, currency = null;
+    for (const g of groups.values()) {
+      const p = priced[g.fid] || (!g.ids.length && g.vb ? priced['vb' + g.vb] : null);
+      if (p) { currency = currency || p.currency; total += p.price * g.count; }
+      const row = { title: p?.title || null, price: p ? p.price : null, currency: p?.currency || null, count: g.count, ids: g.ids, vb: g.vb, last: g.last, img: p?.img || null };
+      if (!g.ids.length && g.vb) packs.push(row); else if (p) bundles.push(row); else unpriced.push(row);
+    }
+    packs.sort((x, y) => y.vb * y.count - x.vb * x.count);
+    bundles.sort((x, y) => y.price * y.count - x.price * x.count);
+    const gifted = summary.locker.filter(id => summary.lockerMeta[id]?.[2] && !vbIds.has(id) && !rmIds.has(id) && !freeIds.has(id)).length;
+    const gh = cc.gift_history || {};
+    return {
+      at: Date.now(), since: dates[0] || null, country,
+      vbucks: { spent: paid.reduce((n, p) => n + p.totalMtxPaid, 0), purchases: paid.length, free: free.length, refunds: all.length - kept.length },
+      money: { total, currency, packs, bundles, unpriced, purchases: rmt.length },
+      origin: { total: lockerSet.size, vbucks: vbIds.size, money: rmIds.size, free: freeIds.size, gifts: gifted, other: lockerSet.size - vbIds.size - rmIds.size - freeIds.size - gifted },
+      gifts: { received: gh.num_received ?? null, sent: gh.num_sent ?? null },
+      biggest,
+    };
+  }
+  // The shop catalog links each real-money offer to the purchase record (DenyOnFulfillment) and to its store offer;
+  // V-Bucks packs are matched on their size. The store gives the price for the country. Cached for a day.
+  async function storePrices(s, groups, country) {
+    const cacheFile = path.join(dir(), 'store-offers.json');
+    let map = null;
+    try { const c = JSON.parse(await fsp.readFile(cacheFile, 'utf8')); if (Date.now() - c.at < 24 * HOUR) map = c; } catch { /* none yet */ }
+    if (!map) {
+      const cat = await request('GET', `${FORTNITE}/fortnite/api/storefront/v2/catalog`, { headers: { Authorization: 'bearer ' + s.token, ua }, timeout: 40000 });
+      const byF = {}, packs = {};
+      for (const sf of cat.storefronts || []) for (const en of sf.catalogEntries || []) {
+        const store = (en.appStoreId || [])[1]; if (!store) continue;
+        if (!(en.prices || []).some(p => p.currencyType === 'RealMoney')) continue;
+        for (const r of en.requirements || []) if (r.requirementType === 'DenyOnFulfillment' && r.requiredId) byF[r.requiredId.toUpperCase()] = store;
+        if (sf.name === 'CurrencyStorefront') { const q = (en.metaInfo || []).find(m => /^MtxQuantity$/i.test(m.key || m.Key)); const n = Number(q?.value ?? q?.Value); if (n && !packs[n]) packs[n] = store; }
+      }
+      map = { at: Date.now(), byF, packs };
+      await fsp.writeFile(cacheFile, JSON.stringify(map)).catch(() => {});
+    }
+    const want = new Map();
+    for (const g of groups) {
+      const store = g.fid && map.byF[g.fid.toUpperCase()] || (!g.ids.length && g.vb ? map.packs[g.vb] : null);
+      if (store) want.set(g.fid && map.byF[g.fid.toUpperCase()] ? g.fid : 'vb' + g.vb, store);
+    }
+    const ids = [...new Set(want.values())], offers = {};
+    for (let i = 0; i < ids.length; i += 40) {
+      const q = ids.slice(i, i + 40).map(id => 'id=' + id).join('&');
+      Object.assign(offers, await request('GET', `${STORE_OFFERS}?${q}&country=${encodeURIComponent(country)}&locale=en-US&returnItemDetails=false`, { headers: { Authorization: 'bearer ' + s.token, ua } }));
+    }
+    const out = {};
+    for (const [key, store] of want) {
+      const o = offers[store]; if (!o || typeof o.currentPrice !== 'number') continue;
+      const img = (o.keyImages || []).find(k => k.type === 'Thumbnail' || k.type === 'OfferImageTall')?.url || null;
+      out[key] = { title: o.title || null, price: o.currentPrice / 100, currency: o.currencyCode || 'USD', img };
+    }
+    return out;
+  }
   async function forget(revoke = true) {
     const a = readAuth();
     if (revoke && a) { try { const s = await ensureSession().catch(() => null); if (s) await request('DELETE', `${ACCOUNT}/account/api/public/account/${a.accountId}/deviceAuth/${a.deviceId}`, { headers: { Authorization: 'bearer ' + s.token, ua } }); } catch (e) { log('revoke', e.code || e.message); } }
@@ -220,6 +315,6 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
   async function locker() { try { return JSON.parse(await fsp.readFile(lockerFile(), 'utf8')); } catch { return null; } }
   async function readJson(name) { try { return JSON.parse(await fsp.readFile(path.join(dir(), name), 'utf8')); } catch { return null; } }
 
-  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, quests: () => readJson('quests.json'), career: () => readJson('career.json'), connected, queryProfile };
+  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, quests: () => readJson('quests.json'), career: () => readJson('career.json'), value: () => readJson('value.json'), connected, queryProfile };
 };
 module.exports.EpicError = EpicError;

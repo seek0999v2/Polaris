@@ -48,7 +48,7 @@ Every extractable sprite and variant with its perk, per-level scaling, summon co
 <td width="50%" valign="top">
 
 ### Item Shop
-Today's shop grouped like in-game: countdown, new and returning badges, last-seen dates, discounts, search and the total V-Bucks for everything. Items you already own carry an Owned chip.
+Today's shop grouped like in-game: countdown, new and returning badges, last-seen dates, discounts, search and the total V-Bucks for everything. Items you already own carry an Owned chip, or hide them altogether.
 
 </td>
 <td width="50%" valign="top">
@@ -107,6 +107,7 @@ Click your name in the header. Your favourite outfits up top, a Play button that
 - **Quests**: every active quest with real names and goals read from your game files, chains folded into one row, grouped by Daily, Weekly, Battle Pass, Sidekicks and the rest.
 - **Sets**: how close you are to finishing each set, and what you are still missing.
 - **Career**: the level you reached each season.
+- **Locker value**: the V-Bucks you have spent, from Epic's purchase record, and what your real-money bundles and V-Bucks packs cost at today's Epic Games Store prices for your region. Plus where your cosmetics came from and your biggest buys.
 
 Read-only, like the sync: equip, pin, reroll and claim stay inside Fortnite.
 
@@ -126,6 +127,8 @@ The Share button in the header turns whatever page you are on into a clean image
 | Map, sprites, Infinite, updates | Your own Fortnite install, read by Polaris | After every patch and hotfix, never while you play |
 | Your sprites and locker | Your Epic account | On launch and every six hours |
 | Polaris itself | GitHub releases | Downloads in the background; a green arrow in the header installs it in one click |
+
+Polaris starts with Windows in the tray (switch it off in Settings), so shop and build alerts arrive without opening it.
 
 Setup finds Fortnite on any drive and runs the first read right there, live, with the log on screen. About a minute and a half on first install, under a minute after that. Each dataset is sanity-checked before it replaces anything, a failed step keeps the previous data, and the copy that shipped with the release is always the floor.
 

@@ -188,8 +188,10 @@ function scheduleChecks() {
 
 // ---------- window & tray ----------
 function showWindow() {
+  startHidden = false;
   if (!win) createWindow();
   if (win.isMinimized()) win.restore();
+  if (maximizeOnShow) { maximizeOnShow = false; win.maximize(); }
   win.show();
   win.focus();
 }
@@ -206,9 +208,17 @@ function windowBounds() {
   }
   return { ...fit, maximized: wa.width <= 1400 || wa.height <= 800 };
 }
+// Started by Windows at sign-in: stay in the tray until the user opens the window.
+let startHidden = process.argv.includes('--hidden'), maximizeOnShow = false;
+function applyStartup() {
+  if (!app.isPackaged || !setup.isInstalledCopy()) return; // only the installed copy registers, never a dev or test build
+  try { app.setLoginItemSettings({ openAtLogin: !!get('startWithWindows', true), path: process.execPath, args: ['--hidden'], name: 'Polaris' }); }
+  catch (err) { console.error('[startup]', err.message); }
+}
 function createWindow() {
   const b = windowBounds();
   win = new BrowserWindow({
+    show: !startHidden,
     width: b.width, height: b.height, x: b.x, y: b.y, minWidth: Math.min(980, b.width), minHeight: Math.min(640, b.height),
     backgroundColor: '#141821',
     title: APP_NAME,
@@ -217,7 +227,7 @@ function createWindow() {
     titleBarOverlay: { color: '#141821', symbolColor: '#ffffff', height: 45 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
   });
-  if (b.maximized) win.maximize();
+  if (b.maximized) { if (startHidden) maximizeOnShow = true; else win.maximize(); }
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   let boundsTimer = null;
   const remember = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win || win.isDestroyed() || win.isMinimized()) return; const nb = win.isMaximized() ? { ...(get('winBounds', null) || win.getNormalBounds()), maximized: true } : { ...win.getNormalBounds(), maximized: false }; set('winBounds', nb); }, 400); };
@@ -234,7 +244,7 @@ function createTray() {
   tray = new Tray(img);
   tray.setToolTip(APP_NAME);
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open Polaris: Fortnite', click: showWindow },
+    { label: 'Open Polaris', click: showWindow },
     { label: 'Check for updates now', click: () => refresh(true).then(checkWishlist) },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit(); } },
@@ -245,7 +255,7 @@ function createTray() {
 
 // ---------- IPC ----------
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
-ipcMain.handle('store:set', (_e, k, v) => { set(k, v); return true; });
+ipcMain.handle('store:set', (_e, k, v) => { set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
   catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
@@ -347,6 +357,7 @@ ipcMain.handle('epic:forget', () => epic.forget(true));
 ipcMain.handle('epic:locker', () => epic.locker());
 ipcMain.handle('epic:quests', () => epic.quests());
 ipcMain.handle('epic:career', () => epic.career());
+ipcMain.handle('epic:value', () => epic.value());
 ipcMain.handle('epic:questNames', async () => { try { return JSON.parse(await fsp.readFile(path.join(datamine.folder(), 'quests', 'names.json'), 'utf8')).quests; } catch { return null; } });
 // Play: hands Fortnite to the Epic Games Launcher (its own launch link); Polaris never starts the game itself
 const PLAY_URI = 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true';
@@ -410,6 +421,7 @@ if (SETUP_MODE) {
     app.whenReady().then(() => {
       createWindow();
       createTray();
+      applyStartup();
       scheduleChecks();
       datamine.schedule();
       release.schedule();

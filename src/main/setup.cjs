@@ -152,7 +152,11 @@ async function uninstall(win, opts) {
   shortcut(path.join(startMenuDir(), 'Polaris.lnk'), dir || '', false);
   send({ phase: 'register', pct: 30, text: 'Removing the Windows apps entry' });
   await reg(['delete', KEY, '/f']);
-  if (!TEST) { await reg(['delete', 'HKCU\\Software\\Classes\\polaris', '/f']); try { app.removeAsDefaultProtocolClient('polaris'); } catch { /* fine */ } }
+  if (!TEST) {
+    await reg(['delete', 'HKCU\\Software\\Classes\\polaris', '/f']); try { app.removeAsDefaultProtocolClient('polaris'); } catch { /* fine */ }
+    await reg(['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Polaris', '/f']);
+    await reg(['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run', '/v', 'Polaris', '/f']);
+  }
   if (opts.deleteData) {
     send({ phase: 'data', pct: 55, text: 'Deleting your data' });
     for (const d of [dataDir(), TEST ? null : path.join(app.getPath('appData'), 'Polaris Fortnite')]) if (d) { try { await fsp.rm(d, { recursive: true, force: true }); } catch { /* best effort */ } }

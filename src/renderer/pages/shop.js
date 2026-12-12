@@ -21,13 +21,19 @@ export async function renderShop(root) {
   const itemIndex = new Map();
   for (const e of entries) for (const it of e.brItems || []) itemIndex.set(it.id, it);
   const badgeOf = new Map(entries.map(e => [e.offerId, entryBadges(e, now)]));
-  const counts = {
-    all: entries.length,
-    new: entries.filter(e => badgeOf.get(e.offerId).includes('NEW')).length,
-    wl: matchWishlist(entries, [...wished]).length,
-    back: entries.filter(e => badgeOf.get(e.offerId).some(b => b.startsWith('BACK'))).length,
-    last: entries.filter(e => badgeOf.get(e.offerId).includes('LAST DAY')).length,
+  const ownedCount = entries.filter(ownedEntry).length;
+  let hideOwned = locker.size ? !!(await window.fc.store.get('shopHideOwned', false)) : false;
+  const countsFor = () => {
+    const list = hideOwned ? entries.filter(e => !ownedEntry(e)) : entries;
+    return {
+      all: list.length,
+      new: list.filter(e => badgeOf.get(e.offerId).includes('NEW')).length,
+      wl: matchWishlist(list, [...wished]).length,
+      back: list.filter(e => badgeOf.get(e.offerId).some(b => b.startsWith('BACK'))).length,
+      last: list.filter(e => badgeOf.get(e.offerId).includes('LAST DAY')).length,
+    };
   };
+  const counts = countsFor();
   const dateStr = new Date(shop.date).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC' });
 
   let filter = 'all', q = '';
@@ -39,17 +45,17 @@ export async function renderShop(root) {
       <span class="shop-total">New today <b>${summary.newCount}</b></span>
     </div></div>
     <div class="filters">
-      <button class="filter active" data-f="all">All <span class="filter-count">${counts.all}</span></button>
-      <button class="filter" data-f="new">New <span class="filter-count">${counts.new}</span></button>
-      <button class="filter" data-f="wl">Wishlist <span class="filter-count">${counts.wl}</span></button>
-      <button class="filter" data-f="back">Back after a long wait <span class="filter-count">${counts.back}</span></button>
-      <button class="filter" data-f="last">Leaving today <span class="filter-count">${counts.last}</span></button>
+      <button class="filter active" data-f="all">All <span class="filter-count" data-c="all">${counts.all}</span></button>
+      <button class="filter" data-f="new">New <span class="filter-count" data-c="new">${counts.new}</span></button>
+      <button class="filter" data-f="wl">Wishlist <span class="filter-count" data-c="wl">${counts.wl}</span></button>
+      <button class="filter" data-f="back">Back after a long wait <span class="filter-count" data-c="back">${counts.back}</span></button>
+      <button class="filter" data-f="last">Leaving today <span class="filter-count" data-c="last">${counts.last}</span></button>
       <button class="filter" data-f="outfit">Outfits</button>
       <button class="filter" data-f="emote">Emotes</button>
       <button class="filter" data-f="bundle">Bundles</button>
       <button class="filter" data-f="tracks">Jam tracks</button>
     </div>
-    <div class="inputs"><div class="search-wrap"><input class="input" id="q" placeholder="Search today's shop"></div></div>
+    <div class="inputs"><div class="search-wrap"><input class="input" id="q" placeholder="Search today's shop"></div>${ownedCount ? `<label class="hide-owned" title="Leave out offers where you already own everything"><span class="toggle sm"><input type="checkbox" id="hide-owned" ${hideOwned ? 'checked' : ''}><i></i></span>Hide what I own <span class="filter-count">${ownedCount}</span></label>` : ''}</div>
     <div id="sections"></div>`;
 
   const cd = root.querySelector('#cd');
@@ -62,6 +68,7 @@ export async function renderShop(root) {
   const timer = setInterval(tick, 1000); tick();
 
   const matches = (e) => {
+    if (hideOwned && ownedEntry(e)) return false;
     const badges = badgeOf.get(e.offerId);
     const types = (e.brItems || []).map(i => i.type?.value);
     const ok = filter === 'all' ? true
@@ -87,7 +94,7 @@ export async function renderShop(root) {
     const placed = sections.reduce((n, x) => n + x.items.length, 0);
     if (sections.length && shown > placed) sections[sections.length - 1].more = shown - placed;
     const total = groups.reduce((n, g) => n + g.entries.reduce((m, e) => m + Math.max(0, e.finalPrice || 0), 0), 0);
-    openShare({ title: 'Share the item shop', choices: [{ key: 'v', label: 'This view', build: () => ({ kind: 'list', file: 'shop', kicker: 'Item shop · ' + dateStr, title: filter === 'all' ? "Today's item shop" : label, subtitle: q ? 'Matching “' + q + '”' : 'Resets in ' + fmtCountdown(nextRotation() - Date.now()) + '.', stats: [{ v: shown.toLocaleString(), k: 'offers' }, { v: total.toLocaleString(), k: 'V-Bucks for all of it' }, { v: groups.reduce((n, g) => n + g.entries.filter(e => (badgeOf.get(e.offerId) || []).includes('NEW')).length, 0), k: 'new today' }], sections, empty: 'Nothing matches.' }) }] });
+    openShare({ title: 'Share the item shop', choices: [{ key: 'v', label: 'This view', build: () => ({ kind: 'list', file: 'shop', kicker: 'Item shop · ' + dateStr, title: filter === 'all' ? "Today's item shop" : label, subtitle: q ? 'Matching “' + q + '”' + (hideOwned ? ', leaving out what I own' : '') : hideOwned ? 'Leaving out what I own. Resets in ' + fmtCountdown(nextRotation() - Date.now()) + '.' : 'Resets in ' + fmtCountdown(nextRotation() - Date.now()) + '.', stats: [{ v: shown.toLocaleString(), k: 'offers' }, { v: total.toLocaleString(), k: 'V-Bucks for all of it' }, { v: groups.reduce((n, g) => n + g.entries.filter(e => (badgeOf.get(e.offerId) || []).includes('NEW')).length, 0), k: 'new today' }], sections, empty: 'Nothing matches.' }) }] });
   });
   const open = new Set(); // sections the user expanded
   function draw() {
@@ -170,6 +177,11 @@ export async function renderShop(root) {
     root.querySelectorAll('.filter').forEach(c => c.classList.remove('active')); ch.classList.add('active'); filter = ch.dataset.f; draw();
   }));
   root.querySelector('#q').addEventListener('input', (ev) => { q = ev.target.value.trim().toLowerCase(); draw(); });
+  root.querySelector('#hide-owned')?.addEventListener('change', (ev) => {
+    hideOwned = ev.target.checked; window.fc.store.set('shopHideOwned', hideOwned);
+    const c = countsFor(); root.querySelectorAll('[data-c]').forEach(n => { n.textContent = c[n.dataset.c]; });
+    draw();
+  });
   draw();
   return () => { clearInterval(timer); if (waitCleanup) waitCleanup(); };
 }

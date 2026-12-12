@@ -157,3 +157,5 @@ h1 { margin: 8px 0 0; font: 80px/0.95 fn-title, sans-serif; letter-spacing: .4px
 .vc em svg { width: 11px; height: 11px; fill: #3a2600; }
 .spc.more { align-items: center; justify-content: center; gap: 10px; color: #c9d0ea; font-size: 18px; }
 .spc.more b { color: #fff; font: 30px fn-title, sans-serif; }
+.t-price.money { padding-left: 8px; }
+.t-price.money::before { display: none; }

@@ -2,12 +2,14 @@
 // last profile sync; the locker lives in Cosmetics. Nothing here changes the account.
 import { esc, navigate, toast, setShare } from '../app.js';
 import { loadCosmetics } from '../lib/api.js';
-import { rarityColor } from '../lib/ui.js';
+import { rarityColor, vb } from '../lib/ui.js';
 import { showCosmetic } from '../lib/detail.js';
 import { openShare } from '../lib/share.js';
 
 const REDEEM = 'https://www.epicgames.com/redeem';
 const view = { tab: 'quests', showDone: false, setSort: 'close' };
+const plural = (n, w) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`;
+const money = (n, cur) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'USD', maximumFractionDigits: n >= 1000 ? 0 : 2 }).format(n); } catch { return '$' + Math.round(n).toLocaleString(); } };
 const day = 864e5;
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 const ago = (t) => { const d = Math.floor((Date.now() - t) / day); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : d < 365 ? `${Math.floor(d / 30)} months ago` : `${Math.floor(d / 365)} years ago`; };
@@ -73,7 +75,7 @@ export async function renderAccount(root) {
     return;
   }
 
-  const [all, locker, questData, careerData, names] = await Promise.all([loadCosmetics(), window.fc.epic.locker(), window.fc.epic.quests(), window.fc.epic.career(), window.fc.epic.questNames?.().catch(() => null)]);
+  const [all, locker, questData, careerData, names, valueData] = await Promise.all([loadCosmetics(), window.fc.epic.locker(), window.fc.epic.quests(), window.fc.epic.career(), window.fc.epic.questNames?.().catch(() => null), window.fc.epic.value?.().catch(() => null)]);
   const meta = locker?.meta || {};
   const byId = new Map(all.map(c => [c.id.toLowerCase(), c]));
   const ownedSet = new Set(locker?.ids || []);
@@ -119,6 +121,7 @@ export async function renderAccount(root) {
       <button data-tab="quests">Quests<span>${active.length}</span></button>
       <button data-tab="sets">Sets</button>
       <button data-tab="career">Career<span>${seasons.length}</span></button>
+      <button data-tab="value">Locker value</button>
     </nav>
     <div id="acc-body"></div>
     <p class="acc-foot">Read-only, from your last sync. Equip, pin, reroll and claim inside Fortnite.</p>`;
@@ -138,7 +141,17 @@ export async function renderAccount(root) {
       { key: 'p', label: 'Profile', build: () => ({ kind: 'profile', file: 'profile', kicker: 'Fortnite profile', title: a.displayName || 'My Fortnite', subtitle: outfits.length.toLocaleString() + ' outfits, ' + full.length + ' complete sets, ' + seasons.length + ' seasons played.', lineup: lineup.map(c => ({ img: c.images.icon || c.images.smallIcon, rc: rarityColor(c) })), stats: prof, sections: [{ title: 'Latest in my locker', items: recent.slice(0, 16).map(ci) }] }) },
       { key: 's', label: 'Sets', build: () => ({ kind: 'list', file: 'sets', kicker: 'Set collector', title: (a.displayName ? a.displayName + "'s" : 'My') + ' complete sets', subtitle: 'Every piece owned, biggest sets first.', stats: [{ v: full.length, k: 'sets complete' }, { v: started, k: 'sets started' }], sections: [{ title: '', items: full.slice(0, 47).map(([name, items]) => ({ ...ci(items.find(c => c.type?.value === 'outfit') || items[0]), name, tag: items.length + '/' + items.length })), more: Math.max(0, full.length - 47) }], empty: 'No complete sets yet.' }) },
     ];
-    const byTab = { quests: [questChoice, ...profileChoices, careerChoice], sets: [profileChoices[1], profileChoices[0], questChoice, careerChoice], career: [careerChoice, ...profileChoices, questChoice] }[view.tab] || [...profileChoices, questChoice, careerChoice];
+    const valueChoice = { key: 'v', label: 'Locker value', build: () => {
+      const v = valueData; if (!v) return { kind: 'list', file: 'locker-value', title: 'Locker value', sections: [], empty: 'Sync with Epic first.' };
+      const cur = v.money.currency, since = v.since ? new Date(v.since).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : null;
+      const bought = [...v.money.bundles, ...v.money.unpriced].map(b => { const c = lead(b.ids); return c ? { ...ci(c), name: b.title || c.name, price: b.price != null ? money(b.price, cur) : undefined, money: true, tag: b.count > 1 ? '×' + b.count : undefined } : null; }).filter(Boolean);
+      const big = v.biggest.map(b => { const c = lead(b.ids); return c ? { ...ci(c), price: b.paid.toLocaleString() } : null; }).filter(Boolean);
+      return { kind: 'list', file: 'locker-value', kicker: 'Locker value', title: (a.displayName ? a.displayName + "'s" : 'My') + ' locker', subtitle: owned.length.toLocaleString() + ' cosmetics. What I paid' + (since ? ' since ' + since : '') + ", from Epic's purchase record.",
+        stats: [{ v: v.vbucks.spent.toLocaleString(), k: 'V-Bucks spent' }, v.money.total ? { v: money(v.money.total, cur), k: 'in real money' } : null, { v: v.vbucks.free.toLocaleString(), k: 'free from the shop' }, { v: owned.length.toLocaleString(), k: 'cosmetics' }].filter(Boolean),
+        sections: [bought.length ? { title: 'Bought with real money', items: bought.slice(0, 16), more: Math.max(0, bought.length - 16) } : null, big.length ? { title: 'Biggest V-Bucks buys', items: big.slice(0, bought.length ? 16 : 24) } : null].filter(Boolean),
+        empty: 'Nothing bought on this account yet.' };
+    } };
+    const byTab = { quests: [questChoice, ...profileChoices, careerChoice, valueChoice], sets: [profileChoices[1], profileChoices[0], questChoice, careerChoice, valueChoice], career: [careerChoice, ...profileChoices, questChoice, valueChoice], value: [valueChoice, ...profileChoices, questChoice, careerChoice] }[view.tab] || [...profileChoices, questChoice, careerChoice, valueChoice];
     openShare({ title: 'Share your Fortnite', choices: byTab });
   });
   root.querySelector('#acc-redeem').onclick = () => window.fc.open(REDEEM);
@@ -146,7 +159,7 @@ export async function renderAccount(root) {
   root.querySelector('#acc-sync').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.classList.add('spin'); try { await window.fc.epic.sync(); navigate('account'); } catch { toast('Could not reach Epic right now.'); b.disabled = false; b.classList.remove('spin'); } };
   const body = root.querySelector('#acc-body');
   const tabs = root.querySelectorAll('[data-tab]');
-  const show = () => { tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === view.tab)); ({ quests: drawQuests, sets: drawSets, career: drawCareer })[view.tab](); };
+  const show = () => { tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === view.tab)); ({ quests: drawQuests, sets: drawSets, career: drawCareer, value: drawValue })[view.tab](); };
   tabs.forEach(t => t.onclick = () => { view.tab = t.dataset.tab; show(); });
 
   // ---- quests: chains folded into one row, progress as of the last sync
@@ -221,6 +234,52 @@ export async function renderAccount(root) {
       ${complete.length ? `<h3 class="acc-sub">Complete<span>${complete.length}</span></h3><div class="acc-sets">${complete.slice(0, 48).map(card).join('')}</div>` : ''}`;
     body.querySelector('#acc-setsort').value = view.setSort;
     body.querySelector('#acc-setsort').onchange = (e) => { view.setSort = e.target.value; drawSets(); };
+    body.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const c = byId.get(b.dataset.c.toLowerCase()); if (c) showCosmetic(c); });
+  }
+
+  // ---- locker value: what the account paid, from Epic's purchase record
+  function lead(ids) { const cs = (ids || []).map(id => byId.get(id)).filter(Boolean); return cs.find(c => c.type?.value === 'outfit') || cs[0] || null; }
+  function drawValue() {
+    const v = valueData;
+    if (!v) {
+      body.innerHTML = '<div class="lv-empty"><p>Polaris works this out from your purchase record on the next sync.</p><button class="button-grey" id="lv-sync">Sync now</button></div>';
+      body.querySelector('#lv-sync').onclick = () => root.querySelector('#acc-sync').click();
+      return;
+    }
+    const cur = v.money.currency;
+    const since = v.since ? new Date(v.since).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : null;
+    let region = v.country; try { region = new Intl.DisplayNames(undefined, { type: 'region' }).of(v.country); } catch { /* keep the code */ }
+    const packs = v.money.packs.reduce((n, p) => n + p.count, 0), bundles = [...v.money.bundles, ...v.money.unpriced];
+    const bundleN = bundles.reduce((n, b) => n + b.count, 0);
+    const parts = [packs ? plural(packs, 'V-Bucks pack') : '', bundleN ? plural(bundleN, 'bundle') : ''].filter(Boolean).join(' and ');
+    const o = v.origin;
+    const seg = [['vb', 'Bought with V-Bucks', o.vbucks], ['rm', 'Real-money bundles', o.money], ['free', 'Free from the shop', o.free], ['gift', 'Gifts', o.gifts], ['other', 'Passes, quests and events', o.other]].filter(x => x[2] > 0);
+    const when = (d) => d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+    const row = (b) => {
+      const c = lead(b.ids);
+      const art = b.ids.length ? (c ? `<span class="lv-art" style="--rc:${rarityColor(c)}"><img loading="lazy" src="${esc(c.images?.smallIcon || c.images?.icon || '')}" alt=""></span>` : '<span class="lv-art"></span>') : `<span class="lv-art vb">${vb()}</span>`;
+      const title = b.ids.length ? (b.title || c?.name || 'Bundle') : `${b.vb.toLocaleString()} V-Bucks`;
+      const sub = b.ids.length ? [plural(b.ids.length, 'item'), b.price == null ? 'no longer sold, so no price on record' : 'last bought ' + when(b.last)].join(' · ') : 'last bought ' + when(b.last);
+      return `<div class="lv-row" ${c ? `data-c="${esc(c.id)}"` : ''}>${art}<div class="lv-row-t"><b>${esc(title)}</b><span>${esc(sub)}</span></div>${b.count > 1 ? `<span class="lv-x">×${b.count}</span>` : '<span class="lv-x"></span>'}<span class="lv-p">${b.price != null ? money(b.price * b.count, b.currency || cur) : '—'}</span></div>`;
+    };
+    const big = v.biggest.map(b => ({ b, c: lead(b.ids) })).filter(x => x.c).slice(0, 12);
+    body.innerHTML = `
+      <div class="lv-figs">
+        <div class="lv-fig"><span>V-Bucks spent</span><b>${vb()}${v.vbucks.spent.toLocaleString()}</b><small>${plural(v.vbucks.purchases, 'purchase')}${since ? ' since ' + esc(since) : ''}</small></div>
+        ${v.money.purchases ? `<div class="lv-fig"><span>Real money</span><b>${v.money.total ? money(v.money.total, cur) : '—'}</b><small>${esc(parts)}</small></div>` : ''}
+        <div class="lv-fig quiet"><span>Free from the shop</span><b>${v.vbucks.free.toLocaleString()}</b><small>items claimed at no cost</small></div>
+        ${v.gifts.received ? `<div class="lv-fig quiet"><span>Gifts received</span><b>${v.gifts.received.toLocaleString()}</b><small>${v.gifts.sent ? v.gifts.sent.toLocaleString() + ' sent' : 'from friends'}</small></div>` : ''}
+      </div>
+      <div class="lv-origin">
+        <div class="lv-origin-h"><b>Where your ${o.total.toLocaleString()} cosmetics came from</b></div>
+        <div class="lv-bar">${seg.map(([k, l, n]) => `<i class="${k}" style="flex-grow:${n}" title="${esc(l)}: ${n.toLocaleString()}"></i>`).join('')}</div>
+        <div class="lv-legend">${seg.map(([k, l, n]) => `<span><i class="${k}"></i>${esc(l)} <b>${n.toLocaleString()}</b></span>`).join('')}</div>
+      </div>
+      ${packs + bundleN ? `<h3 class="acc-sub">Bought with real money<span>${v.money.total ? money(v.money.total, cur) : ''}</span></h3>
+      <div class="lv-rows">${[...v.money.packs, ...v.money.bundles, ...v.money.unpriced].map(row).join('')}</div>` : ''}
+      ${big.length ? `<h3 class="acc-sub">Biggest V-Bucks buys</h3>
+      <div class="lv-big">${big.map(({ b, c }) => `<button class="lv-tile" data-c="${esc(c.id)}" style="--rc:${rarityColor(c)}"><span class="lv-tile-img"><img loading="lazy" src="${esc(c.images?.icon || c.images?.smallIcon || '')}" alt=""></span><b>${esc(c.name)}${b.ids.length > 1 ? ` <em>+${b.ids.length - 1}</em>` : ''}</b><span>${vb()}${b.paid.toLocaleString()}</span></button>`).join('')}</div>` : ''}
+      <p class="lv-note">V-Bucks come from Epic's purchase record${since ? ', which starts ' + esc(since) : ''}, with refunds left out. Epic keeps no money amounts, so real-money buys are priced at today's Epic Games Store price${region ? ' for ' + esc(region) : ''}; older ones may have cost a little different.</p>`;
     body.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { const c = byId.get(b.dataset.c.toLowerCase()); if (c) showCosmetic(c); });
   }
 

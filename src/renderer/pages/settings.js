@@ -2,8 +2,8 @@ import { esc, toast, openModal, closeModal, navigate } from '../app.js';
 import { timeAgo } from '../lib/ui.js';
 
 export async function renderSettings(root) {
-  const [apiKey, closeToTray, notifyBuilds, notifyNew, version, status] = await Promise.all([
-    window.fc.store.get('apiKey', ''), window.fc.store.get('closeToTray', true), window.fc.store.get('notifyBuilds', true), window.fc.store.get('notifyNew', true), window.fc.version(), window.fc.refreshStatus(),
+  const [apiKey, closeToTray, notifyBuilds, notifyNew, version, status, startWithWindows] = await Promise.all([
+    window.fc.store.get('apiKey', ''), window.fc.store.get('closeToTray', true), window.fc.store.get('notifyBuilds', true), window.fc.store.get('notifyNew', true), window.fc.version(), window.fc.refreshStatus(), window.fc.store.get('startWithWindows', true),
   ]);
   const toggle = (id, on) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i></label>`;
   const statusText = (s) => `Shop ${timeAgo(s.checked?.shop)} · cosmetics ${timeAgo(s.checked?.new)} · builds ${timeAgo(s.checked?.build)}`;
@@ -18,6 +18,7 @@ export async function renderSettings(root) {
       <div class="setting"><div class="setting-l"><label>Player stats</label><div class="hint">Wins, K/D and per-mode stats for any public account.</div></div><div class="setting-r"><button class="button" id="stats">Look up a player</button></div></div>
       <div class="setting"><div class="setting-l"><label for="key">Fortnite-API key</label><div class="hint">Free, only for player stats: <a href="https://dashboard.fortnite-api.com">dashboard.fortnite-api.com</a>.</div></div>
         <div class="setting-r"><input type="password" class="input plain" id="key" value="${esc(apiKey)}" placeholder="Paste your key"><button class="button" id="save">Save</button><button class="button-grey" id="show">Show</button></div></div>
+      <div class="setting"><div class="setting-l"><label for="startup">Start with Windows</label><div class="hint">Opens quietly in the tray when you sign in, so shop and build alerts arrive without opening it.</div></div><div class="setting-r">${toggle('startup', startWithWindows)}</div></div>
       <div class="setting"><div class="setting-l"><label for="tray">Keep running in the tray</label><div class="hint">Closing the window hides it, so alerts keep working.</div></div><div class="setting-r">${toggle('tray', closeToTray)}</div></div>
       <div class="setting"><div class="setting-l"><label for="nb">Tell me when a new Fortnite build goes live</label><div class="hint">A Windows notification when Fortnite updates.</div></div><div class="setting-r">${toggle('nb', notifyBuilds)}</div></div>
       <div class="setting"><div class="setting-l"><label for="nn">Tell me when new cosmetics land</label><div class="hint">A Windows notification when new files land. They show under Cosmetics → Unreleased.</div></div><div class="setting-r">${toggle('nn', notifyNew)}</div></div>
@@ -127,6 +128,7 @@ export async function renderSettings(root) {
   root.querySelector('#stats').onclick = () => navigate('stats');
   root.querySelector('#save').onclick = async () => { await window.fc.store.set('apiKey', root.querySelector('#key').value.trim()); toast('API key saved'); };
   root.querySelector('#show').onclick = (e) => { const i = root.querySelector('#key'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
+  root.querySelector('#startup').onchange = async (e) => { await window.fc.store.set('startWithWindows', e.target.checked); toast(e.target.checked ? 'Polaris will start in the tray with Windows' : 'Polaris will not start with Windows'); };
   root.querySelector('#tray').onchange = async (e) => { await window.fc.store.set('closeToTray', e.target.checked); toast(e.target.checked ? 'Polaris will keep running in the tray' : 'Polaris will quit when you close the window'); };
   root.querySelector('#nb').onchange = async (e) => { await window.fc.store.set('notifyBuilds', e.target.checked); toast(e.target.checked ? 'Build alerts on' : 'Build alerts off'); };
   root.querySelector('#nn').onchange = async (e) => { await window.fc.store.set('notifyNew', e.target.checked); toast(e.target.checked ? 'New-cosmetic alerts on' : 'New-cosmetic alerts off'); };
