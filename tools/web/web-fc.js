@@ -4,6 +4,8 @@
 // quests and seasons are worked out here with the app's own code and kept in this browser's storage only.
 // Anything that needs the PC (your game, files, notifications) answers "not here" and the page says so.
 (function () {
+  // the site only works over https (sign-in, Ask): send plain http there
+  if (location.protocol === 'http:' && location.hostname === 'fortnite.polaris.fm') { location.replace('https://' + location.host + location.pathname + location.search + location.hash); return; }
   window.__web = true;
   const API = 'https://fortnite-api.com';
   const nope = () => Promise.reject(new Error('Only in the Windows app'));

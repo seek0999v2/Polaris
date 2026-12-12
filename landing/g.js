@@ -5,7 +5,7 @@
 // light enough for phones. <body data-scene="links"> moves the star aside and dims it for the links page. Nothing is loaded from anywhere else.
 (() => {
   const canvas = document.getElementById('c');
-  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  const gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
   if (!gl) { document.documentElement.classList.add('nogl'); return; }
   const LINKS = document.body.dataset.scene === 'links';
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -16,6 +16,8 @@ precision highp float;
 uniform vec2 R; uniform float T; uniform vec2 M; uniform float SPIN; uniform float INTRO; uniform float SIDE; uniform float DIM;
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float vnoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);}
+float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<4;i++){v+=a*vnoise(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return v;}
 float smin(float a,float b,float k){float h=clamp(.5+.5*(b-a)/k,0.,1.);return mix(b,a,h)-k*h*(1.-h);}
 float spike(vec3 p,vec3 s){vec3 q=abs(p)/s;return (q.x+q.y+q.z-1.)*min(s.x,min(s.y,s.z))*.57735;}
 float oct(vec3 p,float s){p=abs(p);return (p.x+p.y+p.z-s)*.57735;}
@@ -44,7 +46,7 @@ vec2 map(vec3 p){
   vec3 a=q; a.yz*=rot(1.15+T*.21); a.xy*=rot(.35);
   vec3 b=q; b.xy*=rot(-.9+T*.17); b.yz*=rot(.5);
   float s=min(torus(a,vec2(1.28,.017)),torus(b,vec2(1.46,.014)));
-  for(int i=0;i<5;i++){
+  for(int i=0;i<4;i++){
     float f=float(i);
     float an=T*(.09+.025*f)+f*2.39;
     float rad=2.05+.4*fract(f*.618);
@@ -63,11 +65,11 @@ vec2 march(vec3 ro,vec3 rd,int steps){
   vec2 bs=sphere(ro,rd);
   if(bs.y<0.) return vec2(1e5,-1.);
   float t=max(bs.x,0.),m=-1.;
-  for(int i=0;i<96;i++){
+  for(int i=0;i<72;i++){
     if(i>=steps) break;
     vec2 h=map(ro+rd*t);
-    if(h.x<.001*t){m=h.y;break;}
-    t+=h.x*.85;
+    if(h.x<.0016*t){m=h.y;break;}
+    t+=h.x*.9;
     if(t>bs.y) break;
   }
   return vec2(t,m);
@@ -75,7 +77,7 @@ vec2 march(vec3 ro,vec3 rd,int steps){
 // the studio: a dark room, one broad soft panel above and two soft vertical strips; only ever seen in reflections
 vec3 env(vec3 d){
   vec3 col=vec3(.0004,.00045,.0006)+vec3(.002,.0022,.003)*max(d.y,0.);
-  col+=vec3(.75,.78,.85)*smoothstep(.55,.95,d.y)*.7;
+  col+=vec3(.75,.78,.85)*smoothstep(.5,.95,d.y)*.45;
   float az=atan(d.x,d.z);
   float s1=smoothstep(.22,.0,abs(az-1.15))*smoothstep(-.4,.15,d.y)*smoothstep(.8,.4,d.y);
   float s2=smoothstep(.18,.0,abs(az+1.9))*smoothstep(-.3,.2,d.y)*smoothstep(.85,.45,d.y);
@@ -86,9 +88,9 @@ vec3 film(float c){return .5+.5*cos(6.28318*(vec3(0.,.33,.67)+c));}
 vec3 shadeGlass(vec3 p,vec3 rd,vec3 n,float shard){
   float ndv=max(dot(n,-rd),0.);
   float fr=pow(1.-ndv,5.);
-  float F=mix(shard>.5?.3:.05,.85,fr);
+  float F=mix(shard>.5?.16:.05,.5,fr);
   vec3 rf=reflect(rd,n);
-  vec3 col=env(rf)*F;
+  vec3 col=env(rf)*F*smoothstep(.0,.35,ndv);
   // thin-film colour only on the chrome (rings and shards); the star stays black glass
   col+=film(fr*1.3+dot(n,vec3(.3,.5,.2))*.5+T*.03)*smoothstep(.3,.8,fr)*(1.-smoothstep(.85,1.,fr))*shard*.12;
   // a soft key light from the upper right and a cool rim from behind, both broad so they glide instead of flash
@@ -96,26 +98,34 @@ vec3 shadeGlass(vec3 p,vec3 rd,vec3 n,float shard){
   col+=vec3(1.,.97,.93)*pow(max(dot(rf,L),0.),shard>.5?24.:14.)*(shard>.5?.55:.45);
   col+=vec3(.7,.78,.95)*pow(max(dot(rf,normalize(vec3(-.6,.25,-.8))),0.),10.)*.25;
   col+=vec3(.002,.0021,.0026)+vec3(.018,.019,.024)*max(dot(n,L),0.)*(1.-fr);
-  return min(col,vec3(1.6));
+  return min(col,vec3(1.));
 }
 void main(){
   vec2 uv=(gl_FragCoord.xy-.5*R)/R.y;
   C=vec3(SIDE,.08+.05*sin(T*.7),0.);
   float port=R.x<R.y?1.:0.;
-  float dist=mix(6.4,13.,port)*(1.+DIM*.3)*mix(1.5,1.,INTRO);
+  float dist=mix(6.4,12.,port)*(1.+DIM*.3)*mix(1.5,1.,INTRO);
   vec3 ro=vec3(0.,.25,dist);
   ro.xz*=rot(-.1+M.x*.12); ro.y+=M.y*.25;
   vec3 ta=vec3(0.,-.05,0.);
   vec3 ww=normalize(ta-ro),uu=normalize(cross(ww,vec3(0.,1.,0.))),vv=cross(uu,ww);
   vec3 rd=normalize(uv.x*uu+uv.y*vv+1.9*ww);
 
-  vec3 bg=vec3(.0005,.00055,.0008);
-  vec3 haze=vec3(.011,.012,.016)*exp(-length((uv-vec2(SIDE*.28,.02))*vec2(1.,1.25))*2.4);
+  vec2 sc=uv-vec2(SIDE*.28,.02);
+  vec2 fq=uv*1.7+vec2(T*.018,-T*.011);
+  float smoke=fbm(fq+1.4*vnoise(fq*.6-T*.02));
+  vec3 bg=vec3(.0005,.00055,.0008)+vec3(.016,.017,.022)*smoke*smoke*exp(-length(sc)*1.3);
+  vec2 e=sc*vec2(1.,2.8); float er=length(e), ea=atan(e.y,e.x)/6.28318;
+  float orbits=0.;
+  for(int i=0;i<3;i++){float f=float(i);float rr=.62+.2*f;
+    orbits+=smoothstep(1.5/R.y,0.,abs(er-rr))*step(.45,fract(ea*(36.+f*20.)+T*.01*(f+1.)*(mod(f,2.)*2.-1.)))*(.9-f*.22);}
+  bg+=vec3(.022,.024,.03)*orbits;
+  vec3 haze=vec3(.011,.012,.016)*exp(-length(sc*vec2(1.,1.25))*2.4);
   vec3 col=bg;
 
   const float FLOOR=-1.45;
   float tf=rd.y<0.?(FLOOR-ro.y)/rd.y:1e5;
-  vec2 h=march(ro,rd,90);
+  vec2 h=march(ro,rd,72);
   if(h.y>0.&&h.x<tf){
     vec3 p=ro+rd*h.x;
     col=shadeGlass(p,rd,normal(p),h.y-1.);
@@ -124,7 +134,7 @@ void main(){
     // the floor: a dark mirror, the reflection softening and fading with distance
     vec3 p=ro+rd*tf, n=vec3(0.,1.,0.), rr=reflect(rd,n);
     vec3 refl=vec3(0.);
-    vec2 h2=march(p,rr,56);
+    vec2 h2=march(p,rr,32);
     if(h2.y>0.){vec3 p2=p+rr*h2.x;refl=shadeGlass(p2,rr,normal(p2),h2.y-1.)*exp(-h2.x*.35);}
     float fr=pow(1.-max(-rd.y,0.),5.);
     col=refl*mix(.28,.7,fr);
@@ -153,13 +163,13 @@ void main(){
 
   // resolution: phones start lower; any device that can't keep up steps down
   const mobile = matchMedia('(pointer: coarse)').matches || innerWidth < 700;
-  let scale = mobile ? 0.8 : 1;
+  let scale = mobile ? 0.55 : 0.7, needResize = false;
   const resize = () => {
     const d = Math.min(1.5, devicePixelRatio || 1) * scale;
     canvas.width = Math.max(2, Math.round(innerWidth * d)); canvas.height = Math.max(2, Math.round(innerHeight * d));
     gl.viewport(0, 0, canvas.width, canvas.height);
   };
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', () => { needResize = true; }); resize();
 
   // pointer: lean on hover, spin on drag (with a little momentum)
   let mx = 0, my = 0, tmx = 0, tmy = 0, spin = 0, vel = 0, drag = null;
@@ -177,6 +187,7 @@ void main(){
   function frame(now) {
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     const t = (now - start) / 1000;
+    if (needResize) { needResize = false; resize(); }
     mx += (tmx - mx) * 0.05; my += (tmy - my) * 0.05;
     if (!drag) { spin += vel; vel *= 0.95; }
     gl.uniform2f(U.R, canvas.width, canvas.height);
@@ -188,7 +199,7 @@ void main(){
     gl.uniform1f(U.DIM, LINKS ? 1 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     // adapt: if frames run long for a while, render fewer pixels
-    if (t > 1.5 && scale > 0.35) { frames++; if (dt > 0.024) slow++; if (frames >= 45) { if (slow > 22) { scale = Math.max(0.35, scale - 0.15); resize(); } frames = slow = 0; } }
+    if (t > 1.5 && scale > 0.4) { frames++; if (dt > 0.02) slow++; if (frames >= 40) { if (slow > 16) { scale = Math.max(0.4, scale - 0.1); needResize = true; } frames = slow = 0; } }
     if (!still) requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
