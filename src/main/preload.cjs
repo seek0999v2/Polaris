@@ -85,7 +85,6 @@ contextBridge.exposeInMainWorld('setup', {
   minimize: () => ipcRenderer.invoke('setup:minimize'),
   license: () => ipcRenderer.invoke('setup:license'),
   browseGame: () => ipcRenderer.invoke('setup:browseGame'),
-  openDir: (dir) => ipcRenderer.invoke('setup:openDir', dir),
   onProgress: (cb) => ipcRenderer.on('setup:progress', (_e, p) => cb(p)),
   mineStart: () => ipcRenderer.invoke('setup:mineStart'),
   mineCancel: () => ipcRenderer.invoke('setup:mineCancel'),

@@ -5,10 +5,16 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
+
+// The update is only ever fetched from GitHub, and only run when its SHA-256 matches the hash GitHub publishes
+// for the release asset (checked after the download and again right before it runs).
+const UPDATE_HOSTS = /^(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|[a-z0-9-]+\.githubusercontent\.com)$/i;
+const sha256File = (file) => new Promise((resolve, reject) => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex'))); });
 
 module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   const pkg = require('../../package.json');
-  const repo = String(process.env.POLARIS_RELEASE_REPO || (pkg.repository && pkg.repository.url) || pkg.repository || '')
+  const repo = String((!app.isPackaged && process.env.POLARIS_RELEASE_REPO) || (pkg.repository && pkg.repository.url) || pkg.repository || '')
     .replace(/^github:/, '').replace(/^git\+/, '').replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
   const HOUR = 60 * 60 * 1000;
   const current = () => (!app.isPackaged && process.env.POLARIS_RELEASE_TEST_VERSION) || app.getVersion();
@@ -25,7 +31,11 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   function request(url, opts, hops = 0) {
     return new Promise((resolve, reject) => {
       const req = https.get(url, { headers: headers(opts.headers), timeout: opts.timeout || 15000 }, (r) => {
-        if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && hops < 5) { r.resume(); return request(new URL(r.headers.location, url).href, opts, hops + 1).then(resolve, reject); }
+        if ([301, 302, 303, 307, 308].includes(r.statusCode) && r.headers.location && hops < 5) {
+          r.resume(); const next = new URL(r.headers.location, url);
+          if (next.protocol !== 'https:' || !UPDATE_HOSTS.test(next.hostname)) return reject(new Error('redirect to an unexpected host'));
+          return request(next.href, opts, hops + 1).then(resolve, reject);
+        }
         if (r.statusCode !== 200) { r.resume(); return reject(new Error('HTTP ' + r.statusCode)); }
         resolve(r);
       });
@@ -51,6 +61,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
       latest = {
         version, current: current(), newer: newer(version, current()),
         page: r.html_url, download: asset ? asset.browser_download_url : r.html_url, size: asset ? asset.size : 0, name: asset ? asset.name : 'Polaris-Setup.exe',
+        sha256: asset && /^sha256:[0-9a-f]{64}$/i.test(asset.digest || '') ? asset.digest.slice(7).toLowerCase() : null,
         published: r.published_at || null, notes: String(r.body || '').slice(0, 4000), checked: Date.now(),
       };
       set('release', latest);
@@ -68,10 +79,12 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   async function download() {
     const l = latest || get('release', null);
     if (!l || !l.newer || !l.size) throw new Error('NOTHING_TO_DOWNLOAD');
+    if (!l.sha256) throw new Error('NO_CHECKSUM');
+    if (!String(l.download || '').startsWith(`https://github.com/${repo}/releases/download/`)) throw new Error('UNEXPECTED_DOWNLOAD_URL');
     if (dl && dl.version === l.version && !dl.error && (dl.done || dl.active)) return dl;
     const file = path.join(dir(), `Polaris-Setup-${l.version}.exe`), part = file + '.part';
     await fsp.mkdir(dir(), { recursive: true });
-    try { const st = await fsp.stat(file); if (st.size === l.size) { dl = { version: l.version, pct: 100, bytes: st.size, total: st.size, file, done: true }; push(); return dl; } } catch { /* not there yet */ }
+    try { const st = await fsp.stat(file); if (st.size === l.size && await sha256File(file) === l.sha256) { dl = { version: l.version, pct: 100, bytes: st.size, total: st.size, file, sha256: l.sha256, done: true }; push(); return dl; } } catch { /* not there yet */ }
     for (const f of await fsp.readdir(dir()).catch(() => [])) if (f !== path.basename(file)) fsp.rm(path.join(dir(), f), { force: true }).catch(() => {});
     dl = { version: l.version, pct: 0, bytes: 0, total: l.size, file, done: false, active: true, error: null };
     push();
@@ -86,8 +99,9 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
       });
       const st = await fsp.stat(part);
       if (st.size !== l.size) throw new Error(`download incomplete (${st.size} of ${l.size} bytes)`);
+      if (await sha256File(part) !== l.sha256) throw new Error('the download does not match the published checksum');
       await fsp.rename(part, file);
-      dl = { version: l.version, pct: 100, bytes: st.size, total: st.size, file, done: true };
+      dl = { version: l.version, pct: 100, bytes: st.size, total: st.size, file, sha256: l.sha256, done: true };
       push();
       notify(`Polaris ${l.version} is ready to install`, 'Click the green arrow in Polaris to install it.', 'settings');
       return dl;
@@ -103,6 +117,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   async function install() {
     if (!dl || !dl.done) throw new Error('NOT_DOWNLOADED');
     const st = await fsp.stat(dl.file); if (st.size !== dl.total) { dl = null; throw new Error('NOT_DOWNLOADED'); }
+    if (!dl.sha256 || await sha256File(dl.file) !== dl.sha256) { await fsp.rm(dl.file, { force: true }).catch(() => {}); dl = null; push(); throw new Error('CHECKSUM_MISMATCH'); }
     const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
     await fsp.writeFile(path.join(dir(), 'auto-update.json'), JSON.stringify({ version: dl.version, at: Date.now() }));
     const child = spawn(dl.file, ['--setup'], { detached: true, stdio: 'ignore', cwd: path.dirname(dl.file), env, windowsHide: false });

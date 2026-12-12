@@ -309,7 +309,7 @@ export async function renderMap(root) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
     drawn = []; drawnPts = [];
     const zoomK = Math.min(1.5, Math.max(0.9, Math.sqrt(s / fitS) * 0.78)); // markers grow gently as you zoom in
-    const k = cfg.size * zoomK, now = performance.now();
+    const k = cfg.size * zoomK * fitK(), now = performance.now();
     let animating = false;
     // zipline cables first, under everything
     ctx.lineCap = 'round';
@@ -369,8 +369,10 @@ export async function renderMap(root) {
     if (animating) drawCanvas();
   }
   // names, landmarks, pins and layer points are drawn above the markers, with simple collision so labels never pile up
+  // on a small map (a phone) markers and names shrink with it, down to about two thirds, so they don't cover the island
+  function fitK() { return Math.min(1, Math.max(0.65, Math.min(stage.clientWidth, stage.clientHeight) / 640)); }
   function drawPlaces(k) {
-    const ls = cfg.labelSize, zoomed = s > fitS * 1.8, close = s > fitS * 4;
+    const ls = cfg.labelSize * fitK(), zoomed = s > fitS * 1.8, close = s > fitS * 4;
     const boxes = [];
     const free = (x, y, w, h) => { for (const b of boxes) if (x < b.x + b.w && x + w > b.x && y < b.y + b.h && y + h > b.y) return false; return true; };
     const label = (text, x, y, size, fill, weight = 400, family = 'fn, sans-serif', force = false) => {
@@ -506,6 +508,23 @@ export async function renderMap(root) {
   stage.addEventListener('dblclick', (e) => { if (e.target.closest('.map-rail, .map-settings, .map-coords')) return; zoomAt(e.clientX, e.clientY, 2.2, true); });
 
   let drag = null;
+  // two fingers pinch to zoom and pan together; these run before the one-finger drag below and take over while both are down
+  const touches = new Map(); let pinch = null;
+  const mid = () => { const [a, b] = [...touches.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+  stage.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch') return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { drag = null; stage.classList.remove('dragging'); stopGlide(); zoomTarget = null; tip.hidden = true; pinch = mid(); e.stopImmediatePropagation(); }
+  });
+  stage.addEventListener('pointermove', (e) => {
+    if (!touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (!pinch || touches.size < 2) return;
+    const m = mid(); tx += m.x - pinch.x; ty += m.y - pinch.y; zoomAt(m.x, m.y, m.d / pinch.d); pinch = m; e.stopImmediatePropagation();
+  });
+  const lift = (e) => { if (!touches.delete(e.pointerId)) return; if (pinch) { if (touches.size < 2) pinch = null; drag = null; stage.classList.remove('dragging'); e.stopImmediatePropagation(); } };
+  stage.addEventListener('pointerup', lift);
+  stage.addEventListener('pointercancel', lift);
   stage.addEventListener('pointerdown', (e) => { if (e.button !== 0 || e.target.closest('.map-rail, .map-settings, .map-coords')) return; stopGlide(); zoomTarget = null; drag = { x: e.clientX, y: e.clientY, tx, ty, moved: false, lx: e.clientX, ly: e.clientY, lt: performance.now() }; vel = { x: 0, y: 0 }; stage.setPointerCapture(e.pointerId); });
   stage.addEventListener('pointermove', (e) => {
     const p = stagePoint(e);

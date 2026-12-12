@@ -14,13 +14,34 @@ Live item shop, every cosmetic, the island datamined from your own install, spri
 <p align="center">
   <a href="https://github.com/seek0999v2/Polaris/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/seek0999v2/Polaris?style=flat-square&color=8b5cf6&labelColor=0b0e17"></a>
   <a href="https://github.com/seek0999v2/Polaris/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/seek0999v2/Polaris/total?style=flat-square&color=3fe3c5&labelColor=0b0e17"></a>
+  <img alt="No sign-in needed" src="https://img.shields.io/badge/sign--in-not%20needed-b6ff4d?style=flat-square&labelColor=0b0e17">
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-7df9ff?style=flat-square&labelColor=0b0e17">
+  <a href="https://github.com/seek0999v2/Polaris/actions/workflows/codeql.yml"><img alt="CodeQL" src="https://img.shields.io/github/actions/workflow/status/seek0999v2/Polaris/codeql.yml?branch=main&label=CodeQL&style=flat-square&labelColor=0b0e17"></a>
+  <a href="https://github.com/seek0999v2/Polaris/attestations"><img alt="Build provenance" src="https://img.shields.io/badge/build-GitHub%20Actions%20%2B%20provenance-2cc9e8?style=flat-square&logo=githubactions&logoColor=white&labelColor=0b0e17"></a>
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-Polaris%201.0-9aa3c7?style=flat-square&labelColor=0b0e17"></a>
 </p>
 
+<p align="center"><a href="https://seek0999v2.github.io/Polaris/">Website</a> · <a href="#is-it-safe">Is it safe?</a> · <a href="SECURITY.md">Security</a> · <a href="PRIVACY.md">Privacy</a></p>
+
 <br>
 
-Polaris is a free desktop app for Windows. Install it, point it at Fortnite once, and it does the rest: it reads the map, sprite, Infinite and update data straight out of the game files on your PC, pulls the live shop and cosmetics from the web, and re-reads the game on its own after every patch and hotfix. No ads, nothing for sale, nothing uploaded.
+Polaris is a free desktop app for Windows. Install it, point it at Fortnite once, and it does the rest: it reads the map, sprite, Infinite and update data straight out of the game files on your PC, pulls the live shop and cosmetics from the web, and re-reads the game on its own after every patch and hotfix. No ads, nothing for sale, no tracking.
+
+**No sign-in needed.** The map, shop, cosmetics, sprites, Infinite and patch changes all work without an account, a login or an email address. Connecting your Epic account is optional and only adds your own locker.
+
+<br>
+
+## Is it safe?
+
+An app that can connect to your Epic account should prove itself, so you don't have to take anyone's word for it:
+
+- **Built in the open.** Every installer is built by [GitHub Actions](.github/workflows/release.yml) from the code in this repository, never on a personal PC. GitHub signs a provenance record tying the exe to the exact commit: `gh attestation verify Polaris-Setup.exe --repo seek0999v2/Polaris`.
+- **Checksummed.** Every release lists the SHA-256 of the installer. The app's own updater refuses any download that doesn't match it.
+- **No sign-in needed, and your password never reaches Polaris.** Connecting Epic is optional. If you do, you sign in on Epic's own website. Polaris gets a read-only sign-in for this PC, encrypted by Windows, and Disconnect revokes it.
+- **Never touches the running game.** No injection, no memory reading. Game files are read from disk only while Fortnite is closed.
+- **No telemetry.** [PRIVACY.md](PRIVACY.md) lists every server Polaris talks to and why. [SECURITY.md](SECURITY.md) lists everything it changes on your PC, and how to report a problem.
+
+CodeQL scans the code on every change, and Dependabot keeps the dependencies current.
 
 <br>
 
@@ -87,16 +108,16 @@ Every patch and hotfix: weapon stat changes per rarity with before and after, st
 
 <br>
 
-## Your Epic account, read-only
+## Your Epic account (optional), read-only
 
-Connect once from Settings. Epic's own sign-in page opens, you type a short code, done. Polaris then reads your profile and:
+You don't need this for anything except your own locker. If you want it, connect once from Settings. Epic's own sign-in page opens, you type a short code, done. Polaris then reads your profile and:
 
 - fills in every sprite variant you have mastered, this season and past ones,
 - marks the cosmetics in your locker across the shop, the database and the detail view,
 - shows your level, locker size and V-Bucks on the Settings card,
 - re-syncs on launch and every few hours.
 
-It never writes to your account. The sign-in is a device token for this PC, stored in the Windows keychain, and Disconnect revokes it on Epic's side. This uses the same community-documented path every sprite and locker tracker uses, so it sits outside Epic's terms in the same way they do.
+It never writes to your account. The sign-in is a device token for this PC, encrypted with Windows data protection for your user, and Disconnect revokes it on Epic's side. This uses the same community-documented path every sprite and locker tracker uses, so it sits outside Epic's terms in the same way they do.
 
 <br>
 
@@ -110,6 +131,13 @@ Click your name in the header. Your favourite outfits up top, a Play button that
 - **Locker value**: the V-Bucks you have spent, from Epic's purchase record, and what your real-money bundles and V-Bucks packs cost at today's Epic Games Store prices for your region. Plus where your cosmetics came from and your biggest buys.
 
 The **Showcase** button makes the images people post to show off an account: every outfit in one wall sorted by rarity and series, everything with all its styles unlocked, the rare stuff (old Battle Pass outfits marked with their season, exclusives that were never sold, shop items not seen in 1,000+ days), every set you own in full, and walls of your back blings, pickaxes, gliders and emotes. Each comes full size or phone size for stories.
+
+<p align="center">
+  <img src="docs/assets/img/card-outfits.webp" alt="Outfits showcase" width="24%">
+  <img src="docs/assets/img/card-styles.webp" alt="Max styles showcase" width="24%">
+  <img src="docs/assets/img/card-rare.webp" alt="Rare items showcase" width="24%">
+  <img src="docs/assets/img/card-sets.webp" alt="Full sets showcase" width="24%">
+</p>
 
 Read-only, like the sync: equip, pin, reroll and claim stay inside Fortnite.
 
@@ -139,7 +167,7 @@ Setup finds Fortnite on any drive and runs the first read right there, live, wit
 ## Install
 
 1. Download [Polaris-Setup.exe](https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe) and run it. It installs for your user only, no administrator rights, and appears in Windows apps like anything else.
-2. Windows shows a SmartScreen box because the installer is not code-signed yet: **More info**, then **Run anyway**. The SHA-256 of every release is on its release page.
+2. Windows shows a SmartScreen box because the installer is not code-signed yet: **More info**, then **Run anyway**. To check the file first, see [Is it safe?](#is-it-safe).
 3. Let setup find Fortnite, keep the game closed for the first read, launch.
 
 Running a newer setup over an existing install updates in place and keeps your data. Windows 10 or 11, 64-bit.
@@ -148,7 +176,7 @@ Running a newer setup over an existing install updates in place and keeps your d
 
 ## Your data
 
-Everything lives in `%APPDATA%\polaris-fortnite`: settings, wishlist, pins, sprite collection, the Epic device token, the data read from your game, and a short-lived cache of web responses. Nothing is sent anywhere. Settings has Open data folder and Delete my data, and uninstalling asks whether to remove the folder too.
+Everything lives in `%APPDATA%\polaris-fortnite`: settings, wishlist, pins, sprite collection, the Epic device token, the data read from your game, and a short-lived cache of web responses. None of it is uploaded: your account data goes only between your PC and Epic, and [PRIVACY.md](PRIVACY.md) lists every server Polaris talks to. Settings has Open data folder and Delete my data, and uninstalling asks whether to remove the folder too.
 
 <br>
 

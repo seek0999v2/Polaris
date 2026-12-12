@@ -3,6 +3,30 @@ const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { execFile } = require('node:child_process');
+const { pathToFileURL } = require('node:url');
+
+// ---------- security guards ----------
+// Every IPC handler only answers Polaris's own pages (the files in src/renderer), so a page that is not ours can never
+// reach the filesystem, the shell or the Epic account, even if a window were somehow pointed at one.
+const PAGES = pathToFileURL(path.join(__dirname, '..', 'renderer')).href.toLowerCase() + '/';
+const ownPage = (e) => String(e?.senderFrame?.url || '').toLowerCase().startsWith(PAGES);
+for (const m of ['handle', 'handleOnce']) {
+  const orig = ipcMain[m].bind(ipcMain);
+  ipcMain[m] = (channel, fn) => orig(channel, (e, ...args) => { if (!ownPage(e)) throw new Error('blocked: not a Polaris page'); return fn(e, ...args); });
+}
+// links open in the browser only when they are plain https
+const safeExternal = (url) => { try { const u = new URL(String(url)); if (u.protocol === 'https:') { shell.openExternal(u.href); return true; } } catch { /* not a URL */ } return false; };
+app.on('web-contents-created', (_e, wc) => {
+  wc.on('will-navigate', (ev) => ev.preventDefault());
+  wc.on('will-redirect', (ev) => ev.preventDefault());
+  wc.on('will-attach-webview', (ev) => ev.preventDefault());
+  wc.setWindowOpenHandler(({ url }) => { safeExternal(url); return { action: 'deny' }; });
+});
+app.whenReady().then(() => {
+  // no camera, microphone, location, notifications-from-pages and so on: the only one a page uses is writing to the clipboard
+  const { session } = require('electron');
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, done) => done(permission === 'clipboard-sanitized-write'));
+});
 
 const API = 'https://fortnite-api.com';
 const APP_NAME = 'Polaris';
@@ -53,7 +77,9 @@ async function apiGet(p, { auth = false, ttl = 0, fresh = false } = {}) {
     if (!key) throw new Error('NO_API_KEY');
     headers.Authorization = key;
   }
-  const res = await fetch(API + p, { headers });
+  const url = new URL(String(p), API + '/');
+  if (url.origin !== new URL(API).origin || !String(p).startsWith('/')) throw new Error('BAD_PATH');
+  const res = await fetch(url, { headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(body.error || `HTTP ${res.status}`);
@@ -237,7 +263,6 @@ function createWindow() {
     if (!quitting && get('closeToTray', true)) { e.preventDefault(); win.hide(); }
   });
   win.on('closed', () => { win = null; });
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
 }
 
 function createTray() {
@@ -256,13 +281,14 @@ function createTray() {
 
 // ---------- IPC ----------
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
-ipcMain.handle('store:set', (_e, k, v) => { set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
+const MAIN_KEYS = new Set(['release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
   catch (e) { return { ok: false, error: e.message, status: e.status || 0 }; }
 });
 ipcMain.handle('api:clearCache', async () => { await fsp.rm(cacheDir(), { recursive: true, force: true }); return true; });
-ipcMain.handle('open', (_e, url) => { if (/^https?:/.test(url)) shell.openExternal(url); });
+ipcMain.handle('open', (_e, url) => { safeExternal(url); });
 ipcMain.handle('notify', (_e, title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); });
 ipcMain.handle('wishlist:check', checkWishlist);
 ipcMain.handle('refresh:now', () => refresh(true));
@@ -442,7 +468,6 @@ if (SETUP_MODE) {
       datamine.schedule();
       release.schedule();
       epic.schedule();
-      if (setup.isInstalledCopy()) { try { app.setAsDefaultProtocolClient('polaris'); } catch { /* not critical */ } }
     });
     app.on('window-all-closed', (e) => { /* keep alive in tray */ });
     app.on('before-quit', () => { quitting = true; });

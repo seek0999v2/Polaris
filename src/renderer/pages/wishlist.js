@@ -12,7 +12,7 @@ export async function renderWishlist(root) {
   try { const r = await api.shop(); inShop = new Map(matchWishlist(r.data.entries, items.map(i => i.id)).map(h => [h.id, h.entry])); } catch {}
   if (items.length === 0) {
     root.innerHTML = `<div class="page-head"><h1>Wishlist<div>Nothing saved yet</div></h1></div>
-      <p class="empty">Star any cosmetic and you'll get a Windows notification the day it shows up in the item shop.</p><div class="center"><a class="button" href="#" id="go">Browse cosmetics</a></div>`;
+      <p class="empty">${window.__web ? 'Star any cosmetic to keep it here. The Wishlist filter on the Shop tab shows which are in today, and the Windows app also notifies you the day one shows up.' : 'Star any cosmetic and you\'ll get a Windows notification the day it shows up in the item shop.'}</p><div class="center"><a class="button" href="#" id="go">Browse cosmetics</a></div>`;
     root.querySelector('#go').onclick = (e) => { e.preventDefault(); navigate('cosmetics'); };
     return;
   }

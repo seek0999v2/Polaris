@@ -1,7 +1,7 @@
 {
   "name": "polaris-fortnite",
   "productName": "Polaris",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Polaris: an unofficial Fortnite companion. Item shop, cosmetics, player stats, datamined map, sprites, Infinite and patch-by-patch updates.",
   "author": "seek0",
   "homepage": "https://github.com/seek0999v2/Polaris",
@@ -12,7 +12,8 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test \"test/**/*.test.js\"",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win portable",
+    "site": "node tools/web/build.cjs"
   },
   "build": {
     "appId": "app.polaris.fortnite",

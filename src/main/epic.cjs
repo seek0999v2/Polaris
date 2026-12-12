@@ -63,7 +63,9 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
   async function writeAuth(a) {
     await fsp.mkdir(dir(), { recursive: true });
     const text = JSON.stringify(a);
-    await fsp.writeFile(authFile(), canEncrypt() ? safeStorage.encryptString(text) : text);
+    // only ever stored encrypted by Windows for this user; without that, Polaris keeps no sign-in at all
+    if (!canEncrypt()) throw new Error('ENCRYPTION_UNAVAILABLE');
+    await fsp.writeFile(authFile(), safeStorage.encryptString(text));
   }
   const connected = () => !!readAuth();
 

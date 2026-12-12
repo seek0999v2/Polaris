@@ -100,6 +100,8 @@ async function install(win, opts) {
   const total = files.reduce((n, f) => n + f.size, 0);
   let copied = 0, n = 0;
   const hadMarker = fs.existsSync(markerOf(dir));
+  // never install into a folder that already holds other things: uninstalling removes the whole folder
+  if (!hadMarker && (await fsp.readdir(dir).catch(() => [])).length) throw new Error('That folder already has other files in it. Pick an empty folder, or a new one.');
   const keep = new Set();
   await fsp.mkdir(dir, { recursive: true });
   for (const f of files) {
@@ -125,6 +127,7 @@ async function install(win, opts) {
   process.noAsar = false;
   process.env.POLARIS_MAPMINE = path.join(dir, 'resources', 'mapmine');
   process.env.POLARIS_MM_SCRIPTS = path.join(dir, 'resources', 'mapmine', 'scripts');
+  installedDir = dir;
   return { dir, mine: await mineInfo() };
 }
 
@@ -161,7 +164,8 @@ async function uninstall(win, opts) {
     send({ phase: 'data', pct: 55, text: 'Deleting your data' });
     for (const d of [dataDir(), TEST ? null : path.join(app.getPath('appData'), 'Polaris Fortnite')]) if (d) { try { await fsp.rm(d, { recursive: true, force: true }); } catch { /* best effort */ } }
   }
-  if (dir && fs.existsSync(dir)) {
+  // only a folder Polaris installed itself into (it has the install.json marker) is removed
+  if (dir && fs.existsSync(dir) && fs.existsSync(markerOf(dir))) {
     send({ phase: 'files', pct: 80, text: 'Scheduling the program folder for removal' });
     const script = path.join(app.getPath('temp'), `polaris-remove-${Date.now()}.cmd`);
     await fsp.writeFile(script, removeScript(dir));
@@ -176,8 +180,9 @@ function launchInstalled(dir) {
   spawn(path.join(dir, exeName()), ['--welcome'], { detached: true, stdio: 'ignore', cwd: dir, env }).unref();
 }
 
-let win = null;
+let win = null, installedDir = null;
 function open(m) {
+  registerHandlers();
   if (TEST) app.setPath('userData', dataDir());
   win = new BrowserWindow({
     width: 920, height: 600, resizable: false, maximizable: false, frame: false, show: false,
@@ -187,11 +192,15 @@ function open(m) {
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'setup.html'), { query: { mode: m } });
   win.once('ready-to-show', () => win.show());
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.setWindowOpenHandler(({ url }) => { try { if (new URL(url).protocol === 'https:') shell.openExternal(url); } catch { /* not a URL */ } return { action: 'deny' }; });
   win.on('closed', () => { win = null; });
   return win;
 }
 
+// The setup window's handlers exist only while Polaris runs as its own installer or uninstaller.
+let registered = false;
+function registerHandlers() {
+if (registered) return; registered = true;
 ipcMain.handle('setup:info', () => info());
 ipcMain.handle('setup:browse', async (_e, current) => {
   const r = await dialog.showOpenDialog(win, { title: 'Choose where to install Polaris', defaultPath: current, properties: ['openDirectory', 'createDirectory'] });
@@ -205,13 +214,14 @@ ipcMain.handle('setup:browseGame', async () => {
 });
 ipcMain.handle('setup:install', (_e, opts) => install(win, opts));
 ipcMain.handle('setup:uninstall', (_e, opts) => uninstall(win, opts));
-ipcMain.handle('setup:launch', (_e, dir) => { stopMining(); try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST) launchInstalled(dir); setTimeout(() => app.exit(0), 600); });
+// launches the copy this setup just installed (or the existing install), never a path from the page
+ipcMain.handle('setup:launch', async () => { stopMining(); const dir = installedDir || (await installed())?.dir; try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST && dir && fs.existsSync(markerOf(dir))) launchInstalled(dir); setTimeout(() => app.exit(0), 600); });
 ipcMain.handle('setup:close', () => { stopMining(); setTimeout(() => app.exit(0), dm ? 400 : 0); });
 ipcMain.handle('setup:mineStart', () => miner().start({ reason: 'install' }));
 ipcMain.handle('setup:mineCancel', () => miner().cancel());
 ipcMain.handle('setup:mineStatus', () => miner().status());
 ipcMain.handle('setup:minimize', () => win?.minimize());
 ipcMain.handle('setup:license', async () => { const was = process.noAsar; try { process.noAsar = false; return await fsp.readFile(path.join(app.getAppPath(), 'build', 'license.txt'), 'utf8'); } catch { return 'License file missing from this build.'; } finally { process.noAsar = was; } });
-ipcMain.handle('setup:openDir', (_e, dir) => shell.openPath(dir));
+}
 
 module.exports = { mode, open, isInstalledCopy };

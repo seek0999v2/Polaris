@@ -1,0 +1,59 @@
+// Builds the website (docs/) from the app itself: the renderer's pages and styles, the bundled game data,
+// and a browser stand-in for the desktop bridge (web-fc.js). Run `npm run site` before committing a release.
+const fs = require('node:fs'), path = require('node:path');
+const ROOT = path.join(__dirname, '..', '..'), SRC = path.join(ROOT, 'src', 'renderer'), OUT = path.join(ROOT, 'docs'), WEB = __dirname;
+const version = require(path.join(ROOT, 'package.json')).version;
+
+const rm = (p) => fs.rmSync(p, { recursive: true, force: true });
+function copyDir(from, to, keep = () => true) {
+  fs.mkdirSync(to, { recursive: true });
+  for (const e of fs.readdirSync(from, { withFileTypes: true })) {
+    const a = path.join(from, e.name), b = path.join(to, e.name);
+    if (!keep(a, e)) continue;
+    if (e.isDirectory()) copyDir(a, b, keep); else fs.copyFileSync(a, b);
+  }
+}
+function patch(file, edits) {
+  let s = fs.readFileSync(file, 'utf8');
+  for (const [from, to] of edits) {
+    const n = typeof from === 'string' ? s.split(from).length - 1 : (s.match(new RegExp(from.source, from.flags.includes('g') ? from.flags : from.flags + 'g')) || []).length;
+    if (n !== 1) throw new Error(`${path.basename(file)}: expected one match for ${from}, found ${n}`);
+    s = s.replace(from, to);
+  }
+  fs.writeFileSync(file, s);
+}
+
+// 1. the app's pages, libraries, styles and fonts (not the desktop-only setup and share-render pages)
+const APP = path.join(OUT, 'app');
+rm(APP);
+const SKIP = new Set(['index.html', 'setup.html', 'setup.js', 'setup.css', 'share.html', 'share.js', 'share.css']);
+copyDir(SRC, APP, (a) => !(path.dirname(a) === SRC && SKIP.has(path.basename(a))));
+// images in the pages point at ../../data/ (the repo's data folder, seen from src/renderer); on the site it sits next to the page
+for (const dir of ['pages', 'lib']) for (const f of fs.readdirSync(path.join(APP, dir))) {
+  const p = path.join(APP, dir, f); const s = fs.readFileSync(p, 'utf8');
+  if (s.includes('../../data/')) fs.writeFileSync(p, s.split('../../data/').join('data/'));
+}
+patch(path.join(APP, 'app.js'), [
+  [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly } from './web.js';"],
+  [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { account: webOnly('account'), settings: webOnly('settings'), stats: webOnly('stats') });"],
+  ['  current = name;\n', "  current = name;\n  if (window.__web && location.hash.slice(1) !== (name === 'shop' ? '' : name)) history.pushState(null, '', name === 'shop' ? location.pathname : '#' + name);\n"],
+  [/^navigate\('shop'\);$/m, "navigate(window.__web ? (location.hash.slice(1) || 'shop') : 'shop');\nif (window.__web) window.addEventListener('popstate', () => navigate(location.hash.slice(1) || 'shop'));"],
+]);
+fs.copyFileSync(path.join(WEB, 'web.js'), path.join(APP, 'web.js'));
+fs.copyFileSync(path.join(WEB, 'web.css'), path.join(APP, 'web.css'));
+fs.writeFileSync(path.join(APP, 'web-fc.js'), `window.__webVersion = ${JSON.stringify(version)};\n` + fs.readFileSync(path.join(WEB, 'web-fc.js'), 'utf8'));
+
+// 2. the game data that ships with the release
+const DATA = path.join(OUT, 'data');
+rm(DATA);
+for (const kind of ['map', 'sprites', 'infinite', 'updates']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
+
+// 3. the page itself
+const build = (JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'map', 'markers.json'), 'utf8')).build || '').match(/Release-(\d+\.\d+)/)?.[1];
+const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')
+  .split('__VERSION__').join(version)
+  .split('__BUILD__').join(build ? `Fortnite v${build}` : 'the latest release');
+fs.writeFileSync(path.join(OUT, 'index.html'), html);
+fs.copyFileSync(path.join(ROOT, 'build', 'icon.png'), path.join(OUT, 'icon.png'));
+fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
+console.log(`site built: Polaris ${version}, game data ${build || '?'}`);

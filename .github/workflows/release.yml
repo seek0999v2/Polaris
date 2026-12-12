@@ -1,0 +1,97 @@
+# Builds the Windows installer from this repository on GitHub's own machines, so anyone can check that the
+# Polaris-Setup.exe on the Releases page came from this exact source. Every build gets SHA-256 checksums and a
+# signed build-provenance attestation:  gh attestation verify Polaris-Setup.exe --repo seek0999v2/Polaris
+#
+# A tag v<version> builds and drafts that release. A push to a ci/** branch only builds (a test run).
+name: Build and release
+
+on:
+  push:
+    tags: ['v*']
+    branches: ['ci/**']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write        # create the draft release
+      id-token: write        # sign the provenance attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          v=$(node -p "require('./package.json').version")
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match package.json $v"; exit 1; }
+
+      - name: Fetch CUE4Parse at the pinned commit
+        shell: bash
+        run: |
+          sha=$(tr -d '\r\n' < tools/mapmine/CUE4PARSE_COMMIT)
+          git init -q tools/mapmine/CUE4Parse
+          git -C tools/mapmine/CUE4Parse fetch -q --depth 1 https://github.com/FabianFG/CUE4Parse "$sha"
+          git -C tools/mapmine/CUE4Parse checkout -q FETCH_HEAD
+          echo "CUE4Parse $(git -C tools/mapmine/CUE4Parse rev-parse HEAD)"
+
+      - name: Build the exporter
+        run: dotnet publish tools/mapmine -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o tools/mapmine/publish
+
+      - name: Bundle the current type mappings
+        run: node tools/ci/fetch-usmap.cjs tools/mapmine/publish/fortnite.usmap tools/mapmine/fallback/fortnite.usmap
+
+      - run: npm ci
+
+      - run: npm test
+
+      - name: Build the installer
+        run: npx electron-builder --win portable --publish never
+
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          sha256sum Polaris-Setup.exe > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attest build provenance
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/Polaris-Setup.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Polaris-Setup
+          path: |
+            dist/Polaris-Setup.exe
+            dist/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Draft the release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=.github/release-notes/$GITHUB_REF_NAME.md
+          [ -f "$notes" ] || notes=/dev/null
+          gh release create "$GITHUB_REF_NAME" dist/Polaris-Setup.exe dist/SHA256SUMS.txt \
+            --draft --verify-tag --title "Polaris ${GITHUB_REF_NAME#v}" --notes-file "$notes"

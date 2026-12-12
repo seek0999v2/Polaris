@@ -1,0 +1,51 @@
+/* The website runs the app's own pages; these are the few differences from the desktop window. */
+#header { -webkit-app-region: no-drag; padding-right: 14px; }
+.header-menu { padding-right: 0; margin-right: auto; }
+.web-hide { display: none !important; }
+#share-btn { display: none !important; }
+#openlayers { display: none !important; }
+
+.web-gh { display: inline-grid; place-items: center; width: 34px; height: 30px; margin-right: 6px; border-radius: 8px; color: var(--muted); }
+.web-gh:hover { color: var(--text); background: var(--surface-2); }
+.web-gh svg { width: 18px; height: 18px; fill: currentColor; }
+.web-dl { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 14px 0 11px; border-radius: 9px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #052e16; font: 14px fn, sans-serif; letter-spacing: .2px; white-space: nowrap; transition: transform .15s, box-shadow .15s; }
+.web-dl:hover { transform: translateY(-1px); box-shadow: 0 8px 22px -6px rgba(74,222,128,.9); }
+.web-dl svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+
+.web-note { display: flex; align-items: center; gap: 18px; max-width: 1260px; margin: 16px auto 0; padding: 12px 14px 12px 18px; border-radius: 12px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); width: calc(100% - 48px); }
+.web-note p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.45; }
+.web-note b { color: var(--text); font-weight: 600; }
+.web-note .button { flex: none; }
+#page { padding-top: 18px; }
+
+.web-only { max-width: 620px; padding: 22px 24px; border-radius: 14px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.web-only p { margin: 0 0 12px; }
+.web-only .muted { color: var(--muted); font-size: 14px; }
+.web-only .button { display: inline-block; margin-top: 6px; }
+
+.web-foot { max-width: 1260px; margin: 0 auto; padding: 18px 24px 36px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.web-foot p { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0; }
+.web-foot a { color: var(--muted); }
+.web-foot a:hover { color: var(--text); }
+.web-foot span { margin-left: auto; }
+.web-foot .legal { display: block; margin-top: 10px; max-width: 70em; font-size: 12px; opacity: .8; }
+
+/* tablets and phones: logo and download on top, the tabs on their own row that scrolls sideways */
+@media (max-width: 760px) {
+  #header { flex-wrap: wrap; height: 94px; align-content: flex-start; padding: 8px 10px 0 14px; }
+  .header-menu { order: 10; flex: 0 0 calc(100% + 24px); margin: 8px -10px 0 -14px; padding: 0 10px 8px 10px; overflow-x: auto; scrollbar-width: none; }
+  .header-menu::-webkit-scrollbar { display: none; }
+  .header-logo { margin-right: auto; }
+  #content { top: 94px; }
+  .header-menu { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+  .web-note { display: none; } /* a phone can't run the Windows app; the header still links it */
+  .web-foot { padding: 16px 14px 28px; }
+  .web-foot span { margin-left: 0; width: 100%; }
+}
+#sp-epic-connect { display: none !important; }
+/* with no Epic button on the site, Export and Import stack to fill the column beside the counters */
+.sp-hacts .btn-sm { flex-basis: 100%; height: 34px !important; }
+/* the note above the page takes room the map would otherwise use */
+.map-shell { height: max(520px, calc(100vh - 45px - 250px)); }
+@media (max-width: 900px) { .map-shell { height: auto; } }
+@media (max-width: 760px) { .sp-hacts { width: auto; } .sp-hacts .btn-sm { flex-basis: 0; } }

@@ -32,16 +32,20 @@ export async function navigate(name) {
   current = name;
   document.querySelectorAll('.nav').forEach(b => b.classList.toggle('active', b.dataset.page === name));
   moveNavIndicator();
-  page.innerHTML = '<div class="loading"><i></i><i></i><i></i><i></i></div>';
+  // each visit renders into its own container, so a page that finishes loading after you have moved on draws nowhere
+  const root = document.createElement("div"); root.className = "page-root";
+  root.innerHTML = '<div class="loading"><i></i><i></i><i></i><i></i></div>';
+  page.replaceChildren(root);
   page.style.animation = 'none'; void page.offsetWidth; page.style.animation = '';
   scroller.scrollTop = 0;
   try {
-    const result = await pages[name](page);
-    if (typeof result === 'function') cleanup = result;
+    const result = await pages[name](root);
+    if (typeof result === 'function') { if (root.isConnected) cleanup = result; else try { result(); } catch {} }
   } catch (e) {
+    if (!root.isConnected) return;
     const offline = /fetch failed|HTTP 5\d\d|ENOTFOUND|ECONN|timed? ?out|network/i.test(e.message);
-    page.innerHTML = `<div class="error"><b>${offline ? 'Can’t reach fortnite-api.com right now' : 'This page could not load'}</b><br>${offline ? 'Check your connection, or try again in a minute.' : esc(e.message)}<br><br><button class="button" id="retry">Try again</button></div>`;
-    page.querySelector('#retry').onclick = () => navigate(name);
+    root.innerHTML = `<div class="error"><b>${offline ? 'Can’t reach fortnite-api.com right now' : 'This page could not load'}</b><br>${offline ? 'Check your connection, or try again in a minute.' : esc(e.message)}<br><br><button class="button" id="retry">Try again</button></div>`;
+    root.querySelector('#retry').onclick = () => navigate(name);
     console.error(e);
   }
 }
@@ -55,6 +59,7 @@ function moveNavIndicator() {
   navInd.style.opacity = 1; navInd.style.width = a.offsetWidth + 'px'; navInd.style.transform = 'translateX(' + a.offsetLeft + 'px)';
 }
 window.addEventListener('resize', moveNavIndicator);
+document.fonts?.ready.then(moveNavIndicator); // tab widths change once the font has loaded
 
 document.addEventListener('load', (e) => { if (e.target.tagName === 'IMG') e.target.classList.add('loaded'); }, true);
 // A broken image retries once (CDN hiccups are common), then shows a placeholder instead of a blank hole.

@@ -55,6 +55,9 @@ export async function renderInfinite(root) {
   function draw() {
     const l = L(), p = P();
     ladder.querySelectorAll('.inf-lv').forEach(b => { const on = Number(b.dataset.lv) === level; b.classList.toggle('active', on); b.classList.toggle('below', Number(b.dataset.lv) < level); b.setAttribute('aria-selected', on); });
+    // on a phone the levels scroll sideways: keep the picked one in view
+    const act = ladder.querySelector('.inf-lv.active');
+    if (act && ladder.scrollWidth > ladder.clientWidth) { const lr = ladder.getBoundingClientRect(), ar = act.getBoundingClientRect(); ladder.scrollLeft += ar.left - lr.left - (lr.width - ar.width) / 2; }
     const news = l.weapons.map(id => W.get(id)).filter(Boolean);
     const earlier = data.levels.filter(x => x.level < level).flatMap(x => x.weapons).map(id => W.get(id)).filter(Boolean);
     const earlierSprites = data.levels.filter(x => x.level < level).flatMap(x => x.sprites);
@@ -186,5 +189,7 @@ export async function renderInfinite(root) {
   });
   root.querySelector('#inf-map-open').onclick = async () => { await window.fc.store.set('mapPreset', 'infinite'); navigate('map'); };
   draw();
-  return () => closeModal();
+  // the island follows the width of its column, so redraw it sharp whenever that changes
+  const ro = new ResizeObserver(() => drawMap()); ro.observe(root.querySelector('#inf-map'));
+  return () => { ro.disconnect(); closeModal(); };
 }

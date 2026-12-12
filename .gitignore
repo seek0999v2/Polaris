@@ -24,3 +24,11 @@ tools/mapmine/*.usmap
 tools/data/
 /zlib-ng2.dll
 release/
+
+# website build output (made by tools/web/build.cjs, published by .github/workflows/pages.yml)
+/docs/app/
+/docs/data/
+/docs/index.html
+# local review screenshots and editor settings
+/review/
+/.claude/
