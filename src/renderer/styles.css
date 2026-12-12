@@ -1115,3 +1115,9 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 .lv-tile > span:last-child img { width: 14px; height: 14px; }
 .lv-note { max-width: 760px; margin: 22px 0 0; color: var(--muted); font-size: 12px; line-height: 1.55; }
 .lv-empty { display: grid; justify-items: start; gap: 12px; color: var(--muted); }
+.share-seg { flex-wrap: wrap; }
+/* many choices: the switcher gets its own row under the title */
+.share-h:has(.share-seg button:nth-child(6)) { flex-wrap: wrap; }
+.share-h:has(.share-seg button:nth-child(6)) .share-seg { flex-wrap: nowrap; }
+.share-acts .share-size { margin-right: auto; }
+.share-view.phone .share-img { width: auto; max-width: 100%; max-height: 62vh; margin: 12px auto; }

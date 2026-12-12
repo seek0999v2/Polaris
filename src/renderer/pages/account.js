@@ -5,6 +5,7 @@ import { loadCosmetics } from '../lib/api.js';
 import { rarityColor, vb } from '../lib/ui.js';
 import { showCosmetic } from '../lib/detail.js';
 import { openShare } from '../lib/share.js';
+import { showcase } from '../lib/showcase.js';
 
 const REDEEM = 'https://www.epicgames.com/redeem';
 const view = { tab: 'quests', showDone: false, setSort: 'close' };
@@ -104,6 +105,7 @@ export async function renderAccount(root) {
         <div class="acc-hero-acts">
           <button class="acc-play" id="acc-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg><span>Play</span></button>
           <button class="acc-ghost" id="acc-locker">Open locker</button>
+          <button class="acc-ghost" id="acc-showcase">Showcase</button>
           <button class="acc-ghost" id="acc-redeem">Redeem a code</button>
           <button class="acc-ghost icon" id="acc-sync" title="Sync with Epic now"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4"/></svg></button>
         </div>
@@ -154,6 +156,7 @@ export async function renderAccount(root) {
     const byTab = { quests: [questChoice, ...profileChoices, careerChoice, valueChoice], sets: [profileChoices[1], profileChoices[0], questChoice, careerChoice, valueChoice], career: [careerChoice, ...profileChoices, questChoice, valueChoice], value: [valueChoice, ...profileChoices, questChoice, careerChoice] }[view.tab] || [...profileChoices, questChoice, careerChoice, valueChoice];
     openShare({ title: 'Share your Fortnite', choices: byTab });
   });
+  root.querySelector('#acc-showcase').onclick = () => showcase({ all, locker, who: a.displayName || '' });
   root.querySelector('#acc-redeem').onclick = () => window.fc.open(REDEEM);
   root.querySelector('#acc-locker').onclick = async () => { await window.fc.store.set('cosmeticsSource', 'owned'); navigate('cosmetics'); };
   root.querySelector('#acc-sync').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.classList.add('spin'); try { await window.fc.epic.sync(); navigate('account'); } catch { toast('Could not reach Epic right now.'); b.disabled = false; b.classList.remove('spin'); } };

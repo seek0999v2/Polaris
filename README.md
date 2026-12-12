@@ -109,13 +109,15 @@ Click your name in the header. Your favourite outfits up top, a Play button that
 - **Career**: the level you reached each season.
 - **Locker value**: the V-Bucks you have spent, from Epic's purchase record, and what your real-money bundles and V-Bucks packs cost at today's Epic Games Store prices for your region. Plus where your cosmetics came from and your biggest buys.
 
+The **Showcase** button makes the images people post to show off an account: every outfit in one wall sorted by rarity and series, everything with all its styles unlocked, the rare stuff (old Battle Pass outfits marked with their season, exclusives that were never sold, shop items not seen in 1,000+ days), every set you own in full, and walls of your back blings, pickaxes, gliders and emotes. Each comes full size or phone size for stories.
+
 Read-only, like the sync: equip, pin, reroll and claim stay inside Fortnite.
 
 <br>
 
 ## Share any page as an image
 
-The Share button in the header turns whatever page you are on into a clean image, with your filters on: today's shop or just what's leaving, the map with the layers you switched on, your sprites grouped by sprite with every variant marked owned, mastered or still to find, an Infinite level, a patch's weapon changes, your quests or seasons, a player's stats. Copy it straight to the clipboard or save it as a PNG.
+The Share button in the header turns whatever page you are on into a clean image, with your filters on: today's shop or just what's leaving, the map with the layers you switched on, your sprites grouped by sprite with every variant marked owned, mastered or still to find, an Infinite level, a patch's weapon changes, your quests or seasons, a player's stats. Copy it straight to the clipboard or save it. Images too big for Discord as a PNG are saved as a JPEG under 10 MB and copied as a file, so they paste straight in.
 
 <br>
 

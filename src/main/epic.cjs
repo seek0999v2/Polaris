@@ -147,7 +147,7 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       }
       let dataset = null; try { dataset = loadSprites ? await loadSprites() : null; } catch { /* no sprite data */ }
       const summary = derive(profiles, s, dataset);
-      await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta }));
+      await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta, styles: summary.styles }));
       await fsp.writeFile(path.join(dir(), 'quests.json'), JSON.stringify({ at: Date.now(), ...summary.questInfo }));
       await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career }));
       try { await fsp.writeFile(path.join(dir(), 'value.json'), JSON.stringify(await lockerValue(profiles, s, summary))); } catch (err) { log('value', err.code || err.message); }
@@ -166,13 +166,15 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     const athena = profiles.athena || { items: {}, stats: { attributes: {} } };
     const items = Object.values(athena.items || {});
     const attrs = athena.stats?.attributes || {};
-    const locker = [], lockerMeta = {};
+    const locker = [], lockerMeta = {}, styles = {};
     const spriteCandidates = {};
     for (const it of items) {
       const tid = String(it.templateId || ''); const [kind, rawId] = tid.split(':');
       if (!rawId) continue;
       if (/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)|CosmeticShoes)$/i.test(kind) && !/coldtrophy|sprite/i.test(rawId)) {
         const id = rawId.toLowerCase(); const a = it.attributes || {};
+        const vs = (a.variants || []).filter(v => v && v.channel && v.owned?.length).map(v => [v.channel, v.owned]);
+        if (vs.length) styles[id] = vs;
         locker.push(id); lockerMeta[id] = [Date.parse(a.creation_time || '') || 0, a.favorite ? 1 : 0, a.giftFromAccountId ? 1 : 0, a.item_seen === false ? 0 : 1, a.archived ? 1 : 0];
       }
       if (/sprite|extract|coldtrophy|relic|esd_|boon/i.test(tid) || /sprite|extract|relic/i.test(JSON.stringify(Object.keys(it.attributes || {})))) {
@@ -199,7 +201,7 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     const crew = (cc.subscriptions || []).map(x => x.subscriptionEndDate || x.endDate).filter(Boolean).sort().pop() || null;
     const career = (attrs.past_seasons || []).map(x => ({ season: x.seasonNumber, level: x.seasonLevel, book: x.bookLevel, xp: x.seasonXp })).filter(x => x.season).sort((a, b) => a.season - b.season);
     const questInfo = { pinned: attrs.pinned_quest || null, rerolls: attrs.quest_manager?.dailyQuestRerolls ?? null, quests, bundles };
-    return { locker: [...new Set(locker)], lockerMeta, questInfo, career, crew, lifetimeWins: attrs.lifetime_wins ?? null, bookLevel: attrs.book_level ?? null, season: attrs.season_num ?? null, level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
+    return { locker: [...new Set(locker)], lockerMeta, styles, questInfo, career, crew, lifetimeWins: attrs.lifetime_wins ?? null, bookLevel: attrs.book_level ?? null, season: attrs.season_num ?? null, level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
   }
   const compact = (a) => { if (!a) return undefined; const o = {}; for (const [k, v] of Object.entries(a)) { if (['item_seen', 'favorite', 'archived'].includes(k)) continue; o[k] = typeof v === 'object' ? JSON.stringify(v).slice(0, 600) : v; } return o; };
   const trim = (c) => { const o = {}; for (const [k, v] of Object.entries(c)) o[k] = Array.isArray(v) ? { count: v.length, sample: v.slice(0, 12) } : v; return o; };

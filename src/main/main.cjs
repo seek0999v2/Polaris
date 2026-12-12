@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImag
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
+const { execFile } = require('node:child_process');
 
 const API = 'https://fortnite-api.com';
 const APP_NAME = 'Polaris';
@@ -367,38 +368,53 @@ ipcMain.handle('game:running', () => require('./game.cjs').gameRunning());
 // Share images: a card rendered in an offscreen window at 2x, captured to PNG. One render at a time.
 let shareBusy = null;
 async function renderShare(payload) {
-  const W = 1200, SCALE = 2;
+  const W = Math.max(payload.phone ? 400 : 800, Math.min(2000, Number(payload.width) || 1200)), SCALE = Math.max(1, Math.min(2, Number(payload.scale) || 2));
   const w = new BrowserWindow({ show: false, width: W * SCALE, height: 1200 * SCALE, useContentSize: true, backgroundColor: '#0b0e17',
     webPreferences: { offscreen: true, preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, zoomFactor: SCALE, backgroundThrottling: false } });
   try {
     const ready = new Promise((resolve, reject) => {
-      const t = setTimeout(() => reject(new Error('the card took too long to draw')), 20000);
+      const t = setTimeout(() => reject(new Error('the card took too long to draw')), 150000);
       const on = (e, h) => { if (e.sender !== w.webContents) return; clearTimeout(t); ipcMain.removeListener('share:ready', on); resolve(h); };
       ipcMain.on('share:ready', on);
     });
     await w.loadFile(path.join(__dirname, '..', 'renderer', 'share.html'));
     w.webContents.setZoomFactor(SCALE);
     w.webContents.send('share:payload', payload);
-    const h = Math.max(300, Math.min(6000, Number(await ready) || 900));
-    w.setContentSize(W * SCALE, Math.ceil(h * SCALE));
-    await new Promise(r => setTimeout(r, 350));
-    const img = await w.webContents.capturePage({ x: 0, y: 0, width: W * SCALE, height: Math.ceil(h * SCALE) });
+    const h = Math.max(300, Math.min(9000, Number(await ready) || 900));
+    // big locker walls: keep both sides under the GPU's 16k texture limit
+    const s = Math.min(SCALE, 16000 / h, 16000 / W);
+    if (s !== SCALE) w.webContents.setZoomFactor(s);
+    w.setContentSize(Math.ceil(W * s), Math.ceil(h * s));
+    await new Promise(r => setTimeout(r, h > 3000 ? 1200 : 350));
+    const img = await w.webContents.capturePage({ x: 0, y: 0, width: Math.ceil(W * s), height: Math.ceil(h * s) });
     const dir = path.join(app.getPath('userData'), 'shares'); await fsp.mkdir(dir, { recursive: true });
     for (const f of await fsp.readdir(dir).catch(() => [])) { const p = path.join(dir, f); try { if (Date.now() - (await fsp.stat(p)).mtimeMs > 7 * 864e5) await fsp.rm(p); } catch { /* fine */ } }
     const safe = String(payload.file || payload.kind || 'polaris').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'polaris';
-    const file = path.join(dir, 'polaris-' + safe + '-' + new Date().toISOString().slice(0, 10) + '-' + Date.now().toString(36) + '.png');
-    await fsp.writeFile(file, img.toPNG());
+    // Discord takes 10 MB on a free account: a PNG past 8 MB (the big locker walls) goes out as a JPEG instead
+    let data = img.toPNG(), ext = '.png';
+    if (data.length > 8e6) { ext = '.jpg'; data = img.toJPEG(90); if (data.length > 9.5e6) data = img.toJPEG(80); }
+    const file = path.join(dir, 'polaris-' + safe + '-' + new Date().toISOString().slice(0, 10) + '-' + Date.now().toString(36) + ext);
+    await fsp.writeFile(file, data);
     const size = img.getSize();
-    return { file, width: size.width, height: size.height, preview: img.resize({ width: 900 }).toDataURL() };
+    return { file, width: size.width, height: size.height, bytes: data.length, preview: img.resize({ width: payload.phone ? 600 : 900 }).toDataURL() };
   } finally { if (!w.isDestroyed()) w.destroy(); }
 }
 ipcMain.handle('share:render', async (_e, payload) => { if (shareBusy) await shareBusy.catch(() => {}); shareBusy = renderShare(payload || {}); try { return await shareBusy; } finally { shareBusy = null; } });
 const sharesDir = () => path.join(app.getPath('userData'), 'shares');
-const ownShare = (f) => typeof f === 'string' && path.resolve(f).startsWith(path.resolve(sharesDir()) + path.sep) && f.endsWith('.png');
-ipcMain.handle('share:copy', (_e, f) => { if (!ownShare(f)) throw new Error('not a Polaris image'); clipboard.writeImage(nativeImage.createFromPath(f)); return true; });
+const ownShare = (f) => typeof f === 'string' && path.resolve(f).startsWith(path.resolve(sharesDir()) + path.sep) && /\.(png|jpg)$/.test(f);
+// A big wall pasted as a picture is turned back into a huge PNG by the app it is pasted into, so a JPEG is copied
+// as the file itself, the way Explorer copies one: it pastes into Discord as the JPEG.
+ipcMain.handle('share:copy', async (_e, f) => {
+  if (!ownShare(f)) throw new Error('not a Polaris image');
+  if (f.endsWith('.png') || process.platform !== 'win32') { clipboard.writeImage(nativeImage.createFromPath(f)); return 'image'; }
+  await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:POLARIS_CLIP'],
+    { env: { ...process.env, POLARIS_CLIP: f }, windowsHide: true, timeout: 15000 }, (err) => err ? reject(err) : resolve()));
+  return 'file';
+});
 ipcMain.handle('share:save', async (_e, f) => {
   if (!ownShare(f)) throw new Error('not a Polaris image');
-  const r = await dialog.showSaveDialog(win, { title: 'Save image', defaultPath: path.join(app.getPath('pictures'), path.basename(f).replace(/-[a-z0-9]+\.png$/, '.png')), filters: [{ name: 'PNG image', extensions: ['png'] }] });
+  const jpg = f.endsWith('.jpg');
+  const r = await dialog.showSaveDialog(win, { title: 'Save image', defaultPath: path.join(app.getPath('pictures'), path.basename(f).replace(/-[a-z0-9]+\.(png|jpg)$/, jpg ? '.jpg' : '.png')), filters: [jpg ? { name: 'JPEG image', extensions: ['jpg'] } : { name: 'PNG image', extensions: ['png'] }] });
   if (r.canceled || !r.filePath) return null;
   await fsp.copyFile(f, r.filePath); return r.filePath;
 });

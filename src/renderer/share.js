@@ -30,14 +30,24 @@ function render(p) {
         <div class="spc-body"><div class="spc-h"><b>${esc(sp.name)}</b>${sp.meta ? `<span>${esc(sp.meta)}</span>` : ''}</div><div class="spc-vars">${sp.variants.map(chip).join('')}</div></div>
       </div>`).join('')}${s.more > 0 ? `<div class="spc more"><b>+${s.more.toLocaleString()}</b>more sprites</div>` : ''}</div>
     </section>`;
-  const anySection = (s) => s.type === 'sprites' ? sprites(s) : s.type === 'rows' ? (s.rows?.length ? rows(s) : '') : s.type === 'image' ? image(s) : s.type === 'bars' ? (s.bars?.length ? bars(s) : '') : section(s);
+  // a locker wall: hundreds of small tiles, grouped by rarity or series
+  const wtile = (it) => `<figure class="w trim" style="--rc:${esc(it.rc || '#3a4466')}">${it.img ? `<img src="${esc(it.img)}" alt="" loading="eager">` : ''}${it.tag ? `<span class="w-tag">${esc(it.tag)}</span>` : ''}<figcaption>${esc(it.name || '')}</figcaption></figure>`;
+  const wall = (s) => !s.items?.length ? '' : `<section class="sec wall-sec">${s.title ? `<h3 style="--rc:${esc(s.rc || '#9aa3c7')}">${esc(s.title)}<span>${(s.count ?? s.items.length).toLocaleString()}</span></h3>` : ''}${s.legend?.length ? `<div class="wall-legend">${s.legend.map(g => `<span style="--rc:${esc(g.rc)}"><i></i>${esc(g.label)}<b>${g.count.toLocaleString()}</b></span>`).join('')}</div>` : ''}<div class="wall" style="--cols:${Number(p.cols) || 12}">${s.items.map(wtile).join('')}</div></section>`;
+  // completed sets: the set's outfit big, the rest of its pieces small beside it
+  const SETMAX = p.phone ? 6 : 10;
+  const setCard = (st) => `<div class="set trim" style="--rc:${esc(st.rc || '#3a4466')}"><div class="set-hero">${st.img ? `<img src="${esc(st.img)}" alt="">` : ''}</div>
+    <div class="set-body"><div class="set-h"><b>${esc(st.name)}</b><span>${st.count} of ${st.count}</span></div>
+    <div class="set-items">${st.items.slice(0, SETMAX).map(it => `<i style="--rc:${esc(it.rc || '#3a4466')}">${it.img ? `<img src="${esc(it.img)}" alt="">` : ''}</i>`).join('')}${st.items.length > SETMAX ? `<i class="n">+${st.items.length - SETMAX}</i>` : ''}</div></div></div>`;
+  const sets = (s) => !s.sets?.length ? '' : `<section class="sec wall-sec">${s.title ? `<h3 style="--rc:${esc(s.rc || '#9aa3c7')}">${esc(s.title)}<span>${(s.count ?? s.sets.length).toLocaleString()}</span></h3>` : ''}<div class="sets" style="--scols:${Number(s.cols) || 4}">${s.sets.map(setCard).join('')}</div></section>`;
+  const anySection = (s) => s.type === 'sets' ? sets(s) : s.type === 'wall' ? wall(s) : s.type === 'sprites' ? sprites(s) : s.type === 'rows' ? (s.rows?.length ? rows(s) : '') : s.type === 'image' ? image(s) : s.type === 'bars' ? (s.bars?.length ? bars(s) : '') : section(s);
   const section = (s) => !s.items?.length ? '' : `<section class="sec">
       ${s.title ? `<h2>${esc(s.title)}<span>${(s.count ?? s.items.length).toLocaleString()}</span></h2>` : ''}
       <div class="grid">${s.items.map(tile).join('')}${s.more > 0 ? `<figure class="t more"><b>+${s.more.toLocaleString()}</b><figcaption>more</figcaption></figure>` : ''}</div>
     </section>`;
   const side = p.lineup?.length ? `<div class="lineup">${[3, 1, 0, 2, 4].map(i => p.lineup[i]).filter(Boolean).map((f, i) => `<div class="fig p${[3, 1, 0, 2, 4][i]}" style="--rc:${esc(f.rc || '#8b5cf6')}"><img src="${esc(f.img)}" alt=""></div>`).join('')}</div>`
     : p.progress?.total ? ring(p.progress.have, p.progress.total) : '';
-  card.className = `kind-${p.kind || 'list'}`;
+  card.className = `kind-${p.kind || 'list'}${p.phone ? ' phone' : ''}`;
+  if (p.width) for (const el of [document.documentElement, document.body, card]) el.style.width = Number(p.width) + 'px';
   card.innerHTML = `
     <div class="glow g1"></div><div class="glow g2"></div><div class="sky"></div>
     <header class="top">
@@ -53,22 +63,50 @@ function render(p) {
       </div>
       ${side ? `<div class="hero-r">${side}</div>` : ''}
     </section>
-    ${(p.sections || []).map(anySection).join('')}
-    ${p.empty && !(p.sections || []).some(s => s.items?.length || s.sprites?.length || s.rows?.length || s.bars?.length || s.src) ? `<p class="empty">${esc(p.empty)}</p>` : ''}
+    ${p.phone ? '<div class="fill">' : ''}${(p.sections || []).map(anySection).join('')}
+    ${p.empty && !(p.sections || []).some(s => s.items?.length || s.sets?.length || s.sprites?.length || s.rows?.length || s.bars?.length || s.src) ? `<p class="empty">${esc(p.empty)}</p>` : ''}${p.phone ? '</div>' : ''}
     <footer class="foot"><span>Made with <b>Polaris</b>, the free Fortnite companion</span><span>Not affiliated with Epic Games</span></footer>`;
+}
+
+// Phone size: the card is a fixed 9:16. Whatever does not fit is dropped, and the last tile left says how many more.
+function trim() {
+  const fill = document.querySelector('.fill'); if (!fill) return;
+  const all = [...fill.querySelectorAll('.trim')], bottom = fill.getBoundingClientRect().bottom;
+  for (const el of all) if (el.getBoundingClientRect().bottom > bottom + 0.5) el.remove();
+  fill.querySelectorAll('.sec').forEach(s => { if (!s.querySelector('.trim')) s.remove(); });
+  const left = [...fill.querySelectorAll('.trim')], hidden = all.length - left.length;
+  if (hidden > 0 && left.length) {
+    const last = left[left.length - 1], more = document.createElement('div');
+    more.className = last.classList.contains('set') ? 'set more' : 'w more';
+    more.innerHTML = `<b>+${(hidden + 1).toLocaleString()}</b><span>more</span>`;
+    last.replaceWith(more);
+  }
+}
+
+// Try a few tile heights and keep the one that leaves the least empty space under the last row.
+const FITS = [{ ar: .86, seth: 104 }, { ar: .9, seth: 112 }, { ar: .94, seth: 120 }, { ar: .98, seth: 128 }, { ar: 1.03, seth: 136 }, { ar: .82, seth: 96 }, { ar: .78, seth: 144 }, { ar: .74, seth: 152 }];
+function phoneFit(p) {
+  const card = document.getElementById('card');
+  const apply = (f) => { render(p); card.style.setProperty('--ar', f.ar); card.style.setProperty('--seth', f.seth + 'px'); trim(); };
+  const left = () => { const fill = document.querySelector('.fill'); if (!fill) return 0; const els = fill.querySelectorAll('.trim, .more'); if (!els.length) return 0;
+    return fill.getBoundingClientRect().bottom - Math.max(...[...els].map(el => el.getBoundingClientRect().bottom)); };
+  let best = null;
+  for (const f of FITS) { apply(f); const l = left(); if (!best || l < best.l - 1) best = { f, l }; }
+  apply(best.f);
 }
 
 async function settle() {
   const imgs = [...document.images];
   await Promise.race([
-    Promise.all([document.fonts.ready, ...imgs.map(i => i.complete ? null : new Promise(r => { i.onload = r; i.onerror = () => { i.closest('.t, .fig')?.classList.add('noimg'); const p = i.parentNode; i.remove(); if (p?.classList.contains('spc-art')) p.textContent = ''; r(); }; }))]),
-    new Promise(r => setTimeout(r, 9000)),
+    Promise.all([document.fonts.ready, ...imgs.map(i => i.complete ? null : new Promise(r => { i.onload = r; i.onerror = () => { i.closest('.t, .fig, .w, .set-hero, .set-items i')?.classList.add('noimg'); const p = i.parentNode; i.remove(); if (p?.classList.contains('spc-art')) p.textContent = ''; r(); }; }))]),
+    new Promise(r => setTimeout(r, Math.min(120000, 9000 + imgs.length * 60))),
   ]);
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 }
 
 window.fc.share.onPayload(async (p) => {
   render(p);
+  if (p.phone) { await document.fonts.ready; phoneFit(p); }
   await settle();
   window.fc.share.ready(Math.ceil(document.getElementById('card').getBoundingClientRect().height));
 });

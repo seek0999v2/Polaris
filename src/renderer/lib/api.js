@@ -9,7 +9,7 @@ async function call(path, opts) {
 
 export const api = {
   shop: () => call('/v2/shop?responseFlags=4', { ttl: 10 * MIN }),
-  cosmetics: () => call('/v2/cosmetics/br?responseFlags=4', { ttl: 6 * HOUR }),
+  cosmetics: () => call('/v2/cosmetics/br?responseFlags=6', { ttl: 6 * HOUR }),
   newCosmetics: () => call('/v2/cosmetics/new?responseFlags=4', { ttl: 30 * MIN }),
   aes: () => call('/v2/aes', { ttl: 10 * MIN }),
   map: () => call('/v1/map', { ttl: 24 * HOUR }),
