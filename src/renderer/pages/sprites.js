@@ -1,5 +1,6 @@
 import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
+import { spriteStatus, inSeason, DROP_TIME } from '../lib/sprites.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -32,16 +33,9 @@ export async function renderSprites(root) {
   // today on this PC's calendar (toISOString is UTC, a day ahead on US evenings)
   const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
   const rot = (s) => data.rotations[s.rotation];
-  // the game files say which drops are in this build; Epic's calendar gives the day each drop starts and ends. Epic
-  // switches drops at 14:00 UTC (the time its weekly content goes live), not at midnight, so a drop is not live early
-  const DROP_TIME = 'T14:00:00Z';
+  // drops go live at 14:00 UTC on their calendar day (see lib/sprites.js)
   const gameDay = new Date().toISOString().slice(0, 10);
-  const reached = (day) => Date.now() >= Date.parse(day + DROP_TIME);
-  const status = (s) => {
-    const r = s.rotation && rot(s); if (!r) return 'vaulted';
-    if (r.until && reached(r.until)) return 'vaulted';
-    return s.enabled && (!r.from || reached(r.from)) ? 'live' : 'coming';
-  };
+  const status = (s) => spriteStatus(s, data.rotations);
   const owns = (id) => !!coll.owned[id];
   const masters = (id) => !!coll.owned[id]?.m;
   const masteredCount = () => allVariants.filter(v => masters(v.id)).length;
@@ -52,8 +46,6 @@ export async function renderSprites(root) {
   const liveVariants = liveSprites.flatMap(s => s.variants);
 
   const currentSeason = data.seasons[data.seasons.length - 1]?.key;
-  // a season holds the sprites released in it and the older ones brought back into its pool (rotation keys start with the season, "Ch8S1_...")
-  const inSeason = (s, key) => s.season === key || (!!s.rotation && s.rotation.toLowerCase().startsWith(key.toLowerCase() + '_'));
   let view = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false, ...((await window.fc.store.get('spritesView', null)) || {}) };
   if (view.status === 'live' || view.status === 'coming') { view.avail = view.status; view.status = 'all'; }
   if (view.tab) { view.status = { live: 'live', coming: 'coming', mine: 'owned', want: 'want' }[view.tab] || 'all'; delete view.tab; delete view.owned; }
