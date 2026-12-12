@@ -32,13 +32,15 @@ export async function renderSprites(root) {
   // today on this PC's calendar (toISOString is UTC, a day ahead on US evenings)
   const today = (() => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); })();
   const rot = (s) => data.rotations[s.rotation];
-  // the game files say which drops are in this build; the drop dates (Epic's calendar, which runs on UTC days like the
-  // shop) say whether each one has started or ended yet
+  // the game files say which drops are in this build; Epic's calendar gives the day each drop starts and ends. Epic
+  // switches drops at 14:00 UTC (the time its weekly content goes live), not at midnight, so a drop is not live early
+  const DROP_TIME = 'T14:00:00Z';
   const gameDay = new Date().toISOString().slice(0, 10);
+  const reached = (day) => Date.now() >= Date.parse(day + DROP_TIME);
   const status = (s) => {
     const r = s.rotation && rot(s); if (!r) return 'vaulted';
-    if (r.until && gameDay >= r.until) return 'vaulted';
-    return s.enabled && (!r.from || gameDay >= r.from) ? 'live' : 'coming';
+    if (r.until && reached(r.until)) return 'vaulted';
+    return s.enabled && (!r.from || reached(r.from)) ? 'live' : 'coming';
   };
   const owns = (id) => !!coll.owned[id];
   const masters = (id) => !!coll.owned[id]?.m;
@@ -247,7 +249,7 @@ export async function renderSprites(root) {
   function openSprite(s) {
     if (!s) return;
     const st = status(s), r = rot(s);
-    const when = st === 'live' ? (r?.until ? `Obtainable now, until ${fmtDate(r.until)}` : 'Obtainable all season') : st === 'coming' ? (r?.from ? `Arrives ${fmtDate(r.from)}${r.until ? `, leaves ${fmtDate(r.until)}` : ''}` : 'Coming later this season, date to be announced') : 'Not in this season\'s rotation';
+    const when = st === 'live' ? (r?.until ? `Obtainable now, until ${fmtDate(r.until)}` : 'Obtainable all season') : st === 'coming' ? (r?.from ? `Arrives ${r.from === gameDay ? 'today at ' + new Date(Date.parse(r.from + DROP_TIME)).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : fmtDate(r.from)}${r.until ? `, leaves ${fmtDate(r.until)}` : ''}` : 'Coming later this season, date to be announced') : 'Not in this season\'s rotation';
     const spawn = s.spawn ? `Roams the island as a ${s.spawn.tier.toLowerCase()} spawn (weight ${s.spawn.weight}).` : s.season === 'ch8s1' && s.id === 'Nox' ? 'Your starter sprite; it does not roam.' : s.hint ? s.hint + '.' : '';
     const card = openModal(`<div class="modal-r sp-modal" style="--rc:${RARITY[s.rarity] || RARITY.Common}">
       <div class="sp-modal-head"><div class="sp-modal-art">${icon(s)}</div>
