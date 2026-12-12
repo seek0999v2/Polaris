@@ -43,6 +43,19 @@ fs.copyFileSync(path.join(WEB, 'web.js'), path.join(APP, 'web.js'));
 fs.copyFileSync(path.join(WEB, 'web.css'), path.join(APP, 'web.css'));
 fs.writeFileSync(path.join(APP, 'web-fc.js'), `window.__webVersion = ${JSON.stringify(version)};\n` + fs.readFileSync(path.join(WEB, 'web-fc.js'), 'utf8'));
 
+// Every script and style carries a fingerprint of this build's code, so a browser that cached the last deploy never runs
+// old and new files together (GitHub Pages lets browsers keep files for 10 minutes). Imports between modules get it too.
+const crypto = require('crypto');
+const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
+const appFiles = walk(APP).sort();
+const hash = crypto.createHash('sha1'); for (const p of appFiles) hash.update(path.relative(APP, p) + '\0').update(fs.readFileSync(p));
+const stamp = hash.digest('hex').slice(0, 10);
+for (const p of appFiles.filter(p => p.endsWith('.js'))) {
+  const s = fs.readFileSync(p, 'utf8');
+  const out = s.replace(/((?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)(['"]))(\.{1,2}\/[^'"?]+?\.js)\2/g, '$1$3?v=' + stamp + '$2');
+  if (out !== s) fs.writeFileSync(p, out);
+}
+
 // 2. the game data that ships with the release
 const DATA = path.join(OUT, 'data');
 rm(DATA);
@@ -51,9 +64,10 @@ for (const kind of ['map', 'sprites', 'infinite', 'updates']) copyDir(path.join(
 // 3. the page itself
 const build = (JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'map', 'markers.json'), 'utf8')).build || '').match(/Release-(\d+\.\d+)/)?.[1];
 const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')
+  .split('?v=__VERSION__').join('?v=' + stamp)
   .split('__VERSION__').join(version)
   .split('__BUILD__').join(build ? `Fortnite v${build}` : 'the latest release');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 fs.copyFileSync(path.join(ROOT, 'build', 'icon.png'), path.join(OUT, 'icon.png'));
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
-console.log(`site built: Polaris ${version}, game data ${build || '?'}`);
+console.log(`site built: Polaris ${version}, game data ${build || '?'}, code ${stamp}`);
