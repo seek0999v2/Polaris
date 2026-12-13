@@ -34,8 +34,8 @@ for (const dir of ['pages', 'lib']) for (const f of fs.readdirSync(path.join(APP
   if (s.includes('../../data/')) fs.writeFileSync(p, s.split('../../data/').join('data/'));
 }
 patch(path.join(APP, 'app.js'), [
-  [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly, webSettings } from './web.js';"],
-  [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { settings: webSettings, stats: webOnly('stats') });"],
+  [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly, webSettings, webDownload, webDoc } from './web.js';"],
+  [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { settings: webSettings, stats: webOnly('stats'), download: webDownload, 'download-safety': webDownload, privacy: webDoc('privacy'), license: webDoc('license') });"],
   ['  current = name;\n', "  current = name;\n  if (window.__web && location.hash.slice(1) !== (name === 'shop' ? '' : name)) history.pushState(null, '', name === 'shop' ? location.pathname : '#' + name);\n"],
   [/^navigate\('shop'\);$/m, "navigate(window.__web ? (location.hash.slice(1) || 'shop') : 'shop');\nif (window.__web) window.addEventListener('popstate', () => navigate(location.hash.slice(1) || 'shop'));"],
 ]);
@@ -83,5 +83,9 @@ const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')
   .split('__BUILD__').join(build ? `Fortnite v${build}` : 'the latest release');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 fs.copyFileSync(path.join(ROOT, 'build', 'icon.png'), path.join(OUT, 'icon.png'));
+// the privacy policy and the license, as pages on the site
+fs.mkdirSync(path.join(DATA, 'docs'), { recursive: true });
+fs.copyFileSync(path.join(ROOT, 'PRIVACY.md'), path.join(DATA, 'docs', 'privacy.md'));
+fs.copyFileSync(path.join(ROOT, 'LICENSE'), path.join(DATA, 'docs', 'license.md'));
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 console.log(`site built: Polaris ${version}, game data ${build || '?'}, code ${stamp}`);

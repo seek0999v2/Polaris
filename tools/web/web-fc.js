@@ -140,7 +140,7 @@
       questNames: () => json('data/quests/names.json').then((j) => j.quests).catch(() => null),
       value: () => Promise.resolve(null), // locker value needs Epic's store prices, which only the app reads
     },
-    release: { state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, update: nope, setAutoDownload: nope },
+    release: { history: () => json('data/release/all.json').then((r) => r.releases), latest: () => json('data/release/latest.json'), state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, update: nope, setAutoDownload: nope },
     game: { running: () => Promise.resolve(false), play: nope },
     // the assistant: same server as the app; the install ID is a random one kept in this browser
     // the assistant: the pass comes with the Epic sign-in above

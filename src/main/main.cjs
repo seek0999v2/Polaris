@@ -370,6 +370,7 @@ if (process.platform === 'win32') app.setAppUserModelId(app.isPackaged ? 'app.po
 const release = require('./release.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, quit: () => { quitting = true; app.quit(); } });
 ipcMain.handle('release:check', () => release.check(true));
 ipcMain.handle('release:latest', () => release.latest());
+ipcMain.handle('release:history', () => release.history());
 ipcMain.handle('release:state', () => release.state());
 ipcMain.handle('release:download', () => release.download());
 ipcMain.handle('release:install', () => release.install());

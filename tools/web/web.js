@@ -2,8 +2,9 @@
 // own Settings page, and pages that need the PC (player stats) say so and link the download.
 import { openModal, closeModal, toast, navigate, esc } from './app.js';
 import { timeAgo } from './lib/ui.js';
+import { markdown } from './lib/markdown.js';
 
-const DL = 'https://github.com/seek0999v2/Polaris/releases/latest/download/Polaris-Setup.exe';
+const DL = 'https://polaris.fm/download';
 const WHAT = {
   stats: ['Player stats', 'Look up anyone’s stats in the Windows app, with a free Fortnite-API key.', ''],
 };
@@ -63,6 +64,45 @@ export function signIn() {
   return pending;
 }
 window.__webSignIn = signIn;
+
+// ---- Download: the Windows app, what it is, how big it is, what's new, and why it's safe to run
+export async function webDownload(root) {
+  const r = await window.fc.release.latest();
+  const size = r.size ? `${Math.round(r.size / 1048576)} MB` : '';
+  const when = r.published ? new Date(r.published).toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  root.innerHTML = `<div class="dl">
+    <section class="dl-hero">
+      <img class="dl-icon" src="icon.png" alt="">
+      <div class="dl-copy">
+        <h1>Polaris for Windows</h1>
+        <p>The item shop with alerts when your wishlist comes back, your locker, quests and passes, and the map read from your own game files every patch. Free, no account needed.</p>
+        <div class="dl-acts"><a class="button dl-go" href="${DL}" data-dl><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Download Polaris${size ? ' · ' + size : ''}</a></div>
+        <div class="dl-meta"><span>Version ${esc(r.version)}</span><span>${esc(when)}</span><span>Windows 10 and 11, 64-bit</span></div>
+      </div>
+    </section>
+    <section class="dl-grid" id="download-safety">
+      <div class="dl-card"><b>Checked every time</b><p>Every installer is built automatically from Polaris's code, never on someone's PC, and published with a SHA-256 checksum. Polaris won't run an update that doesn't match it.</p><code class="dl-hash" title="SHA-256 of Polaris-Setup.exe ${esc(r.version)}">${esc(r.sha256 || '')}</code></div>
+      <div class="dl-card"><b>Leaves your game alone</b><p>No injection and no memory reading. It reads Fortnite's files from disk only while the game is closed. With your Epic account it only reads: it never changes your locker, purchases or settings.</p></div>
+      <div class="dl-card"><b>Private by design</b><p>No ads, no tracking, no Polaris account. What you track stays on your PC. <a href="#privacy">What leaves it, and why</a>.</p></div>
+      <div class="dl-card"><b>Updates itself, if you want</b><p>A green arrow shows when there's a new version, with its size and patch notes before anything installs. One click and it's done in under a minute.</p></div>
+    </section>
+    <section class="dl-first"><b>The first time you run it</b><p>Windows may say <em>“Windows protected your PC”</em>, because Polaris is new and doesn't pay for a code-signing certificate. Click <em>More info</em>, then <em>Run anyway</em>. You can compare the file with the checksum above first.</p></section>
+    <section class="dl-notes"><div class="dl-notes-h"><h2>New in ${esc(r.version)}</h2><a href="#patchnotes">All patch notes</a></div><div class="pn-body">${markdown(r.notes, { h: 3 })}</div></section>
+  </div>`;
+}
+
+// ---- Privacy policy and license, from the repository's own files
+const DOCS = { privacy: ['Privacy', 'privacy.md'], license: ['License', 'license.md'] };
+export function webDoc(name) {
+  return async (root) => {
+    const [title, file] = DOCS[name];
+    const r = await fetch(`data/docs/${file}?v=${encodeURIComponent(window.__webVersion || '')}`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    let md = await r.text();
+    if (name === 'license') md = md.replace(/^([A-Z][A-Za-z .0-9]+)$/m, '## $1');
+    root.innerHTML = `<article class="doc"><h1>${esc(title)}</h1><div class="pn-body">${markdown(md.replace(/^# .*\n/, ''), { h: 2 })}</div></article>`;
+  };
+}
 
 // ---- Settings, website edition: the Epic sign-in, Ask, and what this browser keeps
 export async function webSettings(root) {

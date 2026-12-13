@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('fc', {
   release: {
     check: () => ipcRenderer.invoke('release:check'),
     latest: () => ipcRenderer.invoke('release:latest'),
+    history: () => ipcRenderer.invoke('release:history'),
     state: () => ipcRenderer.invoke('release:state'),
     download: () => ipcRenderer.invoke('release:download'),
     install: () => ipcRenderer.invoke('release:install'),

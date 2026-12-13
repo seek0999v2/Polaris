@@ -58,3 +58,43 @@ a.button, a.button-grey { justify-content: center; text-decoration: none; max-wi
 @media (max-width: 760px) { .sp-hacts { width: auto; } .sp-hacts .btn-sm { flex-basis: 0; } }
 /* phones: a setting's buttons go under its text instead of squeezing it */
 @media (max-width: 760px) { .settings .setting { grid-template-columns: minmax(0, 1fr); gap: 12px; } .settings .setting-r { justify-content: flex-start; } }
+
+/* ---------- download page ---------- */
+.dl { max-width: 1000px; margin: 0 auto; }
+.dl-hero { display: flex; align-items: center; gap: 28px; padding: 30px 32px; border-radius: 20px; background: linear-gradient(135deg, #1b2440, #121829); box-shadow: inset 0 0 0 1px var(--line); }
+.dl-icon { width: 132px; height: 132px; flex: none; filter: drop-shadow(0 8px 18px rgba(0,0,0,.45)); }
+.dl-copy h1 { margin: 0; font: 46px fn-title, sans-serif; letter-spacing: .5px; text-transform: uppercase; text-shadow: 0 4px 0 rgba(0,0,0,.35); }
+.dl-copy p { margin: 6px 0 0; max-width: 560px; color: var(--muted); }
+.dl-acts { margin-top: 18px; }
+.dl-go { height: 50px; padding: 0 22px; font-size: 18px; gap: 10px; background: #ffd23f; color: #120d2b !important; box-shadow: 0 4px 0 #b98f0f; }
+.dl-go svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.dl-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+.dl-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; scroll-margin-top: 60px; }
+.dl-card { padding: 16px 18px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.dl-card b { font: 18px fn, sans-serif; letter-spacing: .3px; }
+.dl-card p { margin: 6px 0 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.dl-card a { color: #ffd23f; }
+.dl-hash { display: block; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--surface-2); color: var(--text); font-size: 11.5px; word-break: break-all; user-select: all; }
+.dl-first { margin-top: 12px; padding: 14px 18px; border-radius: 14px; background: rgba(255,210,63,.08); box-shadow: inset 0 0 0 1px rgba(255,210,63,.25); }
+.dl-first b { font: 16px fn, sans-serif; } .dl-first p { margin: 4px 0 0; color: var(--muted); font-size: 14px; } .dl-first em { color: var(--text); font-style: normal; font-weight: 600; }
+.dl-notes { margin-top: 16px; padding: 18px 20px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.dl-notes-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dl-notes-h h2 { position: static; margin: 0; padding: 0; background: none; font: 24px fn-title, sans-serif; letter-spacing: .4px; }
+.dl-notes-h h2::before { display: none; }
+.dl-notes-h a { color: #ffd23f; font-size: 14px; }
+.dl-notes .pn-body { display: block; padding: 6px 0 0; }
+.doc { max-width: 860px; margin: 0 auto; padding: 22px 26px; border-radius: 18px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.doc h1 { margin: 0 0 8px; font: 40px fn-title, sans-serif; letter-spacing: .5px; text-transform: uppercase; }
+.doc .pn-body { display: block; padding: 0; } .doc .pn-body h2 { margin: 18px 0 6px; font: 22px fn, sans-serif; letter-spacing: .3px; }
+.md-table { overflow-x: auto; margin: 10px 0; }
+.md-table table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.md-table th { padding: 6px 10px; text-align: left; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--line); }
+.md-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+@media (max-width: 700px) {
+  .dl-hero { flex-direction: column; align-items: flex-start; gap: 14px; padding: 20px; }
+  .dl-icon { width: 84px; height: 84px; } .dl-copy h1 { font-size: 32px; }
+  .dl-go { width: 100%; justify-content: center; }
+  .dl-grid { grid-template-columns: 1fr; }
+}
+.doc .pn-body h2 { position: static; display: block; padding: 0; background: none; text-transform: none; }
+.doc .pn-body h2::before { display: none; }

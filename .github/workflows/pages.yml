@@ -9,6 +9,9 @@ on:
   push:
     branches: [main]
     paths: ['src/renderer/**', 'src/main/*-lib.cjs', 'src/main/epic-derive.cjs', 'src/main/epic-sprites.cjs', 'data/**', 'tools/web/**', 'docs/**', 'package.json', '.github/workflows/pages.yml']
+  # a published release goes on the site (version, size, checksum, patch notes) straight away
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +35,10 @@ jobs:
         run: node tools/web/winterfest-list.cjs
       - name: Build the site
         run: node tools/web/build.cjs
+      - name: Release history (download page, patch notes, the app's update check)
+        run: node tools/web/releases.cjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:

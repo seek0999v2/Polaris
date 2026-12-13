@@ -1,5 +1,7 @@
-// New versions: asks GitHub for the latest release of this repository (package.json "repository"), downloads the
-// installer into userData/updates on its own, and runs it on request. The installer updates in place and keeps the data.
+// New versions: asks fortnite.polaris.fm which version is the latest (its size, SHA-256 and patch notes, published by the
+// site's build from the release), downloads the installer from polaris.fm into userData/updates on its own, and runs it on
+// request. The installer updates in place and keeps the data. If the site can't be reached, the same release is read
+// from the repository's release page instead.
 const https = require('node:https');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
@@ -7,9 +9,10 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 
-// The update is only ever fetched from GitHub, and only run when its SHA-256 matches the hash GitHub publishes
-// for the release asset (checked after the download and again right before it runs).
-const UPDATE_HOSTS = /^(github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|[a-z0-9-]+\.githubusercontent\.com)$/i;
+// The update is only ever fetched from polaris.fm (or the release itself), and only run when its SHA-256 matches the
+// hash published for the release (checked after the download and again right before it runs).
+const SITE = 'https://fortnite.polaris.fm/data/release';
+const UPDATE_HOSTS = /^(polaris\.fm|fortnite\.polaris\.fm|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|[a-z0-9-]+\.githubusercontent\.com)$/i;
 const sha256File = (file) => new Promise((resolve, reject) => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex'))); });
 
 module.exports = function createRelease({ app, get, set, send, notify, quit }) {
@@ -52,28 +55,46 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   }
 
   async function check(manual = false) {
-    if (!repo) throw new Error('NO_REPOSITORY');
     if (inFlight) return inFlight;
     inFlight = (async () => {
-      const r = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`);
-      const version = String(r.tag_name || '').replace(/^v/i, '');
-      if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error('release has no version tag');
-      const asset = (r.assets || []).find(a => /\.exe$/i.test(a.name || ''));
-      latest = {
-        version, current: current(), newer: newer(version, current()),
-        page: r.html_url, download: asset ? asset.browser_download_url : r.html_url, size: asset ? asset.size : 0, name: asset ? asset.name : 'Polaris-Setup.exe',
-        sha256: asset && /^sha256:[0-9a-f]{64}$/i.test(asset.digest || '') ? asset.digest.slice(7).toLowerCase() : null,
-        published: r.published_at || null, notes: String(r.body || '').slice(0, 4000), checked: Date.now(),
-      };
+      let info;
+      try { info = await fromSite(); } catch (e) { console.log('[release] site:', e.message); info = await fromRepo(); }
+      const { version } = info;
+      const asset = !!info.download;
+      latest = { ...info, current: current(), newer: newer(version, current()), checked: Date.now() };
       set('release', latest);
       push();
       if (latest.newer) {
-        if (!manual && get('releaseNotified', '') !== version) { set('releaseNotified', version); notify(`Polaris ${version} is out`, get('autoDownload', true) ? 'It is downloading now. Click the green arrow in Polaris to update.' : 'Open Polaris to download the new version.', 'settings'); }
+        if (!manual && get('releaseNotified', '') !== version) { set('releaseNotified', version); notify(`Polaris ${version} is out`, (get('autoDownload', true) ? `A ${Math.round((latest.size || 0) / 1048576)} MB update, downloading now. Click the green arrow in Polaris to see what's new and update.` : `A ${Math.round((latest.size || 0) / 1048576)} MB update. Open Polaris to see what's new.`), 'patchnotes'); }
         if (get('autoDownload', true) && asset) download().catch(() => {});
       }
       return latest;
     })().finally(() => { inFlight = null; });
     return inFlight;
+  }
+
+  // the latest version as fortnite.polaris.fm publishes it (tools/web/releases.cjs)
+  async function fromSite() {
+    const r = await fetchJson(`${SITE}/latest.json`);
+    if (!/^\d+\.\d+\.\d+$/.test(r.version || '')) throw new Error('no version');
+    return { version: r.version, title: r.title || null, page: 'https://fortnite.polaris.fm/#patchnotes', download: r.download || null, size: r.size || 0, name: 'Polaris-Setup.exe',
+      sha256: /^[0-9a-f]{64}$/.test(r.sha256 || '') ? r.sha256 : null, published: r.published || null, notes: String(r.notes || '').slice(0, 8000) };
+  }
+  // the same, straight from the release, if the site is down
+  async function fromRepo() {
+    if (!repo) throw new Error('NO_REPOSITORY');
+    const r = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`);
+    const version = String(r.tag_name || '').replace(/^v/i, '');
+    if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error('release has no version tag');
+    const asset = (r.assets || []).find(a => /\.exe$/i.test(a.name || ''));
+    return { version, title: r.name || null, page: 'https://fortnite.polaris.fm/#patchnotes', download: asset ? asset.browser_download_url : null, size: asset ? asset.size : 0, name: asset ? asset.name : 'Polaris-Setup.exe',
+      sha256: asset && /^sha256:[0-9a-f]{64}$/i.test(asset.digest || '') ? asset.digest.slice(7).toLowerCase() : null, published: r.published_at || null, notes: String(r.body || '').slice(0, 8000) };
+  }
+  // every version with its notes, for the Patch notes page
+  async function history() {
+    try { const r = await fetchJson(`${SITE}/all.json`); if (Array.isArray(r.releases)) return r.releases; } catch (e) { console.log('[release] history:', e.message); }
+    const list = await fetchJson(`https://api.github.com/repos/${repo}/releases?per_page=100`);
+    return list.filter(x => !x.draft && /^v\d+\.\d+\.\d+$/.test(x.tag_name || '')).map(x => { const exe = (x.assets || []).find(a => a.name === 'Polaris-Setup.exe'); return { version: x.tag_name.slice(1), title: x.name, published: x.published_at, notes: x.body || '', size: exe ? exe.size : null }; });
   }
 
   // Downloads the latest installer once; a finished file of the right size is reused.
@@ -83,7 +104,8 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     const l = latest || get('release', null);
     if (!l || !l.newer || !l.size) throw new Error('NOTHING_TO_DOWNLOAD');
     if (!l.sha256) throw new Error('NO_CHECKSUM');
-    if (!String(l.download || '').startsWith(`https://github.com/${repo}/releases/download/`)) throw new Error('UNEXPECTED_DOWNLOAD_URL');
+    const okUrl = l.download === `https://polaris.fm/download/v${l.version}` || String(l.download || '').startsWith(`https://github.com/${repo}/releases/download/`);
+    if (!okUrl) throw new Error('UNEXPECTED_DOWNLOAD_URL');
     if (dl && dl.version === l.version && !dl.error && (dl.done || dl.active)) return dl;
     const file = path.join(dir(), `Polaris-Setup-${l.version}.exe`), part = file + '.part';
     await fsp.mkdir(dir(), { recursive: true });
@@ -144,12 +166,12 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     if (!l || !l.newer) throw new Error('NOTHING_TO_UPDATE');
     const v = l.version, mb = (b) => Math.max(0, Math.round(b / 1048576));
     if (!(dl && dl.done && dl.version === v)) {
-      show({ phase: 'download', title: 'Downloading update', sub: 'Connecting to GitHub', pct: null, version: v });
+      show({ phase: 'download', title: 'Downloading update', sub: 'Connecting to polaris.fm', pct: null, version: v });
       onProgress = () => { if (dl && dl.active && !dl.done && dl.total) show({ phase: 'download', title: 'Downloading update', bytes: dl.bytes, total: dl.total, pct: dl.pct, version: v }); };
       onProgress();
       try { await download(); } finally { onProgress = null; }
     }
-    show({ phase: 'verify', title: 'Checking the file', sub: 'Matching it to GitHub’s checksum', pct: null, version: v });
+    show({ phase: 'verify', title: 'Checking the file', sub: 'Matching it to the published checksum', pct: null, version: v });
     await verify();
     show({ phase: 'handoff', title: 'Getting ready', sub: 'Polaris closes and reopens on its own', pct: null, version: v });
     const child = spawnInstaller(['/S', '--setup', '--update']);
@@ -167,5 +189,5 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     setInterval(() => check().catch(() => {}), HOUR);
   }
 
-  return { check, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
+  return { check, history, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
 };

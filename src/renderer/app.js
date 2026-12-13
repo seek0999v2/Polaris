@@ -11,11 +11,13 @@ import { renderPasses } from './pages/passes.js';
 import { renderAccount, play } from './pages/account.js';
 import { renderWrapped, wrappedYear } from './pages/wrapped.js';
 import { renderWinterfest, winterfestSeason } from './pages/winterfest.js';
+import { renderPatchnotes } from './pages/patchnotes.js';
+import { markdown } from './lib/markdown.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
@@ -111,32 +113,20 @@ export function paintRelease(s) {
   updBtn.title = ready ? `Polaris ${l.version} is ready to install` : busy ? `Downloading Polaris ${l.version}: ${d.pct}%` : `Polaris ${l.version} is out`;
   if (!updPop.classList.contains('hidden')) renderPop();
 }
-// release notes (markdown from GitHub) as plain HTML: headings, bullets, bold, code; links keep only their text
-function notesHtml(md) {
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
-  let out = '', list = false;
-  for (const raw of String(md || '').split(/\r?\n/)) {
-    const line = raw.trim(), li = /^[-*] (.*)/.exec(line);
-    if (li) { if (!list) { out += '<ul>'; list = true; } out += `<li>${inline(li[1])}</li>`; continue; }
-    if (list) { out += '</ul>'; list = false; }
-    const h = /^#{1,4} (.*)/.exec(line);
-    if (h) out += `<h4>${inline(h[1])}</h4>`; else if (line) out += `<p>${inline(line)}</p>`;
-  }
-  return out + (list ? '</ul>' : '');
-}
-let notesOpen = false;
+// the update popover: what the new version is, how big it is and what's in it, before anything installs
 function renderPop() {
   const l = rel.latest, d = rel.download;
   const ready = d && d.done, busy = d && d.active && !d.done, failed = d && d.error;
   const when = l.published ? new Date(l.published).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
-  updPop.innerHTML = `<div class="up-h"><b>Polaris ${esc(l.version)}</b><span>${when ? esc(when) + ' · ' : ''}you have ${esc(l.current)}</span></div>
-    <div class="up-s">${ready ? 'Ready to go. Polaris closes, updates and reopens in under a minute, and keeps everything you track.' : busy ? `Downloading in the background: ${d.pct}% of ${fmtMB(d.total)}. You can start the update now.` : failed ? 'The download stopped. Update now starts it again.' : `A ${fmtMB(l.size)} download. Polaris closes, updates and reopens on its own, and keeps everything you track.`}</div>
+  const size = l.size ? fmtMB(l.size) : '';
+  updPop.innerHTML = `<div class="up-h"><span class="up-badge">Update</span><b>Polaris ${esc(l.version)}</b><span>${[when, size, 'you have ' + esc(l.current)].filter(Boolean).join(' · ')}</span></div>
+    <div class="up-notes">${markdown(l.notes, { h: 4 }) || '<p>No notes for this version.</p>'}</div>
+    <div class="up-s">${ready ? 'Downloaded and checked. Polaris closes, updates and reopens in under a minute, and keeps everything you track.' : busy ? `Downloading in the background: ${d.pct}% of ${fmtMB(d.total)}.` : failed ? 'The download stopped. Update now starts it again.' : `A ${size} download from polaris.fm. Polaris closes, updates and reopens on its own, and keeps everything you track.`}</div>
     ${busy ? `<div class="up-bar"><i style="width:${d.pct}%"></i></div>` : ''}
-    ${notesOpen ? `<div class="up-notes">${notesHtml(l.notes) || '<p>No notes for this version.</p>'}</div>` : ''}
-    <div class="up-acts"><button class="button-grey" id="up-notes">${notesOpen ? 'Hide notes' : 'What’s new'}</button><button class="button up-go" id="up-go">Update now</button></div>`;
-  updPop.querySelector('#up-notes').onclick = (e) => { e.stopPropagation(); notesOpen = !notesOpen; renderPop(); };
+    <div class="up-acts"><button class="button-grey" id="up-all">All patch notes</button><button class="button up-go" id="up-go">Update now${ready || !size ? '' : ' · ' + size}</button></div>`;
+  updPop.querySelector('#up-all').onclick = (e) => { e.stopPropagation(); updPop.classList.add('hidden'); navigate('patchnotes'); };
   updPop.querySelector('#up-go').onclick = async (e) => {
-    e.currentTarget.disabled = true; updPop.classList.add('hidden'); notesOpen = false;
+    e.currentTarget.disabled = true; updPop.classList.add('hidden');
     try { await window.fc.release.update(); } catch { toast('Could not start the update. Try again.'); }
   };
 }
