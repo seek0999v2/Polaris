@@ -3,15 +3,15 @@
 name: Website
 
 on:
-  # December and January: rebuild every 3 hours so the Winterfest list follows Epic's
+  # December and January: rebuild every 3 hours so the Winterfest list follows Epic's; every day, so the site always
+  # has the newest published release (Pages only deploys from main, so a release run can't publish it itself:
+  # publishing a release is followed by a manual run of this workflow on main)
   schedule:
     - cron: '17 */3 * 12,1 *'
+    - cron: '41 6 * * *'
   push:
     branches: [main]
     paths: ['src/renderer/**', 'src/main/*-lib.cjs', 'src/main/epic-derive.cjs', 'src/main/epic-sprites.cjs', 'data/**', 'tools/web/**', 'docs/**', 'package.json', '.github/workflows/pages.yml']
-  # a published release goes on the site (version, size, checksum, patch notes) straight away
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
