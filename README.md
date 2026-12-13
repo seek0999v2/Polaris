@@ -128,6 +128,7 @@ Click your name in the header. Your favourite outfits up top, a Play button that
 - **Quests**: every active quest with real names and goals read from your game files, chains folded into one row, grouped by Daily, Weekly, Battle Pass, Sidekicks and the rest.
 - **Sets**: how close you are to finishing each set, and what you are still missing.
 - **Career**: the level you reached each season.
+- **Fortnite Wrapped**: your year as a story you tap through, every year back to 2017, with a card to share. Hours, matches, wins and kills come from Epic's own stats for your account, read a whole year at a time so they are exact; season levels, wins and passes from your profile; items and V-Bucks from your purchase records. The snowflake in the header opens it.
 - **Locker value**: the V-Bucks you have spent, from Epic's purchase record, and what your real-money bundles and V-Bucks packs cost at today's Epic Games Store prices for your region. Plus where your cosmetics came from and your biggest buys.
 
 The **Showcase** button makes the images people post to show off an account: every outfit in one wall sorted by rarity and series, everything with all its styles unlocked, the rare stuff (old Battle Pass outfits marked with their season, exclusives that were never sold, shop items not seen in 1,000+ days), every set you own in full, and walls of your back blings, pickaxes, gliders and emotes. Each comes full size or phone size for stories.

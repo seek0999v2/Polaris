@@ -28,7 +28,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // ---- Epic sign-in (see server/src/weblogin.ts)
-  const EPIC_KEYS = ['epic', 'epic-locker', 'epic-quests', 'epic-career', 'aiPass'];
+  const EPIC_KEYS = ['epic', 'epic-locker', 'epic-quests', 'epic-career', 'epic-wrapped', 'aiPass'];
   const listeners = new Set(), stepListeners = new Set();
   let login = null;
   const publicLogin = () => (login ? { code: login.code, url: login.url, expiresAt: login.expires, state: login.state } : null);
@@ -61,7 +61,7 @@
         await sleep(l.interval * 1000);
         if (l.cancelled) return;
         let r;
-        try { r = await post('/v1/web/poll', { device: l.device }); } catch { continue; } // a network blip: try again
+        try { r = await post('/v1/web/poll', { device: l.device, windows: l.reads.map((w) => [w.from, w.to]) }); } catch { continue; } // a network blip: try again
         if (r.status === 202) continue;
         if (r.status === 429) { l.interval += 5; continue; }
         if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error === 'expired' ? 'EPIC_LOGIN_TIMEOUT' : e.error === 'epic_client_disabled' ? 'EPIC_CLIENT_DISABLED' : 'EPIC_DOWN'); }
@@ -70,6 +70,15 @@
         const [lib, dataset] = await Promise.all([loadDerive(), json('data/sprites/sprites.json').catch(() => null)]);
         const summary = lib.derive({ athena: profileOf(j.athena) || { items: {}, stats: { attributes: {} } }, common_core: profileOf(j.common_core) || undefined }, dataset);
         save(j, summary);
+        // Wrapped: every year from the stats windows asked for above, counted by the app's own code (wrapped-lib)
+        try {
+          const W = window.__polarisWrapped, list = Array.isArray(j.stats) ? j.stats : [], profiles = { athena: profileOf(j.athena), common_core: profileOf(j.common_core) };
+          const stats = {}; l.reads.forEach((r, i) => { stats[r.key] = list[i] || null; });
+          const failed = l.reads.filter((r) => !stats[r.key]).length, years = {};
+          const types = await json(API + '/v1/playlists').then((r) => { const t = {}; for (const x of r.data || []) t[String(x.id || '').toLowerCase().replace(/^playlist_/, '')] = x.gameType || ''; return t; }).catch(() => null);
+          for (const y of W.years()) { const w = W.wrap(y, stats, profiles); w.modes = W.groupModes(w.playlists, types); w.playlists = w.playlists.slice(0, 20); years[y] = { ...w, displayName: j.account.displayName, failed }; }
+          if (!ls.set('epic-wrapped', { at: Date.now(), years })) ls.del('epic-wrapped');
+        } catch (e) { console.warn('wrapped', e); }
         login = null; push();
         return;
       }
@@ -82,7 +91,9 @@
     try { r = await post('/v1/web/login', {}); } catch { throw new Error('NETWORK'); }
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(r.status === 429 ? 'SLOW_DOWN' : j.error === 'epic_client_disabled' ? 'EPIC_CLIENT_DISABLED' : 'EPIC_DOWN');
-    login = { code: j.code, url: j.url, device: j.device, interval: j.interval || 5, expires: Date.parse(j.expiresAt) || Date.now() + 6e5, state: 'waiting', cancelled: false };
+    const lib = await loadDerive().catch(() => null);
+    const reads = lib && window.__polarisWrapped ? window.__polarisWrapped.reads() : [];
+    login = { reads, code: j.code, url: j.url, device: j.device, interval: j.interval || 5, expires: Date.parse(j.expiresAt) || Date.now() + 6e5, state: 'waiting', cancelled: false };
     pollLoop(login); push();
     return publicLogin();
   }
@@ -123,6 +134,8 @@
       locker: () => Promise.resolve(ls.get('epic-locker')),
       quests: () => Promise.resolve(ls.get('epic-quests')),
       career: () => Promise.resolve(ls.get('epic-career')),
+      // read at sign-in; the website keeps no Epic session, so a newer read means signing in again
+      wrapped: (year) => { const w = ls.get('epic-wrapped'); const r = w && w.years && w.years[year]; return r ? Promise.resolve(r) : Promise.reject(new Error('EPIC_WEB_RESIGN')); },
       questNames: () => json('data/quests/names.json').then((j) => j.quests).catch(() => null),
       value: () => Promise.resolve(null), // locker value needs Epic's store prices, which only the app reads
     },

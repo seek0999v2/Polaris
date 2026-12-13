@@ -121,6 +121,7 @@ export async function renderAccount(root) {
           <button class="acc-play" id="acc-play"><svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg><span>Play</span></button>
           <button class="acc-ghost" id="acc-locker">Open locker</button>
           <button class="acc-ghost" id="acc-showcase">Showcase</button>
+          <button class="acc-ghost" id="acc-wrapped">Wrapped</button>
           <button class="acc-ghost" id="acc-redeem">Redeem a code</button>
           <button class="acc-ghost icon" id="acc-sync" title="Sync with Epic now"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8M4 4v4h4M4 13a8 8 0 0 0 14.3 4.9L20 16m0 4v-4h-4"/></svg></button>
         </div>
@@ -176,6 +177,7 @@ export async function renderAccount(root) {
   root.querySelector('#acc-locker').onclick = async () => { await window.fc.store.set('cosmeticsSource', 'owned'); navigate('cosmetics'); };
   root.querySelector('#acc-sync').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.classList.add('spin'); try { await window.fc.epic.sync(); navigate('account'); } catch { toast('Could not reach Epic right now.'); b.disabled = false; b.classList.remove('spin'); } };
   const body = root.querySelector('#acc-body');
+  root.querySelector('#acc-wrapped').onclick = () => navigate('wrapped');
   const tabs = root.querySelectorAll('[data-tab]');
   const show = () => { tabs.forEach(t => t.classList.toggle('active', t.dataset.tab === view.tab)); ({ quests: drawQuests, sets: drawSets, career: drawCareer, value: drawValue })[view.tab](); };
   tabs.forEach(t => t.onclick = () => { view.tab = t.dataset.tab; show(); });

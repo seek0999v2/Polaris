@@ -15,7 +15,7 @@ Every request goes straight from your PC to one of these. Requests carry a `Pola
 |---|---|---|
 | `fortnite-api.com` | Item shop, cosmetics, news, the game's current encryption keys, cosmetic images | Nothing beyond your IP address |
 | `fortnite-api.com` (stats) | Player stats, only when you look someone up | The name you searched, and your own free Fortnite-API key |
-| `*.epicgames.com`: account, Fortnite and catalog services | Only after you connect your Epic account: sign-in, reading your profiles, today's store prices for your country | Your Epic account, as with any Fortnite client |
+| `*.epicgames.com`: account, Fortnite and catalog services | Only after you connect your Epic account: sign-in, reading your profiles, your match stats for Fortnite Wrapped, today's store prices for your country | Your Epic account, as with any Fortnite client |
 | `download.epicgames.com` | Older seasons' game data that the installed game streams on demand | Nothing beyond your IP address |
 | `api.github.com`, `github.com` | Checking for and downloading Polaris updates; on the first game read, the open-source Oodle and zlib libraries the game-file reader needs | Nothing beyond your IP address |
 | `fortnitecentral.com` | The current Fortnite type mappings, needed to read the game files | Nothing beyond your IP address |
@@ -27,7 +27,7 @@ Links you click (Epic's patch notes, the code-redeem page, this repository) open
 
 Connecting is optional; everything except the account page, owned marks and the locker features works without it.
 
-- **What it reads:** your locker, styles, quests, sprites, level and career, V-Bucks balance, purchase and gift history, and account country (for store prices).
+- **What it reads:** your locker, styles, quests, sprites, level and career, V-Bucks balance, purchase and gift history, and account country (for store prices). For Fortnite Wrapped it also reads your own match stats from Epic's stats service, about 30 reads (one for each year, plus two for each New Year) when you open Wrapped, kept on your PC for an hour.
 - **Where that goes:** it is saved in `%APPDATA%\polaris-fortnite\epic`, so the app opens instantly, and goes nowhere else.
 - **Your password:** Polaris never sees it. You sign in on Epic's site, and the sign-in Epic gives this PC is stored encrypted for your Windows user.
 - **Disconnect:** in Settings. It revokes the sign-in at Epic and deletes it from your PC. Your password and two-factor settings are untouched either way.
@@ -54,8 +54,8 @@ Share images are made on your PC and saved in `%APPDATA%\polaris-fortnite\shares
 **Signing in with Epic on the website** is optional. A browser isn't allowed to talk to Epic's account service directly, so `api.polaris.fm` does it on your behalf:
 
 - It asks Epic for a sign-in code, which you approve on Epic's own page. Polaris never sees your password.
-- Once you approve, the server opens a session for your account, reads two Fortnite profiles (`athena`: your locker, styles, quests, seasons, passes and sprites; `common_core`: your V-Bucks balance, Fortnite Crew and purchase records), ends every session it opened at Epic, and sends the profiles to your browser. Unlike the app, it doesn't stay signed in: refreshing means signing in again.
-- The server keeps none of it: no profile, no token, no account details. From the same reads it decides whether the account may use Ask, exactly as for the app (see above), which stores only the hashed counters described there.
+- Once you approve, the server opens a session for your account, reads two Fortnite profiles (`athena`: your locker, styles, quests, seasons, passes and sprites; `common_core`: your V-Bucks balance, Fortnite Crew and purchase records), reads your match stats for Fortnite Wrapped from Epic's stats service (about 30 reads, one for each year), ends every session it opened at Epic, and sends the profiles and stats to your browser, which works out your Wrapped and keeps it in local storage. Unlike the app, it doesn't stay signed in: refreshing means signing in again.
+- The server keeps none of it: no profile, no stats, no token, no account details. From the same reads it decides whether the account may use Ask, exactly as for the app (see above), which stores only the hashed counters described there.
 - Your browser works out your locker with the app's own code and keeps it in its local storage. **Settings → Sign out** removes it; **Clear everything** removes all Polaris data from the browser.
 
 Signing in also turns on Ask on the website, under the same rules and limits as in the app.

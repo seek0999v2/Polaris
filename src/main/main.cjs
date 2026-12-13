@@ -473,6 +473,7 @@ ipcMain.handle('epic:locker', () => epic.locker());
 ipcMain.handle('epic:quests', () => epic.quests());
 ipcMain.handle('epic:career', () => epic.career());
 ipcMain.handle('epic:value', () => epic.value());
+ipcMain.handle('epic:wrapped', (_e, year, fresh) => epic.wrapped(year, { fresh }));
 ipcMain.handle('epic:questNames', async () => { try { return JSON.parse(await fsp.readFile(path.join(datamine.folder(), 'quests', 'names.json'), 'utf8')).quests; } catch { return null; } });
 // Play: hands Fortnite to the Epic Games Launcher (its own launch link); Polaris never starts the game itself
 const PLAY_URI = 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true';

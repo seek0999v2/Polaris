@@ -6,7 +6,7 @@
 //                    same answer as one last line { done: true, status, ... }. The answer is checked whole before it is sent.
 //   GET  /v1/status  -> { ok, daily }
 //   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
-//   POST /v1/web/poll  { install, device }  -> 202 { pending } | { account, ask, athena, common_core }
+//   POST /v1/web/poll  { install, device, windows? } -> 202 { pending } | { account, ask, athena, common_core, stats }
 // Nothing about a conversation is stored: only counters and links keyed by hashes (limits.ts, trust.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import { quickCheck, checkQuestion, checkReply, REFUSALS, GATE_MODEL, type Block, type Turn } from './guard.ts';
@@ -51,7 +51,7 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown };
+type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown };
 type Step = { step: 'reading' | 'thinking' | 'tool' | 'checking'; label?: string };
 
 // The conversation as the client sends it: user turns as typed, assistant turns only if their signature checks out.
@@ -101,7 +101,10 @@ export default {
       try {
         if (url.pathname === '/v1/web/login') return json(await startLogin(), 200, h);
         if (typeof body.device !== 'string' || !/^[A-Za-z0-9_+/=-]{16,128}$/.test(body.device)) return json({ error: 'bad_device' }, 400, h);
-        const s = await pollLogin(body.device);
+        // Wrapped: up to 38 [from, to] stats windows (unix seconds, 0 to 2100); a request may ask Epic at most 50 times in all
+        const ws = body.windows;
+        const windows = Array.isArray(ws) && ws.length <= 38 && ws.every((w: unknown) => Array.isArray(w) && w.length === 2 && Number.isInteger(w[0]) && Number.isInteger(w[1]) && w[0] >= 0 && w[0] < w[1] && w[1] <= 4102444800) ? ws as [number, number][] : [];
+        const s = await pollLogin(body.device, windows);
         if (!s) return json({ pending: true }, 202, h);
         // the same reads decide whether this account may use Ask, exactly as for the app
         const accountH = await hash(env.SIGNING_SECRET, 'account:' + s.accountId);
@@ -111,7 +114,7 @@ export default {
         const ask = v.ok ? { ok: true, ...(await makePass(env.SIGNING_SECRET, accountH, installH, now.getTime())) } : { ok: false, why: v.why };
         // the profiles go to the browser as Epic sent them; nothing is parsed or kept here
         const head = JSON.stringify({ account: { accountId: s.accountId, displayName: s.displayName }, ask });
-        const out = head.slice(0, -1) + ',"athena":' + s.athena + ',"common_core":' + (s.commonCore || 'null') + '}';
+        const out = head.slice(0, -1) + ',"athena":' + s.athena + ',"common_core":' + (s.commonCore || 'null') + ',"stats":[' + s.stats.map((t) => t || 'null').join(',') + ']}';
         return new Response(out, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
       } catch (e) {
         const code = e instanceof WebLoginError ? e.code : 'epic_down';

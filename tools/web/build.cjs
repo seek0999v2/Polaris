@@ -46,10 +46,10 @@ fs.writeFileSync(path.join(APP, 'web-fc.js'), `window.__webVersion = ${JSON.stri
 // sign-in reads the locker, quests, seasons, passes and sprites exactly as the app does
 {
   const MAIN = path.join(ROOT, 'src', 'main');
-  const mods = ['epic-sprites.cjs', 'passes-lib.cjs', 'epic-derive.cjs'];
+  const mods = ['epic-sprites.cjs', 'passes-lib.cjs', 'epic-derive.cjs', 'wrapped-lib.cjs'];
   const body = mods.map((m) => `'./${m}': function (module, exports, require) {\n${fs.readFileSync(path.join(MAIN, m), 'utf8')}\n}`).join(',\n');
   for (const m of mods) for (const r of fs.readFileSync(path.join(MAIN, m), 'utf8').matchAll(/require\(['"]([^'"]+)['"]\)/g)) if (!mods.includes(r[1].replace('./', ''))) throw new Error(`${m} requires ${r[1]}, which the website can't load`);
-  fs.writeFileSync(path.join(APP, 'epic-derive.js'), `// built from src/main/${mods.join(', src/main/')} by tools/web/build.cjs\n(function () {\nconst defs = {\n${body}\n};\nconst cache = {};\nfunction req(n) { if (!cache[n]) { const module = { exports: {} }; cache[n] = module; defs[n](module, module.exports, req); } return cache[n].exports; }\nwindow.__polarisDerive = req('./epic-derive.cjs');\n})();\n`);
+  fs.writeFileSync(path.join(APP, 'epic-derive.js'), `// built from src/main/${mods.join(', src/main/')} by tools/web/build.cjs\n(function () {\nconst defs = {\n${body}\n};\nconst cache = {};\nfunction req(n) { if (!cache[n]) { const module = { exports: {} }; cache[n] = module; defs[n](module, module.exports, req); } return cache[n].exports; }\nwindow.__polarisDerive = req('./epic-derive.cjs');\nwindow.__polarisWrapped = req('./wrapped-lib.cjs');\n})();\n`);
 }
 
 // Every script and style carries a fingerprint of this build's code, so a browser that cached the last deploy never runs

@@ -9,11 +9,12 @@ import { renderInfinite } from './pages/infinite.js';
 import { renderUpdates } from './pages/updates.js';
 import { renderPasses } from './pages/passes.js';
 import { renderAccount, play } from './pages/account.js';
+import { renderWrapped, wrappedYear } from './pages/wrapped.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
@@ -147,6 +148,31 @@ document.getElementById('ask-btn').onclick = toggleAssistant;
 const askCheck = () => window.fc.ai?.status?.().then((s) => { if (s?.ok) { document.getElementById('ask-btn').classList.remove('hidden'); clearInterval(askTimer); } }).catch(() => {});
 const askTimer = setInterval(askCheck, 30 * 60 * 1000); askCheck();
 window.fc.release.onState(paintRelease);
+
+// Wrapped: a snowflake in the header from December 1st to the end of January. The first time each year it drops a
+// small bubble that says what it is; opening Wrapped (or closing the bubble) puts it away for the year.
+const wrBtn = document.getElementById('wr-btn'), wrPop = document.getElementById('wr-pop');
+const wrSeason = (d = new Date()) => d.getMonth() === 11 || d.getMonth() === 0;
+async function paintWrapped() {
+  const on = wrSeason() || current === 'wrapped';
+  wrBtn.classList.toggle('hidden', !on);
+  if (!on) { wrPop.classList.add('hidden'); return; }
+  const y = wrappedYear();
+  const seen = String(await window.fc.store.get('wrappedSeen', '')) === String(y);
+  wrBtn.classList.toggle('new', !seen);
+  if (seen || current === 'wrapped') { wrPop.classList.add('hidden'); return; }
+  const st = await window.fc.epic.state().catch(() => null);
+  wrPop.innerHTML = `<button class="wr-pop-x" title="Close" aria-label="Close">✕</button><b>Your ${y} Fortnite Wrapped is ready</b><span>${st?.connected ? 'Your hours, wins, kills and top seasons this year, from your Epic account.' : 'Connect your Epic account to see your hours, wins, kills and top seasons this year.'} Click the snowflake to open it.</span>`;
+  wrPop.classList.remove('hidden');
+  const r = wrBtn.getBoundingClientRect(); wrPop.style.left = Math.max(8, Math.min(window.innerWidth - 300, r.left + r.width / 2 - 150)) + 'px'; wrPop.style.setProperty('--tip', (r.left + r.width / 2 - parseFloat(wrPop.style.left)) + 'px');
+  wrPop.querySelector('.wr-pop-x').onclick = (e) => { e.stopPropagation(); wrPop.classList.add('hidden'); window.fc.store.set('wrappedSeen', String(y)); wrBtn.classList.remove('new'); };
+}
+// the snowflake opens Wrapped and plays the story straight away
+const openWrapped = () => { wrPop.classList.add('hidden'); window.__wrPlay = true; navigate('wrapped'); };
+wrBtn.onclick = (e) => { e.stopPropagation(); openWrapped(); };
+wrPop.onclick = openWrapped;
+document.addEventListener('wrapped:seen', () => { wrBtn.classList.remove('new'); wrPop.classList.add('hidden'); });
+setTimeout(paintWrapped, 1200);
 
 // header: who is signed in, and Play
 const accBtn = document.getElementById('acc-btn'), playBtn = document.getElementById('play-btn');

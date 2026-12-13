@@ -6,6 +6,8 @@
 //      passes, sprites; common_core: V-Bucks and Fortnite Crew), ends every session it opened at Epic, and hands the
 //      profiles straight to the browser, which works out the locker with the app's own code. No token, profile or
 //      account detail is stored; the same reads also decide the Ask pass (trust.ts), as /v1/auth does for the app.
+//   3. Wrapped: with the same session, Epic's stats for the time windows the browser asked for (one per season slice of
+//      each year, see src/main/wrapped-lib.cjs plan()). Passed through as Epic sent them, like the profiles.
 // No device auth is ever created, so the website never stays signed in at Epic: refreshing means signing in again.
 import { readAthena, type Facts } from './epic.ts';
 
@@ -44,10 +46,12 @@ export async function startLogin(): Promise<Started> {
   };
 }
 
-export type Signed = { accountId: string; displayName: string; facts: Facts; athena: string; commonCore: string | null };
+export type Signed = { accountId: string; displayName: string; facts: Facts; athena: string; commonCore: string | null; stats: (string | null)[] };
+export type StatsWindow = [number, number];
+const STATS = 'https://statsproxy-public-service-live.ol.epicgames.com/statsproxy/api/statsv2/account';
 
 // null while the player hasn't approved yet
-export async function pollLogin(device: string): Promise<Signed | null> {
+export async function pollLogin(device: string, windows: StatsWindow[] = []): Promise<Signed | null> {
   const t = await call('POST', `${ACCOUNT}/account/api/oauth/token`, { client: LOGIN_CLIENT, form: { grant_type: 'device_code', device_code: device } });
   if (!t.ok) {
     const e = (await t.json().catch(() => ({}))) as { errorCode?: string };
@@ -67,15 +71,19 @@ export async function pollLogin(device: string): Promise<Signed | null> {
     data = (await t2.json()) as { access_token: string; account_id: string; displayName?: string };
     if (!/^[a-f0-9]{32}$/.test(data.account_id || '')) throw new WebLoginError('epic_down');
     const q = (profileId: string) => call('POST', `${FORTNITE}/fortnite/api/game/v2/profile/${data!.account_id}/client/QueryProfile?profileId=${profileId}&rvn=-1`, { token: data!.access_token, json: {} });
-    const [acc, athena, cc] = await Promise.all([
+    const stat = async ([from, to]: StatsWindow) => {
+      const r = await call('GET', `${STATS}/${data!.account_id}?startTime=${from}&endTime=${to}`, { token: data!.access_token }).catch(() => null);
+      return r && r.ok ? r.text() : null;
+    };
+    const [acc, athena, cc, stats] = await Promise.all([
       call('GET', `${ACCOUNT}/account/api/public/account/${data.account_id}`, { token: data.access_token }),
-      q('athena'), q('common_core'),
+      q('athena'), q('common_core'), Promise.all(windows.map(stat)),
     ]);
     if (!acc.ok || !athena.ok) throw new WebLoginError('epic_down');
     const a = (await acc.json()) as { displayName?: string; emailVerified?: boolean; tfaEnabled?: boolean };
     const athenaText = await athena.text();
     const facts: Facts = { accountId: data.account_id, emailVerified: !!a.emailVerified, twoFactor: !!a.tfaEnabled, ...readAthena(athenaText) };
-    return { accountId: data.account_id, displayName: a.displayName || data.displayName || '', facts, athena: athenaText, commonCore: cc.ok ? await cc.text() : null };
+    return { accountId: data.account_id, displayName: a.displayName || data.displayName || '', facts, athena: athenaText, commonCore: cc.ok ? await cc.text() : null, stats };
   } finally {
     await kill(login.access_token);
     if (data) await kill(data.access_token);

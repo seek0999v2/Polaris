@@ -43,6 +43,8 @@ function request(method, url, { headers = {}, body = null, timeout = 20000 } = {
 }
 
 const { derive } = require('./epic-derive.cjs');
+const wrapped = require('./wrapped-lib.cjs');
+const STATS = 'https://statsproxy-public-service-live.ol.epicgames.com/statsproxy/api/statsv2/account';
 
 module.exports = function createEpic({ app, get, set, send, notify, safeStorage, openExternal, loadSprites }) {
   const dir = () => path.join(app.getPath('userData'), 'epic');
@@ -276,6 +278,52 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
   async function locker() { try { return JSON.parse(await fsp.readFile(lockerFile(), 'utf8')); } catch { return null; } }
   async function readJson(name) { try { return JSON.parse(await fsp.readFile(path.join(dir(), name), 'utf8')); } catch { return null; } }
 
+  // ---- Wrapped: Epic's stats for every year at once (wrapped-lib.reads: 32 reads), kept for an hour, so switching years
+  // is instant and the year in progress stays current.
+  let statsReading = null;
+  async function wrappedStats(fresh) {
+    const cached = await readJson('wrapped-stats.json');
+    if (cached && !fresh && Date.now() - cached.at < HOUR) return cached;
+    if (statsReading) return statsReading;
+    statsReading = (async () => {
+      const s = await ensureSession();
+      const list = wrapped.reads(), stats = {};
+      let failed = 0;
+      for (let i = 0; i < list.length; i += 4) {
+        await Promise.all(list.slice(i, i + 4).map(async (r) => {
+          try { stats[r.key] = await request('GET', `${STATS}/${s.accountId}?startTime=${r.from}&endTime=${r.to}`, { headers: { Authorization: 'bearer ' + s.token, ua } }); }
+          catch (e) { log('stats', r.key, e.code || e.message); if (e.status === 403 || e.status === 401) throw e; stats[r.key] = null; failed++; }
+        }));
+      }
+      const out = { at: Date.now(), displayName: s.displayName, stats, failed };
+      await fsp.writeFile(path.join(dir(), 'wrapped-stats.json'), JSON.stringify(out)).catch(() => {});
+      return out;
+    })().finally(() => { statsReading = null; });
+    return statsReading;
+  }
+  // what each playlist codename is (fortnite-api.com's playlist list), so modes get their real names; kept for a day
+  async function gameTypes() {
+    const c = await readJson('playlists.json');
+    if (c && Date.now() - c.at < 24 * HOUR) return c.types;
+    try {
+      const r = await request('GET', 'https://fortnite-api.com/v1/playlists', { headers: { ua }, timeout: 20000 });
+      const types = {}; for (const x of r?.data || []) types[String(x.id || '').toLowerCase().replace(/^playlist_/, '')] = x.gameType || '';
+      await fsp.writeFile(path.join(dir(), 'playlists.json'), JSON.stringify({ at: Date.now(), types })).catch(() => {});
+      return types;
+    } catch (e) { log('playlists', e.code || e.message); return c?.types || null; }
+  }
+  async function wrappedYear(year, { fresh = false } = {}) {
+    year = Number(year); if (!Number.isInteger(year) || year < wrapped.FIRST_YEAR || year > new Date().getUTCFullYear()) throw new EpicError('BAD_YEAR', 'No Wrapped for that year');
+    const st = await wrappedStats(fresh);
+    const profiles = {};
+    if (fresh) await sync('wrapped').catch((e) => log('wrapped sync', e.code || e.message));
+    for (const id of ['athena', 'common_core']) { try { profiles[id] = JSON.parse(await fsp.readFile(path.join(dir(), `profile-${id}.json`), 'utf8')); } catch { /* not synced yet */ } }
+    if (!profiles.athena) { await sync('wrapped'); return wrappedYear(year); }
+    const w = wrapped.wrap(year, st.stats, profiles);
+    w.modes = wrapped.groupModes(w.playlists, await gameTypes());
+    return { ...w, built: st.at, live: wrapped.yearStart(year + 1) > st.at, displayName: st.displayName, failed: st.failed };
+  }
+
   // a one-time code (valid for minutes) that lets Polaris's server confirm this account with Epic, for Ask
   async function exchangeCode() {
     const s = await ensureSession();
@@ -284,6 +332,6 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     return ex.code;
   }
 
-  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, exchangeCode, quests: () => readJson('quests.json'), career: () => readJson('career.json'), value: () => readJson('value.json'), connected, queryProfile };
+  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, exchangeCode, quests: () => readJson('quests.json'), career: () => readJson('career.json'), value: () => readJson('value.json'), connected, queryProfile, wrapped: wrappedYear };
 };
 module.exports.EpicError = EpicError;
