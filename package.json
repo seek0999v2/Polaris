@@ -83,5 +83,11 @@
     "electron-builder": "^26.18.0",
     "three": "^0.187.0"
   },
-  "type": "module"
+  "type": "module",
+  "overrides": {
+    "tar": "^8.1.8",
+    "@electron/asar": "^4.3.4",
+    "minimatch@>=7.0.0": "^11.0.13",
+    "glob@<14.0.6": "^14.0.9"
+  }
 }

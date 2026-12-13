@@ -3,6 +3,7 @@
 // the browser (tools/web/build.cjs wraps it), so both read a profile the same way.
 const { mapSprites } = require('./epic-sprites.cjs');
 const { derivePasses } = require('./passes-lib.cjs');
+const winterfest = require('./winterfest-lib.cjs');
 
 // What the profiles say, in Polaris terms. Sprite ownership lives in profile items whose template ids name the
 // sprite; the exact family is recorded in spriteCandidates on each sync so the mapping can be checked against the dataset.
@@ -46,7 +47,8 @@ function derive(profiles, dataset) {
   const career = (attrs.past_seasons || []).map(x => ({ season: x.seasonNumber, level: x.seasonLevel, book: x.bookLevel, xp: x.seasonXp, bought: !!x.purchasedVIP })).filter(x => x.season).sort((a, b) => a.season - b.season);
   const passes = derivePasses(items, attrs);
   const questInfo = { pinned: attrs.pinned_quest || null, rerolls: attrs.quest_manager?.dailyQuestRerolls ?? null, quests, bundles };
-  return { locker: [...new Set(locker)], lockerMeta, styles, questInfo, career, passes, crew, lifetimeWins: attrs.lifetime_wins ?? null, bookLevel: attrs.book_level ?? null, season: attrs.season_num ?? null, level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
+  const presents = winterfest.presents(athena, winterfest.winterOf(new Date().toISOString()));
+  return { presents, locker: [...new Set(locker)], lockerMeta, styles, questInfo, career, passes, crew, lifetimeWins: attrs.lifetime_wins ?? null, bookLevel: attrs.book_level ?? null, season: attrs.season_num ?? null, level: attrs.accountLevel ?? attrs.level ?? null, seasonLevel: attrs.level ?? null, vbucks: vb, sprites, spriteCandidates: trim(spriteCandidates) };
 }
 const compact = (a) => { if (!a) return undefined; const o = {}; for (const [k, v] of Object.entries(a)) { if (['item_seen', 'favorite', 'archived'].includes(k)) continue; o[k] = typeof v === 'object' ? JSON.stringify(v).slice(0, 600) : v; } return o; };
 const trim = (c) => { const o = {}; for (const [k, v] of Object.entries(c)) o[k] = Array.isArray(v) ? { count: v.length, sample: v.slice(0, 12) } : v; return o; };

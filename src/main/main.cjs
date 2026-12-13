@@ -473,6 +473,23 @@ ipcMain.handle('epic:locker', () => epic.locker());
 ipcMain.handle('epic:quests', () => epic.quests());
 ipcMain.handle('epic:career', () => epic.career());
 ipcMain.handle('epic:value', () => epic.value());
+// Winterfest: Epic's own list of Winterfest items, read live from its content page (kept 3 hours), else the copy shipped with the app
+const winterfestLib = require('./winterfest-lib.cjs');
+let winterfestList = null;
+ipcMain.handle('winterfest:list', async () => {
+  if (winterfestList && Date.now() - winterfestList.at < 3 * 60 * 60 * 1000) return winterfestList;
+  try {
+    const r = await fetch('https://fortnitecontent-website-prod07.ol.epicgames.com/content/api/pages/fortnite-game', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const list = winterfestLib.fromFeed(await r.json());
+    if (!list.ids.length) throw new Error('empty');
+    winterfestList = { at: Date.now(), built: new Date().toISOString(), ...list };
+  } catch (e) {
+    console.log('[winterfest] live list:', e.message);
+    if (!winterfestList) winterfestList = { at: Date.now() - 2.5 * 60 * 60 * 1000, ...JSON.parse(await fsp.readFile(path.join(__dirname, '..', '..', 'data', 'winterfest', 'list.json'), 'utf8')) };
+  }
+  return winterfestList;
+});
 ipcMain.handle('epic:wrapped', (_e, year, fresh) => epic.wrapped(year, { fresh }));
 ipcMain.handle('epic:questNames', async () => { try { return JSON.parse(await fsp.readFile(path.join(datamine.folder(), 'quests', 'names.json'), 'utf8')).quests; } catch { return null; } });
 // Play: hands Fortnite to the Epic Games Launcher (its own launch link); Polaris never starts the game itself

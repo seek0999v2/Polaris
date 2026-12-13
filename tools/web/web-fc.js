@@ -48,7 +48,7 @@
       level: s.level, seasonLevel: s.seasonLevel, vbucks: s.vbucks, lockerCount: s.locker.length, lifetimeWins: s.lifetimeWins, bookLevel: s.bookLevel, season: s.season, crewUntil: s.crew,
       questsActive: s.questInfo.quests.filter((q) => q.state === 'Active').length, sprites: s.sprites };
     const ok = ls.set('epic-locker', { at: now, ids: s.locker, meta: s.lockerMeta, styles: s.styles })
-      && ls.set('epic-quests', { at: now, ...s.questInfo }) && ls.set('epic-career', { at: now, seasons: s.career, passes: s.passes });
+      && ls.set('epic-quests', { at: now, ...s.questInfo }) && ls.set('epic-career', { at: now, seasons: s.career, passes: s.passes, presents: s.presents });
     if (!ok) { for (const k of EPIC_KEYS) ls.del(k); throw new Error('STORAGE_FULL'); }
     if (j.ask && j.ask.ok) ls.set('aiPass', { pass: j.ask.pass, expires: j.ask.expires, install: installId() });
     else ls.set('aiPass', { why: (j.ask && j.ask.why) || 'unknown' });
@@ -116,6 +116,7 @@
       get: (k, d) => { if (k === 'welcomed') return Promise.resolve(true); try { const v = localStorage.getItem(key(k)); return Promise.resolve(v == null ? d : JSON.parse(v)); } catch { return Promise.resolve(d); } },
       set: (k, v) => { try { localStorage.setItem(key(k), JSON.stringify(v)); } catch { /* private mode */ } return Promise.resolve(true); },
     },
+    winterfest: { list: () => json('data/winterfest/list.json') },
     mapMarkers: () => json('data/map/markers.json'),
     mapLayers: () => Promise.resolve([]),
     openMapLayers: nope,

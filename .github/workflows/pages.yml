@@ -3,9 +3,12 @@
 name: Website
 
 on:
+  # December and January: rebuild every 3 hours so the Winterfest list follows Epic's
+  schedule:
+    - cron: '17 */3 * 12,1 *'
   push:
     branches: [main]
-    paths: ['src/renderer/**', 'data/**', 'tools/web/**', 'docs/**', 'package.json', '.github/workflows/pages.yml']
+    paths: ['src/renderer/**', 'src/main/*-lib.cjs', 'src/main/epic-derive.cjs', 'src/main/epic-sprites.cjs', 'data/**', 'tools/web/**', 'docs/**', 'package.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -25,6 +28,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Epic's Winterfest list
+        run: node tools/web/winterfest-list.cjs
       - name: Build the site
         run: node tools/web/build.cjs
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0

@@ -46,7 +46,7 @@ fs.writeFileSync(path.join(APP, 'web-fc.js'), `window.__webVersion = ${JSON.stri
 // sign-in reads the locker, quests, seasons, passes and sprites exactly as the app does
 {
   const MAIN = path.join(ROOT, 'src', 'main');
-  const mods = ['epic-sprites.cjs', 'passes-lib.cjs', 'epic-derive.cjs', 'wrapped-lib.cjs'];
+  const mods = ['epic-sprites.cjs', 'passes-lib.cjs', 'winterfest-lib.cjs', 'epic-derive.cjs', 'wrapped-lib.cjs'];
   const body = mods.map((m) => `'./${m}': function (module, exports, require) {\n${fs.readFileSync(path.join(MAIN, m), 'utf8')}\n}`).join(',\n');
   for (const m of mods) for (const r of fs.readFileSync(path.join(MAIN, m), 'utf8').matchAll(/require\(['"]([^'"]+)['"]\)/g)) if (!mods.includes(r[1].replace('./', ''))) throw new Error(`${m} requires ${r[1]}, which the website can't load`);
   fs.writeFileSync(path.join(APP, 'epic-derive.js'), `// built from src/main/${mods.join(', src/main/')} by tools/web/build.cjs\n(function () {\nconst defs = {\n${body}\n};\nconst cache = {};\nfunction req(n) { if (!cache[n]) { const module = { exports: {} }; cache[n] = module; defs[n](module, module.exports, req); } return cache[n].exports; }\nwindow.__polarisDerive = req('./epic-derive.cjs');\nwindow.__polarisWrapped = req('./wrapped-lib.cjs');\n})();\n`);
@@ -68,7 +68,7 @@ for (const p of appFiles.filter(p => p.endsWith('.js'))) {
 // 2. the game data that ships with the release
 const DATA = path.join(OUT, 'data');
 rm(DATA);
-for (const kind of ['map', 'sprites', 'infinite', 'updates', 'weapons', 'quests']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
+for (const kind of ['map', 'sprites', 'infinite', 'updates', 'weapons', 'quests', 'winterfest']) copyDir(path.join(ROOT, 'data', kind), path.join(DATA, kind), (a, e) => e.isDirectory() || !/\.md$/i.test(a));
 // Ask's lookup indexes over the full cosmetics catalogue (sets, every pass's rewards): built fresh with every site build
 {
   const r = require('node:child_process').spawnSync(process.execPath, [path.join(__dirname, 'build-ai-index.mjs'), path.join(DATA, 'ai')], { stdio: 'inherit' });

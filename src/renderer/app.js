@@ -10,11 +10,12 @@ import { renderUpdates } from './pages/updates.js';
 import { renderPasses } from './pages/passes.js';
 import { renderAccount, play } from './pages/account.js';
 import { renderWrapped, wrappedYear } from './pages/wrapped.js';
+import { renderWinterfest, winterfestSeason } from './pages/winterfest.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
@@ -173,6 +174,9 @@ wrBtn.onclick = (e) => { e.stopPropagation(); openWrapped(); };
 wrPop.onclick = openWrapped;
 document.addEventListener('wrapped:seen', () => { wrBtn.classList.remove('new'); wrPop.classList.add('hidden'); });
 setTimeout(paintWrapped, 1200);
+// the Winterfest tab, from December 1st to January 15th
+document.querySelectorAll('.wf-nav').forEach((b) => b.classList.toggle('hidden', !winterfestSeason()));
+moveNavIndicator();
 
 // header: who is signed in, and Play
 const accBtn = document.getElementById('acc-btn'), playBtn = document.getElementById('play-btn');

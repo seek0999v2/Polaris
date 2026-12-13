@@ -155,10 +155,13 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       const summary = derive(profiles, dataset);
       await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta, styles: summary.styles }));
       await fsp.writeFile(path.join(dir(), 'quests.json'), JSON.stringify({ at: Date.now(), ...summary.questInfo }));
-      await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career, passes: summary.passes }));
+      await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career, passes: summary.passes, presents: summary.presents }));
       try { await fsp.writeFile(path.join(dir(), 'value.json'), JSON.stringify(await lockerValue(profiles, s, summary))); } catch (err) { log('value', err.code || err.message); }
       const pub = { accountId: s.accountId, displayName: s.displayName, since: (get('epic', {}) || {}).since || null, lastSync: new Date().toISOString(), reason, level: summary.level, seasonLevel: summary.seasonLevel, vbucks: summary.vbucks, lockerCount: summary.locker.length, lifetimeWins: summary.lifetimeWins, bookLevel: summary.bookLevel, season: summary.season, crewUntil: summary.crew, questsActive: summary.questInfo.quests.filter(q => q.state === 'Active').length, sprites: summary.sprites, spriteCandidates: summary.spriteCandidates };
       set('epic', pub);
+      // Winterfest: the first sync that finds this year's presents on the account says so, once a year
+      const wfYear = String(new Date().getUTCFullYear() - (new Date().getUTCMonth() < 6 ? 1 : 0));
+      if (summary.presents && get('winterfestNotified', '') !== wfYear) { set('winterfestNotified', wfYear); notify('Winterfest is here', 'Your presents are waiting in Fortnite. See what you’ve opened in Polaris.', 'winterfest'); }
       push();
       send('data:changed', ['epic']);
       return pub;
