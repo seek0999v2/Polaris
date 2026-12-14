@@ -2050,7 +2050,14 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 .dn-x { flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
 .dn-x:hover { background: rgba(255,255,255,.08); color: var(--text); }
 
-/* sprites: loot a hotfix added (or took away) after the game files shipped */
-.sp-lt.hot { color: #3fe3c5; background: rgba(63,227,197,.12); }
-.sp-lt.hot b { font-weight: 800; }
-.sp-lt.hot.out { color: #ff9a8a; background: rgba(255,120,100,.12); }
+/* sprites: how to get a variant, one line a way; lines a hotfix changed are marked */
+.sp-how { padding: 2px 0; color: var(--text); font-size: 12.5px; line-height: 1.35; }
+.sp-how + .sp-how { border-top: 1px dashed var(--line); margin-top: 2px; padding-top: 4px; }
+.sp-how b { font-weight: 700; }
+.sp-how span { color: var(--muted); }
+.sp-how span::before { content: '· '; }
+.sp-how small { display: block; color: var(--muted); font-size: 11px; }
+.sp-how.hot small { color: #3fe3c5; }
+.sp-how.out { color: #ff9a8a; }
+.sp-how.dim { color: var(--muted); }
+.sp-vtable td.sp-loot { width: 38%; min-width: 230px; }

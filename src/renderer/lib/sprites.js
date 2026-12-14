@@ -20,18 +20,54 @@ export function spriteStatus(s, rotations, now = Date.now()) {
 // is the sprite in this season's pool: released in it, or brought back by one of its drops
 export const inSeason = (s, key) => s.season === key || (!!s.rotation && s.rotation.toLowerCase().startsWith(key.toLowerCase() + '_'));
 
-// Hotfixes change sprite loot after the game files ship (Epic put the Infinite variants in Battle Royale chests on
-// Dec 10). The sprite data is read from the files, so it can't know: this takes the newest hotfix change to each
-// "<Sprite> Sprite (<Kind> variant)" from the updates data, for the build the sprite data is from (or newer).
+// Hotfixes change sprite loot after the game files ship (Dec 10 rebalanced the chest sprite list and put Infinite
+// variants in it). The sprite data is read from the files, so it can't know: lootNow() applies every hotfix change
+// for the sprite data's build (or newer) from the updates data and works out each variant's odds as they are now.
 const verOf = (b) => (String(b || '').match(/(\d+)\.(\d+)/) || []).slice(1).map(Number);
 const newerOrSame = (a, b) => { const [x1 = 0, y1 = 0] = verOf(a), [x2 = 0, y2 = 0] = verOf(b); return x1 > x2 || (x1 === x2 && y1 >= y2); };
-export function hotfixLoot(updates, spritesBuild) {
+// the loot package a hotfix row belongs to, by the row's name, as build-sprites.cjs names the sources
+const PACKAGE = [[/^LIST_Rotating_Chest_Sprites/i, 'chest_rotating'], [/^LIST_Chest_Sprites/i, 'chest'], [/^LIST_AncientSpriteChest/i, 'ancient_chest'], [/^LIST_SpriteChest/i, 'sprite_chest'], [/^LIST_Meteor/i, 'meteor']];
+const packageOf = (row) => (PACKAGE.find(([re]) => re.test(String(row || ''))) || [])[1] || null;
+export const hotfixKey = (sprite, v) => `${sprite.name} sprite (${v.kind === 'Standard' ? 'Base' : v.kind} variant)`.toLowerCase();
+const round = (p) => (p >= 1 ? Math.round(p * 10) / 10 : +p.toPrecision(2));
+
+// Map(variant id -> { now: { source: % }, was: { source: % }, date }) for the variants a hotfix changed, directly or by
+// changing the size of their list. Variants no hotfix touched are not in it (their v.loot stands).
+export function lootNow(data, updates) {
   const out = new Map();
-  const entries = [...(updates?.entries || [])].filter((e) => e.kind === 'hotfix' && newerOrSame(e.version, spritesBuild)).sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  for (const e of entries) for (const l of e.loot || []) {
-    const k = String(l.item || '').toLowerCase(); if (!/ sprite \(.+ variant\)$/.test(k) || out.has(k)) continue;
-    out.set(k, { date: String(e.date).slice(0, 10), added: Number(l.after) > 0, before: Number(l.before) || 0, after: Number(l.after) || 0, source: String(l.source || 'Chest'), pool: l.pool || '', row: l.row || '' });
+  if (!data?.sprites) return out;
+  const hot = [...(updates?.entries || [])].filter((e) => e.kind === 'hotfix' && newerOrSame(e.version, data.build)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  // per row: the first "before" (the files' value) and the last "after" (what's live)
+  const rows = new Map();
+  for (const e of hot) for (const l of e.loot || []) {
+    const pkg = packageOf(l.row); if (!pkg || !/ sprite \(.+ variant\)$/i.test(String(l.item || ''))) continue;
+    const r = rows.get(l.row) || { pkg, item: String(l.item).toLowerCase(), before: Number(l.before) || 0 };
+    r.after = Number(l.after) || 0; r.date = String(e.date).slice(0, 10); rows.set(l.row, r);
+  }
+  if (!rows.size) return out;
+  const variants = data.sprites.flatMap((s) => (s.variants || []).map((v) => ({ s, v, key: hotfixKey(s, v) })));
+  for (const pkg of new Set([...rows.values()].map((r) => r.pkg))) {
+    const rs = [...rows.values()].filter((r) => r.pkg === pkg);
+    // the list's total weight in the files, from a row we also have a percentage for (the biggest is the most exact)
+    let total = 0, bestPct = 0;
+    for (const r of rs) {
+      if (!(r.before > 0)) continue;
+      const hit = variants.find((x) => x.key === r.item && x.v.loot?.[pkg]);
+      if (hit && hit.v.loot[pkg] > bestPct) { bestPct = hit.v.loot[pkg]; total = r.before / (bestPct / 100); }
+    }
+    if (!total) continue; // can't size the list: leave its odds as the files say
+    const newTotal = total + rs.reduce((n, r) => n + r.after - r.before, 0);
+    const date = rs.map((r) => r.date).sort().at(-1);
+    for (const { v, key } of variants) {
+      const was = v.loot?.[pkg] || 0;
+      const delta = rs.filter((r) => r.item === key).reduce((n, r) => n + r.after - r.before, 0);
+      if (!was && !delta) continue;
+      const now = Math.max(0, ((was / 100) * total + delta) / newTotal * 100);
+      const o = out.get(v.id) || { now: { ...(v.loot || {}) }, was: { ...(v.loot || {}) }, date };
+      if (now > 0) o.now[pkg] = round(now); else delete o.now[pkg];
+      if (o.date < date) o.date = date;
+      out.set(v.id, o);
+    }
   }
   return out;
 }
-export const hotfixKey = (sprite, v) => `${sprite.name} sprite (${v.kind === 'Standard' ? 'Base' : v.kind} variant)`.toLowerCase();
