@@ -1,10 +1,10 @@
-// polaris.fm: the landing page and its links page, as static files with strict headers, and the Windows installer.
+// polaris.fm: the page (index.html, x.css and the scene in x.js), with strict headers, and the Windows installer.
 // /download is the latest Polaris-Setup.exe, /latest its version number, /download/v1.2.3 a given version (the app's updater asks for the exact
 // version it was told about). The file is streamed from the release build as it is; the app checks its SHA-256.
 import home from './index.html';
-import links from './links.html';
-import scene from './g.js';
-import style from './s.css';
+import style from './x.css';
+import script from './x.js';
+
 
 const SECURITY = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
@@ -13,10 +13,10 @@ const SECURITY = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), interest-cohort=()',
   'Strict-Transport-Security': 'max-age=31536000',
 };
+const YEAR = 31536000;
 const FILES = {
   '/': [home, 'text/html', 600], '/index.html': [home, 'text/html', 600],
-  '/links': [links, 'text/html', 600], '/links/': [links, 'text/html', 600],
-  '/g.js': [scene, 'text/javascript', 3600], '/s.css': [style, 'text/css', 3600],
+  '/x.css': [style, 'text/css', 3600], '/x.js': [script, 'text/javascript', 3600],
 };
 
 const RELEASES = 'https://github.com/seek0999v2/Polaris/releases';
@@ -42,14 +42,16 @@ async function newest(req) {
 }
 
 export default {
-  fetch(req) {
+  fetch(req, env) {
     const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
     if (path === '/download') return installer(req, null);
     if (path === '/latest') return newest(req);
     const m = /^\/download\/(v\d+\.\d+\.\d+)$/.exec(path);
     if (m) return installer(req, m[1]);
     const f = FILES[new URL(req.url).pathname];
-    if (!f) return Response.redirect('https://polaris.fm/', 302);
-    return new Response(f[0], { headers: { 'Content-Type': `${f[1]}; charset=utf-8`, 'Cache-Control': `public, max-age=${f[2]}`, ...SECURITY } });
+    if (!f) return Response.redirect('https://polaris.fm/', path === '/links' ? 301 : 302); // the old links page lives in the footer now
+    const text = typeof f[0] === 'string';
+    const local = env?.DEV === '1'; // wrangler dev --var DEV:1: never cached, so edits show at once
+    return new Response(req.method === 'HEAD' ? null : f[0], { headers: { 'Content-Type': text ? `${f[1]}; charset=utf-8` : f[1], 'Cache-Control': local ? 'no-store' : `public, max-age=${f[2]}${f[2] === YEAR ? ', immutable' : ''}`, ...SECURITY } });
   },
 };
