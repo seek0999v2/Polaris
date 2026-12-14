@@ -9,6 +9,7 @@ import type { Usage } from './guard.ts';
 const PRICE: Record<string, { in: number; out: number; read: number }> = {
   'claude-opus-5-5': { in: 4, out: 20, read: 0.2 },
   'claude-haiku-5-5': { in: 0.1, out: 0.5, read: 0.01 },
+  'claude-sonnet-5-5': { in: 2, out: 10, read: 0.1 },
 };
 export function cost(model: string, u?: Usage): number {
   if (!u) return 0;

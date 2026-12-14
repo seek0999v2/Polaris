@@ -60,18 +60,81 @@ export async function searchCosmetics(name: string): Promise<string> {
 }
 
 // ---------- sprites ----------
+// Each sprite has variants (Standard, Infinite, Gold, Gummy, Holo, Special and so on); "Infinite Nox" is a variant of
+// Nox. Where a variant comes from follows the Sprites page: its loot sources and odds, Infinite POIs for Infinite ones.
+const LOOT = { chest: 'chests', chest_rotating: 'chests (rotating pool)', sprite_chest: 'sprite chests', ancient_chest: 'Infinite chests', meteor: 'meteors' } as Record<string, string>;
+function variantWhere(v: any): string {
+  if (v.loot && Object.keys(v.loot).length) return Object.entries(v.loot).sort((a: any, b: any) => b[1] - a[1]).map(([k, p]) => `${p}% from ${LOOT[k] || k}`).join(', ');
+  if (v.kind === 'Infinite') return 'only in Infinite POIs (never a normal roll)';
+  if (v.chance != null && v.chance > 0) return `${v.chance}% of this sprite's rolls`;
+  if (v.kind === 'Special') return 'a special event';
+  if (v.weight === 0) return 'an event or quest only';
+  return 'not in the loot tables';
+}
+// hotfixes change sprite loot after the files ship (Epic put Infinite variants in chests on Dec 10): the newest change
+// to each "<Name> Sprite (<Kind> variant)" in the updates data, so answers don't stop at what the files first said
+async function hotfixLoot(base: string): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  let u; try { u = await getJson(`${base}/updates/updates.json`, 3600); } catch { return out; }
+  const entries = [...(u.entries || [])].sort((a: any, b: any) => String(b.date).localeCompare(String(a.date)));
+  for (const e of entries) for (const l of e.loot || []) {
+    const k = norm(l.item); if (!/ sprite /.test(` ${k} `) || out.has(k)) continue;
+    out.set(k, Number(l.after) > 0
+      ? `a hotfix on ${day(e.date)} ${Number(l.before) > 0 ? 'changed its weight in' : 'added it to'} ${l.pool || ''} ${String(l.source || 'loot').toLowerCase()} loot (${l.row}, weight ${l.before} → ${l.after})`
+      : `a hotfix on ${day(e.date)} took it out of ${l.pool || ''} ${String(l.source || 'loot').toLowerCase()} loot (${l.row})`);
+  }
+  return out;
+}
 export async function sprites(base: string, status = 'any', name = ''): Promise<string> {
   const d = await getJson(`${base}/sprites/sprites.json`, 3600);
+  const hot = name ? await hotfixLoot(base) : new Map<string, string>();
   const rot = d.rotations || {};
   const now = Date.now();
-  const rows = (d.sprites || []).filter((s: any) => !s.secret || s.enabled).map((s: any) => {
+  const all = (d.sprites || []).filter((s: any) => !s.secret || s.enabled);
+  const hay = (s: any) => `${s.name} ${s.codename} ${s.rarity} ${s.perk?.name || ''} ${(s.variants || []).map((v: any) => `${v.name} ${v.kind}`).join(' ')}`;
+  const rows = all.map((s: any) => {
     const st = spriteStatus(s, rot, now);
     const r = rot[s.rotation] || {};
     const when = st === 'coming' ? `arrives ${r.from} at 14:00 UTC` : st === 'live' && r.until ? `until ${r.until}` : st === 'vaulted' ? 'vaulted' : 'all season';
-    return { s, st, line: `${s.name} · ${s.rarity} · ${st === 'live' ? 'obtainable now' : st} (${when}) · ${s.acquisition || '?'}${s.perk?.name ? ` · perk ${s.perk.name}: ${s.perk.desc}` : ''}${s.hint ? ` · hint: ${s.hint}` : ''}` };
-  }).filter((r: any) => (status === 'any' || r.st === status) && matches(`${r.s.name} ${r.s.rarity} ${r.s.perk?.name || ''}`, name));
-  const live = (d.sprites || []).filter((s: any) => spriteStatus(s, rot, now) === 'live').length;
-  return clip(`Sprites (game data ${d.build || '?'}). ${live} obtainable right now. Drops go live at 14:00 UTC on their day.\n${rows.map((r: any) => r.line).join('\n') || 'None match.'}`);
+    const vars: any[] = s.variants || [];
+    const head = `${s.name} · ${s.rarity} · ${st === 'live' ? 'obtainable now' : st} (${when}) · ${s.acquisition || '?'}${s.perk?.name ? ` · perk ${s.perk.name}: ${s.perk.desc}` : ''}${s.hint ? ` · hint: ${s.hint}` : ''}`;
+    // with a name asked for, every variant in full; otherwise just their names
+    const detail = name
+      ? vars.map((v) => `\n    - ${v.name} (${v.kind} variant, ${v.rarity}${v.starter ? ', the starter' : ''}): found in ${variantWhere(v)}${hot.has(norm(`${s.name} Sprite (${v.kind === 'Standard' ? 'Base' : v.kind} variant)`)) ? `; since then ${hot.get(norm(`${s.name} Sprite (${v.kind === 'Standard' ? 'Base' : v.kind} variant)`))}` : ''}${v.cost != null ? `; summon cost ${v.cost} Sprite Dust` : ''}${v.perk?.name ? `; extra perk ${v.perk.name}: ${v.perk.desc}` : ''}${v.enabled === false ? '; not enabled this season' : ''}`).join('')
+      : vars.length > 1 ? ` · ${vars.length} variants: ${vars.map((v) => v.name).join(', ')}` : '';
+    return { s, st, line: head + detail };
+  }).filter((r: any) => (status === 'any' || r.st === status) && norm(name).split(' ').every((w) => norm(hay(r.s)).includes(w)));
+  const live = all.filter((s: any) => spriteStatus(s, rot, now) === 'live').length;
+  return clip(`Sprites (game data ${d.build || '?'}): ${all.length} sprites, ${all.reduce((n: number, s: any) => n + (s.variants || []).length, 0)} variants. ${live} obtainable right now. Drops go live at 14:00 UTC on their day. Each sprite has variants (Standard, Infinite, Gold and so on).\n${rows.map((r: any) => r.line).join('\n') || 'None match.'}`, name ? 12000 : 9000);
+}
+
+// ---------- everything else Polaris has: a search over every dataset it publishes ----------
+const SETS: [string, string][] = [['sprites', 'sprites/sprites.json'], ['infinite', 'infinite/infinite.json'], ['weapons', 'weapons/weapons.json'], ['map', 'map/markers.json'], ['updates', 'updates/updates.json'], ['quests', 'quests/names.json'], ['winterfest', 'winterfest/list.json']];
+function compact(v: any, depth = 0): any {
+  if (typeof v === 'string') return v.startsWith('data:') ? '(picture)' : v.length > 240 ? v.slice(0, 240) + '…' : v;
+  if (Array.isArray(v)) return depth > 2 ? `(${v.length} entries)` : v.slice(0, 12).map((x) => compact(x, depth + 1)).concat(v.length > 12 ? [`…${v.length - 12} more`] : []);
+  if (v && typeof v === 'object') { if (depth > 2) return '(…)'; const o: any = {}; for (const [k, x] of Object.entries(v)) if (!/^(icon|img|image|points|path|geo|lines)$/i.test(k)) o[k] = compact(x, depth + 1); return o; }
+  return v;
+}
+export async function searchData(base: string, query: string, only = ''): Promise<string> {
+  const words = norm(query).split(' ').filter((w) => w.length > 1);
+  if (!words.length) return 'Give a word or name to search for.';
+  const hits: { set: string; path: string; text: string; size: number }[] = [];
+  for (const [set, file] of SETS) {
+    if (only && set !== only) continue;
+    let j; try { j = await getJson(`${base}/${file}`, 3600); } catch { continue; }
+    const walk = (node: any, path: string, depth: number) => {
+      if (!node || typeof node !== 'object' || depth > 7 || hits.length > 400) return;
+      const own = Object.entries(node).filter(([, v]) => typeof v !== 'object' || v === null).map(([, v]) => v).join(' ');
+      const nn = norm(own);
+      if (own && words.every((w) => nn.includes(w))) { const text = JSON.stringify(compact(node)); hits.push({ set, path, text, size: text.length }); }
+      for (const [k, v] of Object.entries(node)) if (v && typeof v === 'object') walk(v, `${path}.${k}`, depth + 1);
+    };
+    walk(j, set, 0);
+  }
+  if (!hits.length) return `Nothing in Polaris's data matches "${query}".`;
+  hits.sort((a, b) => a.size - b.size);
+  return clip(`${hits.length} match${hits.length === 1 ? '' : 'es'} in Polaris's data for "${query}" (smallest first):\n${hits.slice(0, 20).map((h) => `[${h.path}] ${h.text}`).join('\n')}`, 10000);
 }
 
 // ---------- map ----------

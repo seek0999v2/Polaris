@@ -88,4 +88,37 @@ function gameRunning() {
   return new Promise((resolve) => execFile('tasklist', ['/FI', 'IMAGENAME eq FortniteClient-Win64-Shipping.exe', '/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 15000 }, (e, out) => resolve(e ? true : tasklistSaysRunning(out))));
 }
 
-module.exports = { paksOf, hasGame, findGame, normalizeGameDir, installedBuild, gameRunning, tasklistSaysRunning, registryGame, launcherGame, drives, freeSpace, ROOTS };
+// The strict check, before Ask reads the game files: Fortnite counts as running if any of these is true, and if the
+// check can't run at all. One signal alone could be dodged (a renamed exe, an install Polaris doesn't know about, the
+// anti-cheat hiding the client's path), all three together can't.
+//  - a process named Fortnite* (client, launcher, bootstrapper, the anti-cheat wrappers) or EasyAntiCheat_EOS
+//  - a process started from inside the install folder (a renamed copy still lives there)
+//  - Epic's anti-cheat service running (it runs while a protected game does)
+const FORTNITE_NAMES = /^(fortnite[\w.-]*|easyanticheat_eos(\.exe)?)$/i;
+function judgeProcesses(procs, services, gameDir) {
+  const dir = gameDir ? path.resolve(gameDir).toLowerCase() + path.sep : null;
+  const byName = procs.find((p) => FORTNITE_NAMES.test(String(p.Name || '').replace(/\.exe$/i, '')) || FORTNITE_NAMES.test(String(p.Name || '')));
+  if (byName) return { running: true, why: 'process', what: byName.Name };
+  const inDir = dir && procs.find((p) => p.ExecutablePath && path.resolve(p.ExecutablePath).toLowerCase().startsWith(dir));
+  if (inDir) return { running: true, why: 'folder', what: inDir.Name };
+  if (services.length) return { running: true, why: 'anticheat', what: services[0] };
+  return { running: false };
+}
+function gameRunningStrict(gameDir) {
+  const ps = "$ErrorActionPreference='Stop'; $p = @(Get-CimInstance Win32_Process | Select-Object Name, ExecutablePath); $s = @(Get-Service -Name 'EasyAntiCheat_EOS','EasyAntiCheat' -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' } | ForEach-Object { $_.Name }); ConvertTo-Json -Compress -Depth 3 @{ p = $p; s = $s }";
+  return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, timeout: 30000, maxBuffer: 16 * 1024 * 1024 }, (e, out) => {
+    if (e) return resolve({ running: true, why: 'check_failed' });
+    try { const j = JSON.parse(out); const procs = [].concat(j.p || []); if (procs.length < 5) return resolve({ running: true, why: 'check_failed' }); resolve(judgeProcesses(procs, [].concat(j.s || []).filter(Boolean), gameDir)); }
+    catch { resolve({ running: true, why: 'check_failed' }); }
+  }));
+}
+// The quick one, every 2 seconds while Ask's reader is open: every process name, no PowerShell
+function gameRunningFast() {
+  return new Promise((resolve) => execFile('tasklist', ['/FO', 'CSV', '/NH'], { windowsHide: true, timeout: 10000, maxBuffer: 8 * 1024 * 1024 }, (e, out) => {
+    if (e) return resolve(true);
+    const names = String(out).split(/\r?\n/).map((l) => (l.match(/^"([^"]+)"/) || [])[1]).filter(Boolean);
+    resolve(names.length < 5 || names.some((n) => FORTNITE_NAMES.test(n.replace(/\.exe$/i, ''))));
+  }));
+}
+
+module.exports = { paksOf, hasGame, findGame, normalizeGameDir, installedBuild, gameRunning, gameRunningStrict, gameRunningFast, judgeProcesses, tasklistSaysRunning, registryGame, launcherGame, drives, freeSpace, ROOTS };

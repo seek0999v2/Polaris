@@ -112,6 +112,47 @@ async function send(text) {
   render();
 }
 
+// ---- reading the game files (app only): a switch, its state, and a check every few seconds while the panel is open
+let filesTimer = null;
+function filesSetup() {
+  const box = panel.querySelector('.ask-files'); if (!box || !window.fc.ai.files) return;
+  box.hidden = false;
+  const cb = box.querySelector('input'), info = box.querySelector('.ask-files-info');
+  cb.onchange = async () => {
+    if (cb.checked && !(await window.fc.store.get('askFilesExplained', false))) { cb.checked = false; info.hidden = false; return; }
+    paintFiles(await window.fc.ai.setFiles(cb.checked));
+  };
+  box.querySelector('.ask-files-again').onclick = async (e) => { const b = e.currentTarget; b.disabled = true; b.textContent = 'Checking…'; paintFiles(await window.fc.ai.files().catch(() => null)); b.disabled = false; b.textContent = 'Check again'; };
+  info.onclick = async (e) => {
+    const b = e.target.closest('[data-files]'); if (!b) return;
+    info.hidden = true;
+    if (b.dataset.files === 'on') { await window.fc.store.set('askFilesExplained', true); cb.checked = true; paintFiles(await window.fc.ai.setFiles(true)); }
+  };
+}
+function paintFiles(st) {
+  const box = panel?.querySelector('.ask-files'); if (!box || !st) return;
+  box.querySelector('input').checked = !!st.on;
+  box.classList.toggle('on', !!st.on); box.classList.toggle('blocked', !!st.on && !st.ok);
+  const open = !!st.on && st.why === 'game_open';
+  box.classList.toggle('ready', !!st.on && !!st.ok);
+  box.querySelector('.ask-files-req').hidden = !st.closedOnly;
+  box.querySelector('.ask-files-st').textContent = !st.on ? 'Off: answers come from Polaris’s data and Epic’s sites'
+    : st.ok ? (st.gameOpen ? 'On: reads while Fortnite runs, at the lowest priority' : 'On: Ask can read your Fortnite files')
+    : open ? 'Waiting for Fortnite to close' : (st.text || 'Not available right now');
+  // the big orange line while the game is open, so nobody wonders why it isn't reading anything
+  const warn = box.querySelector('.ask-files-open');
+  warn.hidden = !open;
+  if (open && st.what) warn.querySelector('small').textContent = `Polaris can see ${st.what} running. Close Fortnite completely (and wait for it to fully exit) so Ask can read its files. Questions still work meanwhile, from Polaris’s data.`;
+  box.title = st.on && !st.ok && !open && st.text ? st.text : '';
+  const ta = panel.querySelector('textarea'); if (ta) ta.placeholder = open ? 'Ask about Fortnite (close Fortnite to let Ask read its files)' : 'Ask about Fortnite';
+}
+async function filesPaint() {
+  if (!panel?.querySelector('.ask-files') || !window.fc.ai.files) return;
+  const tick = async (first) => { if (!first && !panel.classList.contains('open')) { clearInterval(filesTimer); filesTimer = null; return; } paintFiles(await window.fc.ai.files().catch(() => null)); };
+  await tick(true);
+  clearInterval(filesTimer); filesTimer = setInterval(tick, 8000);
+}
+
 async function firstTime() {
   if (await window.fc.store.get('askNoticeSeen', false)) return;
   const n = panel.querySelector('.ask-notice'); n.hidden = false;
@@ -130,6 +171,11 @@ export function openAssistant(prefill = '') {
     panel.innerHTML = `
       <div class="ask-head"><div><b>Ask</b><span class="ask-left">Fortnite questions only</span></div>
         <button class="ask-new" title="Start over" hidden>New chat</button><button class="ask-x" title="Close">✕</button></div>
+      ${window.__web ? '' : `<div class="ask-files" hidden>
+        <label class="ask-switch"><input type="checkbox"><i></i><span><b>Read my Fortnite files <em class="ask-files-req" hidden>Fortnite closed only</em></b><small class="ask-files-st"></small></span></label>
+        <div class="ask-files-open" hidden><span class="ask-files-dot"></span><div><b>Fortnite is open</b><small>Close Fortnite completely (and wait for it to fully exit) so Ask can read its files. Questions still work meanwhile, from Polaris’s data.</small></div><button class="ask-files-again" title="Check again">Check again</button></div>
+        <div class="ask-files-info" hidden><p class="ask-files-must">Works while you play: it reads at the lowest priority, so your game always comes first.</p><p>Ask can search the Fortnite install on this PC when Polaris’s data doesn’t have the answer: item names, descriptions, quests, sprites, anything in the current build. It only reads the files on disk, never the game itself, and changes nothing. Only the short results it needs go to Polaris’s server with your question.</p><div><button class="button" data-files="on">Turn it on</button><button class="button-grey" data-files="cancel">Not now</button></div></div>
+      </div>`}
       <div class="ask-notice" hidden><p>Ask is for signed-in Fortnite players. ${window.__web ? 'When you sign in with Epic here, Polaris’s server (api.polaris.fm) checks your profile once to see that the account is an established one, then ends the session; it never gets your password and keeps nothing.' : 'Once a week, Polaris shows Polaris’s server (api.polaris.fm) a one-time code so it can check with Epic that your account is an established one; it never gets your password or keeps your sign-in.'} What you type is answered by Claude, an AI made by Anthropic. Chats aren’t kept. Answers can be wrong, so check prices and dates on the pages.</p><button class="button">Got it</button></div>
       <div class="ask-log" aria-live="polite"></div>
       <form class="ask-form"><textarea rows="1" maxlength="1500" placeholder="Ask about Fortnite"></textarea><button class="ask-send" title="Send" type="submit">${ICON_SEND}</button></form>`;
@@ -140,10 +186,12 @@ export function openAssistant(prefill = '') {
     ta.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); panel.querySelector('form').requestSubmit(); } };
     panel.querySelector('form').onsubmit = (e) => { e.preventDefault(); const v = ta.value; ta.value = ''; grow(); send(v); };
     panel.querySelector('.ask-x').onclick = closeAssistant;
+    filesSetup();
     panel.querySelector('.ask-new').onclick = () => { convo = []; render(); ta.focus(); };
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel?.classList.contains('open') && !document.querySelector('#modal:not(.hidden)')) closeAssistant(); });
     render(); firstTime();
   }
+  filesPaint();
   void panel.offsetWidth; // let the closed position render first, so it slides in
   panel.classList.add('open');
   document.getElementById('ask-btn')?.classList.add('active');

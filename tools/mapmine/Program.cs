@@ -71,7 +71,8 @@ try { provider.PostMount(); } catch (Exception e) { Console.Error.WriteLine("pos
 Console.Error.WriteLine($"mounted: {provider.MountedVfs.Count}  unloaded(encrypted/unknown key): {provider.UnloadedVfs.Count}  in {startedAt.ElapsedMilliseconds} ms");
 foreach (var u in provider.UnloadedVfs) Console.Error.WriteLine($"  unloaded: {u.Name}  guid={u.EncryptionKeyGuid}  files={u.FileCount}");
 Console.Error.WriteLine($"files: {provider.Files.Count}");
-var par = new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount - 1) };
+// MM_THREADS caps the threads (Polaris's Ask uses 2, so a running game keeps the CPU)
+var par = new ParallelOptions { MaxDegreeOfParallelism = int.TryParse(Environment.GetEnvironmentVariable("MM_THREADS"), out var mmt) && mmt > 0 ? mmt : Math.Max(2, Environment.ProcessorCount - 1) };
 
 if (mode == "batch") {
     Console.WriteLine(JsonSerializer.Serialize(new { ready = true, files = provider.Files.Count, ms = startedAt.ElapsedMilliseconds })); Console.Out.Flush();
@@ -170,8 +171,28 @@ int RunMode(string[] a, TextWriter o) {
         catch (Exception e) { o.WriteLine(JsonSerializer.Serialize(new { ok = false, cid = a[1], error = e.Message.Split((char)10)[0] })); }
         return 0;
     }
+    if (m == "strings") {
+        // The game's English text (for Polaris's Ask): every string that contains all the words, with where it lives.
+        // a[1] = the words, a[2] = how many at most. Loaded once per process, then kept.
+        var words = a[1].ToLowerInvariant().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        int max = a.Length > 2 && int.TryParse(a[2], out var mx) ? mx : 60, n = 0;
+        var loc = ((IFileProvider)provider).LocalizedResources;
+        if (loc.Count == 0) { provider.ChangeCulture("en"); loc = ((IFileProvider)provider).LocalizedResources; }
+        foreach (var (ns, keys) in loc) {
+            foreach (var (k, v) in keys) {
+                if (string.IsNullOrEmpty(v)) continue;
+                var lv = v.ToLowerInvariant();
+                if (!words.All(w => lv.Contains(w))) continue;
+                o.WriteLine(JsonSerializer.Serialize(new { ns, key = k, text = v.Length > 400 ? v[..400] + "…" : v }));
+                if (++n >= max) return 0;
+            }
+        }
+        if (n == 0) o.WriteLine("{\"none\":true}");
+        return 0;
+    }
     if (m == "find") {
-        var re = new Regex(a[1], RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        // a pattern can come from Polaris's Ask (written by the AI), so a runaway one gives up after 2 seconds per path
+        var re = new Regex(a[1], RegexOptions.IgnoreCase | RegexOptions.Compiled, TimeSpan.FromSeconds(2));
         var max = int.TryParse(Environment.GetEnvironmentVariable("FIND_MAX"), out var fm) ? fm : 400;
         foreach (var f in provider.Files.Keys.AsParallel().WithDegreeOfParallelism(par.MaxDegreeOfParallelism).Where(k => re.IsMatch(k)).OrderBy(k => k).Take(max)) o.WriteLine(f);
         return 0;

@@ -422,6 +422,16 @@ ipcMain.handle('ai:status', async () => {
   try { const r = await fetch(AI_BASE + '/v1/status', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(8000) }); return r.ok ? await r.json() : { ok: false }; }
   catch { return { ok: false }; }
 });
+// Ask reading the game files (off unless the person turns it on in the Ask panel; only with Fortnite closed)
+const gameFiles = require('./gamefiles.cjs')({
+  app, log: (...a) => console.log(...a),
+  whileOpen: () => get('askFilesWhileOpen', true), // for now it may read with Fortnite running (idle priority); false = closed only
+  findGame: () => require('./game.cjs').findGame(get('gamePath', '')),
+  exporterDir: () => process.env.POLARIS_MAPMINE || (app.isPackaged ? path.join(process.resourcesPath, 'mapmine') : path.join(app.getAppPath(), 'tools', 'mapmine', 'publish')),
+});
+app.on('will-quit', () => gameFiles.stop('quit'));
+ipcMain.handle('askfiles:get', async () => ({ on: !!get('askFiles', false), closedOnly: !get('askFilesWhileOpen', true), ...(await gameFiles.state()) }));
+ipcMain.handle('askfiles:set', async (e, on) => { set('askFiles', !!on); if (!on) gameFiles.stop('off'); return { on: !!on, closedOnly: !get('askFilesWhileOpen', true), ...(await gameFiles.state()) }; });
 ipcMain.handle('ai:ask', async (e, req) => {
   const step = (s) => { try { e.sender.send('ai:step', s); } catch { /* window gone */ } };
   let install = get('installId', null);
@@ -431,8 +441,19 @@ ipcMain.handle('ai:ask', async (e, req) => {
     let p = await aiPass(install);
     if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why };
     const page = typeof req?.page === 'string' ? req.page : undefined;
-    let r = await aiAsk({ install, pass: p.pass, page, messages }, step);
-    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why }; r = await aiAsk({ install, pass: p.pass, page, messages }, step); }
+    const files = !!get('askFiles', false);
+    let r = await aiAsk({ install, pass: p.pass, page, messages, files }, step);
+    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { status: p.status || 0, error: p.error, why: p.why }; r = await aiAsk({ install, pass: p.pass, page, messages, files }, step); }
+    // the assistant asked to read the game files: read them here (gamefiles.cjs checks Fortnite is closed), send the results back
+    for (let round = 0; r.need && r.resume && round < 6; round++) {
+      const results = [];
+      for (const n of r.need.slice(0, 5)) {
+        const content = n.name === 'game_files' && files ? await gameFiles.run(n.input, (label) => step({ step: 'tool', label })) : 'Not available.';
+        results.push({ id: String(n.id), content: String(content).slice(0, 18000) });
+      }
+      r = await aiAsk({ install, pass: p.pass, page, messages, files, resume: { ...r.resume, results } }, step);
+    }
+    if (r.need) return { status: 0, error: 'offline' };
     return r;
   } catch (e) { return { status: 0, error: 'offline' }; }
 });

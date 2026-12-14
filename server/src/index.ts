@@ -11,7 +11,7 @@
 // Nothing about a conversation is stored: only counters and links keyed by hashes (limits.ts, trust.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import { quickCheck, checkQuestion, checkReply, REFUSALS, GATE_MODEL, type Block, type Turn } from './guard.ts';
-import { answer, MODEL } from './assistant.ts';
+import { answer, MODEL, type Pause } from './assistant.ts';
 import { check, count, spend, cost, hash, sign } from './limits.ts';
 import { checkAccount, EpicCheckError } from './epic.ts';
 import { startLogin, pollLogin, WebLoginError } from './weblogin.ts';
@@ -55,7 +55,29 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown };
+type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown; files?: unknown; resume?: unknown };
+
+// A paused answer (it asked the app to read the game files) travels to the app and back: gzipped, signed and bound to
+// this install, account and question, and valid for ten minutes, so it can't be edited, replayed elsewhere or kept.
+const PAUSE_TTL = 10 * 60 * 1000;
+const b64 = (u: Uint8Array) => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
+async function packPause(secret: string, bind: string, pause: Pause, now: number) {
+  const gz = new Response(new Blob([JSON.stringify({ exp: now + PAUSE_TTL, pause })]).stream().pipeThrough(new CompressionStream('gzip')));
+  const state = b64(new Uint8Array(await gz.arrayBuffer()));
+  return { state, sig: await sign(secret, `pause:${bind}:${state}`) };
+}
+async function openPause(secret: string, bind: string, r: any, now: number): Promise<{ pause: Pause; results: { id: string; content: string }[] } | null> {
+  if (!r || typeof r.state !== 'string' || typeof r.sig !== 'string' || r.state.length > 500_000) return null;
+  if (r.sig !== await sign(secret, `pause:${bind}:${r.state}`)) return null;
+  if (!Array.isArray(r.results) || !r.results.length || r.results.length > 5) return null;
+  const results = r.results.map((x: any) => ({ id: String(x?.id || '').slice(0, 100), content: String(x?.content ?? '').slice(0, 20_000) }));
+  try {
+    const bytes = Uint8Array.from(atob(r.state), (c) => c.charCodeAt(0));
+    const j = JSON.parse(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text());
+    if (!(j.exp > now)) return null;
+    return { pause: j.pause, results };
+  } catch { return null; }
+}
 type Step = { step: 'reading' | 'thinking' | 'tool' | 'checking'; label?: string };
 
 // The conversation as the client sends it: user turns as typed, assistant turns only if their signature checks out.
@@ -123,7 +145,7 @@ export default {
     // starting a sign-in is rare; polling one runs every few seconds while the player approves it
     const limiter = url.pathname === '/v1/auth' || url.pathname === '/v1/web/login' ? env.RL_AUTH : env.RL_ASK;
     if (limiter && !(await limiter.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
-    if (Number(req.headers.get('Content-Length') || 0) > 32_000) return json({ error: 'too_big' }, 413, h);
+    if (Number(req.headers.get('Content-Length') || 0) > (url.pathname === '/v1/ask' ? 600_000 : 32_000)) return json({ error: 'too_big' }, 413, h); // a resumed answer carries its game-file results
 
     let body: Incoming;
     try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, h); }
@@ -179,14 +201,19 @@ export default {
     if (typeof turns === 'string') return json({ error: 'bad_request', detail: turns }, 400, h);
     const page = typeof body.page === 'string' && PAGES.has(body.page) ? body.page : undefined;
 
+    const question = turns[turns.length - 1].content;
+    const files = body.files === true;
+    const bind = `${installH}:${who.account}:${await hash(env.SIGNING_SECRET, question)}`;
+    // carrying on an answer that paused for the game files: no new gate, no new count (the question already paid)
+    const resumed = body.resume ? await openPause(env.SIGNING_SECRET, bind, body.resume, now.getTime()) : null;
+    if (body.resume && !resumed) return json({ error: 'resume_expired' }, 400, h);
+
     const daily = Number(env.DAILY_LIMIT) || 30, budget = Number(env.MONTHLY_BUDGET_USD) || 25;
     // the daily limit belongs to the Epic account, so a new install or a cleared PC doesn't reset it
-    const lim = await check(env.LIMITS, { install: who.account, ip: netH, daily, budget, now });
+    const lim = await check(env.LIMITS, { install: who.account, ip: netH, daily: resumed ? daily + 1 : daily, budget, now });
     if (!lim.ok) return json({ error: lim.why === 'budget' ? 'resting' : 'daily_limit', resetsAt: lim.resetsAt }, lim.why === 'budget' ? 503 : 429, h);
-    await count(env.LIMITS, lim.keys);
-    const remaining = lim.remaining - 1;
-
-    const question = turns[turns.length - 1].content;
+    if (!resumed) await count(env.LIMITS, lim.keys);
+    const remaining = resumed ? Math.max(0, lim.remaining - 1) : lim.remaining - 1;
 
     // everything from here can take a while: it returns the answer, and reports progress through emit as it goes
     const work = async (emit: (s: Step) => void): Promise<[Record<string, unknown>, number]> => {
@@ -195,8 +222,8 @@ export default {
       // layer 1
       if (quickCheck(question)) return refuse('cheats_exploits');
 
-      // a repeat of a recent first question: the cached answer, at no cost
-      const single = turns.length === 1;
+      // a repeat of a recent first question: the cached answer, at no cost (not when it may read this PC's files)
+      const single = turns.length === 1 && !files && !resumed;
       const cache = (globalThis as { caches?: { default: Cache } }).caches?.default;
       const key = single && cache ? await cacheKey(page, question) : null;
       if (key) {
@@ -212,16 +239,20 @@ export default {
       const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 60_000 });
       let usd = 0;
       try {
-        emit({ step: 'reading' });
-        // layer 2: judged with the recent turns, so a request spread over several messages is seen whole
-        const gate = await checkQuestion(client, turns.slice(-6));
-        usd += cost(GATE_MODEL, gate.usage);
-        if (gate.verdict !== 'allow') return refuse(gate.verdict);
+        if (!resumed) {
+          emit({ step: 'reading' });
+          // layer 2: judged with the recent turns, so a request spread over several messages is seen whole
+          const gate = await checkQuestion(client, turns.slice(-6));
+          usd += cost(GATE_MODEL, gate.usage);
+          if (gate.verdict !== 'allow') return refuse(gate.verdict);
+        }
 
         emit({ step: 'thinking' });
-        const a = await answer(client, turns, { base: env.DATA_BASE, today: now.toISOString().slice(0, 10), page, onStep: (label) => emit({ step: 'tool', label }) });
+        const a = await answer(client, turns, { base: env.DATA_BASE, today: now.toISOString().slice(0, 10), page, files, onStep: (label) => emit({ step: 'tool', label }) }, resumed || undefined);
         usd += a.usage.reduce((n, u) => n + cost(MODEL, u), 0);
         if (a.refused) return refuse('harmful');
+        // it wants the game files: the app reads them and sends this back
+        if (a.need && a.pause) return [{ need: a.need, resume: await packPause(env.SIGNING_SECRET, bind, a.pause, now.getTime()), remaining }, 200];
         if (a.empty) return refuse('unavailable');
 
         // layer 3
