@@ -171,6 +171,27 @@ int RunMode(string[] a, TextWriter o) {
         catch (Exception e) { o.WriteLine(JsonSerializer.Serialize(new { ok = false, cid = a[1], error = e.Message.Split((char)10)[0] })); }
         return 0;
     }
+    if (m == "audio") {
+        // Sound for Polaris Studio: every sound wave in the given packages, written as stored (ogg, binka, rada, opus,
+        // adpcm, wav...). a[1] = output folder, then package paths. One JSON line per wave.
+        Directory.CreateDirectory(a[1]);
+        foreach (var p in a.Skip(2)) {
+            try {
+                var pkg = provider.LoadPackage(p); var any = false;
+                foreach (var exp in pkg.GetExports()) {
+                    if (exp is not CUE4Parse.UE4.Assets.Exports.Sound.USoundWave sw) continue;
+                    any = true;
+                    CUE4Parse_Conversion.Sounds.SoundDecoder.Decode(sw, true, out var fmt, out var data);
+                    if (data == null || data.Length == 0) { o.WriteLine(JsonSerializer.Serialize(new { path = p, name = sw.Name, format = fmt, error = "no data" })); continue; }
+                    var f = Path.Combine(a[1], sw.Name + "." + (string.IsNullOrEmpty(fmt) ? "bin" : fmt.ToLowerInvariant()));
+                    File.WriteAllBytes(f, data);
+                    o.WriteLine(JsonSerializer.Serialize(new { path = p, name = sw.Name, format = fmt, bytes = data.Length, file = f }));
+                }
+                if (!any) o.WriteLine(JsonSerializer.Serialize(new { path = p, error = "no sound wave" }));
+            } catch (Exception e) { o.WriteLine(JsonSerializer.Serialize(new { path = p, error = e.Message.Split((char)10)[0] })); }
+        }
+        return 0;
+    }
     if (m == "strings") {
         // The game's English text (for Polaris's Ask): every string that contains all the words, with where it lives.
         // a[1] = the words, a[2] = how many at most. Loaded once per process, then kept.

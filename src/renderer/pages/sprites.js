@@ -1,6 +1,6 @@
 import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
-import { spriteStatus, inSeason, DROP_TIME } from '../lib/sprites.js';
+import { spriteStatus, inSeason, DROP_TIME, hotfixLoot, hotfixKey } from '../lib/sprites.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -13,8 +13,19 @@ const fmtDate = (d) => d ? new Date(d + 'T00:00:00').toLocaleDateString(undefine
 const icon = (v) => v.icon ? `<img src="${ICONS}${esc(v.icon)}.png" alt="" loading="lazy">` : '<i class="sp-noicon"></i>';
 
 let cacheData = null;
-async function loadData() { if (!cacheData) { cacheData = await window.fc.spritesData(); ICONS = cacheData?.iconBase || '../../data/sprites/icons/'; } return cacheData; }
-window.fc.onDataChanged?.((k) => { if (k.includes('sprites')) cacheData = null; });
+let HOT = new Map(); // hotfix loot changes per variant (lib/sprites.js, hotfixLoot)
+async function loadData() {
+  if (!cacheData) {
+    const [d, u] = await Promise.all([window.fc.spritesData(), window.fc.updatesData?.().catch(() => null)]);
+    cacheData = d; ICONS = cacheData?.iconBase || '../../data/sprites/icons/';
+    HOT = d ? hotfixLoot(u, d.build) : new Map();
+  }
+  return cacheData;
+}
+window.fc.onDataChanged?.((k) => { if (k.includes('sprites') || k.includes('updates')) cacheData = null; });
+const MON = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+const hotOf = (s, v) => HOT.get(hotfixKey(s, v));
+const hotWord = (h) => (/chest/i.test(h.source) ? 'chests' : h.source.toLowerCase());
 
 export async function renderSprites(root) {
   const [data, coll0, epic0] = await Promise.all([loadData(), window.fc.store.get('sprites', null), window.fc.epic.state().catch(() => null)]);
@@ -180,7 +191,9 @@ export async function renderSprites(root) {
   const vchip = (v, s, i = 0) => {
     const on = owns(v.id), mast = masters(v.id), c = KIND_COLOR[v.kind] || '#9aa3c7', want = coll.want.includes(v.id);
     const lbl = KIND_SHORT[v.kind] || v.kind;
-    const where = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]).slice(0, 1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`)[0] : v.kind === 'Infinite' ? 'Infinite POIs' : v.weight === 0 ? 'Event or quest' : '';
+    const h = hotOf(s, v);
+    const base = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]).slice(0, 1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`)[0] : v.kind === 'Infinite' ? 'Infinite POIs' : v.weight === 0 ? 'Event or quest' : '';
+    const where = h ? (h.added ? `${base ? base + ', and ' : ''}${hotWord(h)} since the ${MON(h.date)} hotfix` : `${base}${base ? ', but ' : ''}out of ${hotWord(h)} since the ${MON(h.date)} hotfix`) : base;
     return `<button class="sp-v ${on ? 'on' : ''} ${mast ? 'mastered' : ''} ${want ? 'want' : ''} ${v.enabled ? '' : 'off'} ${fromEpic(v.id) ? 'epic' : ''}" data-own="${esc(v.id)}" style="--c:${c};--j:${i}" title="${esc(v.name)}${where ? ' · ' + esc(where) : ''}${mast ? ' · mastered. Click to clear' : on ? ' · owned. Click again when mastered' : ' · click once when you have it, twice when mastered'}"><i>${icon(v)}</i><span>${esc(lbl)}</span></button>`;
   };
   function renderGrid() {
@@ -255,8 +268,13 @@ export async function renderSprites(root) {
       ${s.variants.map(v => {
         const lootAll = v.loot ? Object.entries(v.loot).sort((a, b) => b[1] - a[1]) : [];
         const loot = v.loot ? lootAll.slice(0, 1).map(([k, p]) => `<span class="sp-lt"><b>${p < 0.1 ? '<0.1' : p}%</b> ${esc(LOOT_LABEL[k] || k)}</span>`).join('') + (lootAll.length > 1 ? `<span class="sp-lt dim" title="${esc(lootAll.slice(1).map(([k, p]) => `${p}% ${LOOT_LABEL[k] || k}`).join(' · '))}">+${lootAll.length - 1}</span>` : '') : `<span class="sp-lt dim">${esc(v.kind === 'Infinite' ? 'Infinite POIs only, never a wild roll' : v.chance != null && v.chance > 0 ? `${v.chance}% of this sprite's rolls` : v.kind === 'Special' ? 'Special event' : v.weight === 0 ? 'Event or quest only' : 'Not in the loot tables')}</span>`;
+        const h = hotOf(s, v);
+        const hot = !h ? '' : h.added
+          ? `<span class="sp-lt hot" title="${esc(`${h.pool} ${h.source} loot, ${h.row}: weight ${h.before} → ${h.after}. Hotfixes change the game after its files ship; Polaris reads them from Epic's live config.`)}"><b>+</b> ${esc(hotWord(h))} since the ${esc(MON(h.date))} hotfix</span>`
+          : `<span class="sp-lt hot out" title="${esc(`${h.pool} ${h.source} loot, ${h.row}: weight ${h.before} → 0`)}">out of ${esc(hotWord(h))} since the ${esc(MON(h.date))} hotfix</span>`;
+        const lootCell = h?.added && v.kind === 'Infinite' && !v.loot ? `<span class="sp-lt dim">Infinite POIs</span>${hot}` : loot + hot;
         return `<tr class="${owns(v.id) ? 'owned' : ''}"><td><span class="sp-vicon">${icon(v)}</span><b style="color:${KIND_COLOR[v.kind] || '#9aa3c7'}">${esc(v.kind)}</b> ${esc(v.name)}${v.starter ? ' <span class="sp-starter">starter</span>' : ''}${v.perk?.name ? `<div class="sp-vperk">${esc(v.perk.name)}: ${esc(v.perk.desc || '')}</div>` : ''}</td>
-          <td class="sp-loot">${loot}</td><td>${v.cost != null ? v.cost.toLocaleString() : '—'}</td>
+          <td class="sp-loot">${lootCell}</td><td>${v.cost != null ? v.cost.toLocaleString() : '—'}</td>
           <td><label class="toggle sm"><input type="checkbox" data-own="${esc(v.id)}" ${owns(v.id) ? 'checked' : ''}><i></i></label></td>
           <td><label class="toggle sm gold"><input type="checkbox" data-mast="${esc(v.id)}" ${masters(v.id) ? 'checked' : ''}><i></i></label></td>
           <td><button class="wl-btn inline ${coll.want.includes(v.id) ? 'on' : ''}" data-want="${esc(v.id)}" title="Wishlist">★</button></td></tr>`;

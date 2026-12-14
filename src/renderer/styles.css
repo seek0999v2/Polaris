@@ -2049,3 +2049,8 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 @keyframes dn-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(44,201,232,.6); } 50% { box-shadow: 0 0 0 8px rgba(44,201,232,0); } }
 .dn-x { flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
 .dn-x:hover { background: rgba(255,255,255,.08); color: var(--text); }
+
+/* sprites: loot a hotfix added (or took away) after the game files shipped */
+.sp-lt.hot { color: #3fe3c5; background: rgba(63,227,197,.12); }
+.sp-lt.hot b { font-weight: 800; }
+.sp-lt.hot.out { color: #ff9a8a; background: rgba(255,120,100,.12); }

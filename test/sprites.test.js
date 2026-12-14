@@ -54,3 +54,19 @@ test('every drop key names a known drop, and every dated drop has a sane date', 
     if (r.from && r.until) assert.ok(r.from < r.until, k + ' ends before it starts');
   }
 });
+
+test('hotfix loot changes reach each variant, for the sprite data build or newer', async () => {
+  const { hotfixLoot, hotfixKey } = await import('../src/renderer/lib/sprites.js');
+  const upd = { entries: [
+    { kind: 'hotfix', version: '44.00', date: '2026-12-10T00:08:00Z', loot: [{ item: 'Nox Sprite (Infinite variant)', source: 'Chest', pool: 'Battle Royale', row: 'LIST_Chest_Sprites_49', before: 0, after: 61.7 }, { item: 'Nox Sprite (Base variant)', source: 'Chest', before: 0, after: 171 }] },
+    { kind: 'hotfix', version: '43.40', date: '2026-11-01T00:00:00Z', loot: [{ item: 'Dirk Sprite (Infinite variant)', source: 'Chest', before: 0, after: 90 }] },
+    { kind: 'update', version: '44.00', date: '2026-12-09T00:00:00Z', loot: [{ item: 'Fin Sprite (Infinite variant)', source: 'Chest', before: 0, after: 5 }] },
+  ] };
+  const m = hotfixLoot(upd, '++Fortnite+Release-44.00-CL-61084164');
+  const nox = { name: 'Nox' };
+  assert.equal(m.get(hotfixKey(nox, { kind: 'Infinite' }))?.added, true);
+  assert.equal(m.get(hotfixKey(nox, { kind: 'Infinite' }))?.date, '2026-12-10');
+  assert.equal(m.get(hotfixKey(nox, { kind: 'Standard' }))?.after, 171, 'Standard is the Base variant in loot tables');
+  assert.equal(m.has(hotfixKey({ name: 'Dirk' }, { kind: 'Infinite' })), false, 'an older build’s hotfix is already in newer files or gone');
+  assert.equal(m.has(hotfixKey({ name: 'Fin' }, { kind: 'Infinite' })), false, 'game updates are already in the files');
+});
