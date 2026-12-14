@@ -140,6 +140,11 @@
       questNames: () => json('data/quests/names.json').then((j) => j.quests).catch(() => null),
       value: () => Promise.resolve(null), // locker value needs Epic's store prices, which only the app reads
     },
+    // giveaways: the website shows the current one; entering needs the app (and its Epic sign-in)
+    giveaway: {
+      get: async () => { try { const r = await fetch(AI + '/v1/giveaway'); const j = await r.json(); return { giveaway: j.giveaway || null, mine: null }; } catch { return { error: 'offline', giveaway: null, mine: null }; } },
+      enter: async () => ({ error: 'app_only' }), leave: async () => ({ error: 'app_only' }),
+    },
     release: { history: () => json('data/release/all.json').then((r) => r.releases), latest: () => json('data/release/latest.json'), state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, update: nope, setAutoDownload: nope },
     game: { running: () => Promise.resolve(false), play: nope },
     // the assistant: same server as the app; the install ID is a random one kept in this browser

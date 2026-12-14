@@ -25,6 +25,11 @@ contextBridge.exposeInMainWorld('fc', {
   deleteUserData: () => ipcRenderer.invoke('app:deleteUserData'),
   openMapLayers: () => ipcRenderer.invoke('map:openLayers'),
   quit: () => ipcRenderer.invoke('app:quit'),
+  giveaway: {
+    get: () => ipcRenderer.invoke('giveaway:get'),
+    enter: (req) => ipcRenderer.invoke('giveaway:enter', req),
+    leave: (req) => ipcRenderer.invoke('giveaway:leave', req),
+  },
   release: {
     check: () => ipcRenderer.invoke('release:check'),
     latest: () => ipcRenderer.invoke('release:latest'),
@@ -102,6 +107,7 @@ contextBridge.exposeInMainWorld('setup', {
   mineStart: () => ipcRenderer.invoke('setup:mineStart'),
   mineCancel: () => ipcRenderer.invoke('setup:mineCancel'),
   mineStatus: () => ipcRenderer.invoke('setup:mineStatus'),
+  gameRunning: () => ipcRenderer.invoke('setup:gameRunning'),
   onMineProgress: (cb) => ipcRenderer.on('datamine:progress', (_e, p) => cb(p)),
   onMineLog: (cb) => ipcRenderer.on('datamine:log', (_e, l) => cb(l)),
 });

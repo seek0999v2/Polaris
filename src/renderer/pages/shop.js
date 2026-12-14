@@ -12,7 +12,8 @@ export async function renderShop(root) {
   const [res, locker] = await Promise.all([api.shop(), lockerIds()]);
   const shop = res.data;
   if (shop.date && nextRotation(new Date(shop.date)).getTime() <= Date.now()) return renderWaiting(root, shop);
-  const ownedEntry = (e) => (e.brItems || []).length > 0 && (e.brItems || []).every(i => ownsId(locker, i.id));
+  // owned: every part of the offer is in the locker (outfits and the rest, Jam Tracks, instruments, cars, LEGO kits)
+  const ownedEntry = (e) => { const parts = allItems(e).filter(i => i.id); return parts.length > 0 && parts.every(i => ownsId(locker, i.id)); };
   setVbuckIcon(shop.vbuckIcon);
   const entries = shop.entries;
   const now = new Date();

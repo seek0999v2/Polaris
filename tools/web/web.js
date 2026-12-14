@@ -82,7 +82,7 @@ export async function webDownload(root) {
     </section>
     <section class="dl-grid" id="download-safety">
       <div class="dl-card"><b>Checked every time</b><p>Every installer is built automatically from Polaris's code, never on someone's PC, and published with a SHA-256 checksum. Polaris won't run an update that doesn't match it.</p><code class="dl-hash" title="SHA-256 of Polaris-Setup.exe ${esc(r.version)}">${esc(r.sha256 || '')}</code></div>
-      <div class="dl-card"><b>Leaves your game alone</b><p>No injection and no memory reading. It reads Fortnite's files from disk only while the game is closed. With your Epic account it only reads: it never changes your locker, purchases or settings.</p></div>
+      <div class="dl-card"><b>Leaves your game alone</b><p>No injection and no memory reading: it only reads Fortnite's files from disk, and never changes them. With your Epic account it only reads: it never changes your locker, purchases or settings.</p></div>
       <div class="dl-card"><b>Private by design</b><p>No ads, no tracking, no Polaris account. What you track stays on your PC. <a href="#privacy">What leaves it, and why</a>.</p></div>
       <div class="dl-card"><b>Updates itself, if you want</b><p>A green arrow shows when there's a new version, with its size and patch notes before anything installs. One click and it's done in under a minute.</p></div>
     </section>
@@ -138,4 +138,38 @@ export async function webSettings(root) {
     });
   };
   await paint();
+}
+
+// ---- phones: the More sheet under the bottom bar, and More lights up while one of its pages is open
+const moreBtn = document.getElementById('m-more'), sheet = document.getElementById('m-sheet');
+if (moreBtn && sheet) {
+  const setOpen = (on) => { sheet.classList.toggle('hidden', !on); moreBtn.classList.toggle('open', on); moreBtn.setAttribute('aria-expanded', String(on)); };
+  moreBtn.onclick = () => setOpen(sheet.classList.contains('hidden'));
+  sheet.addEventListener('click', (e) => { if (e.target === sheet || e.target.closest('.m-sheet-card > *')) setOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setOpen(false); });
+  const paintMore = () => moreBtn.classList.toggle('active', !!sheet.querySelector('.nav.active'));
+  new MutationObserver(paintMore).observe(sheet, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  paintMore();
+}
+
+// narrow windows: the open tab scrolls into view when the tab row doesn't fit
+const menu = document.querySelector('.header-menu');
+if (menu) new MutationObserver(() => { const a = menu.querySelector('.nav-item.active'); if (a && menu.scrollWidth > menu.clientWidth) menu.scrollTo({ left: Math.max(0, a.offsetLeft - (menu.clientWidth - a.offsetWidth) / 2), behavior: 'smooth' }); })
+  .observe(menu, { subtree: true, attributes: true, attributeFilter: ['class'] });
+
+// wide enough for the tab row but not for all of it: arrows on the side that has hidden tabs, which scroll the row
+const wrap = document.querySelector('.menu-wrap');
+if (menu && wrap) {
+  const edges = () => {
+    const max = menu.scrollWidth - menu.clientWidth;
+    wrap.classList.toggle('more-left', max > 2 && menu.scrollLeft > 2);
+    wrap.classList.toggle('more-right', max > 2 && menu.scrollLeft < max - 2);
+  };
+  const by = (dir) => menu.scrollBy({ left: dir * Math.max(120, menu.clientWidth * 0.6), behavior: 'smooth' });
+  wrap.querySelector('.nav-arrow.left').onclick = () => by(-1);
+  wrap.querySelector('.nav-arrow.right').onclick = () => by(1);
+  menu.addEventListener('scroll', edges, { passive: true });
+  new ResizeObserver(edges).observe(menu);
+  new MutationObserver(edges).observe(menu, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  document.fonts?.ready.then(edges); edges();
 }

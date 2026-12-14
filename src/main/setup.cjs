@@ -262,6 +262,7 @@ ipcMain.handle('setup:close', () => { stopMining(); setTimeout(() => app.exit(0)
 ipcMain.handle('setup:mineStart', () => miner().start({ reason: 'install' }));
 ipcMain.handle('setup:mineCancel', () => miner().cancel());
 ipcMain.handle('setup:mineStatus', () => miner().status());
+ipcMain.handle('setup:gameRunning', () => G.gameRunning());
 ipcMain.handle('setup:minimize', () => win?.minimize());
 ipcMain.handle('setup:license', async () => { const was = process.noAsar; try { process.noAsar = false; return await fsp.readFile(path.join(app.getAppPath(), 'build', 'license.txt'), 'utf8'); } catch { return 'License file missing from this build.'; } finally { process.noAsar = was; } });
 }

@@ -16,7 +16,8 @@ function derive(profiles, dataset) {
   for (const it of items) {
     const tid = String(it.templateId || ''); const [kind, rawId] = tid.split(':');
     if (!rawId) continue;
-    if (/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|SkyDiveContrail|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)|CosmeticShoes)$/i.test(kind) && !/coldtrophy|sprite/i.test(rawId)) {
+    // everything the locker holds: sidekicks are CosmeticMimosa, Festival items Sparks*, cars VehicleCosmetics_*, LEGO Juno*
+    if (/^(Athena(Character|Backpack|Pickaxe|Glider|Dance|ItemWrap|LoadingScreen|MusicPack|Skydive|SkyDiveContrail|Pet|PetCarrier|Toy|Spray|Emoji|Sidekick|Shoe|Shoes|VehicleCosmetic)|CosmeticShoes|CosmeticMimosaC?|Sparks(Song|Guitar|Bass|Drums|Keyboard|Microphone|Aura)|VehicleCosmetics_\w+|JunoBuilding(Set|Prop))$/i.test(kind) && !/coldtrophy|sprite/i.test(rawId)) {
       const id = rawId.toLowerCase(); const a = it.attributes || {};
       const vs = (a.variants || []).filter(v => v && v.channel && v.owned?.length).map(v => [v.channel, v.owned]);
       if (vs.length) styles[id] = vs;

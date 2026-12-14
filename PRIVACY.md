@@ -1,6 +1,6 @@
 # Privacy
 
-Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`. Its one server, `api.polaris.fm`, exists for Ask (the assistant) and for signing in with Epic on the website. The app talks to it only when you send a question.
+Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`, except a giveaway entry, which is kept on Polaris's server only while that giveaway runs (see Giveaways below). Its one server, `api.polaris.fm`, exists for Ask (the assistant), for signing in with Epic on the website, and for giveaways. The app talks to it only when you send a question or enter a giveaway.
 
 ## What it reads on your PC
 
@@ -17,9 +17,11 @@ Every request goes straight from your PC to one of these. Requests carry a `Pola
 | `fortnite-api.com` (stats) | Player stats, only when you look someone up | The name you searched, and your own free Fortnite-API key |
 | `*.epicgames.com`: account, Fortnite and catalog services | Only after you connect your Epic account: sign-in, reading your profiles, your match stats for Fortnite Wrapped, today's store prices for your country | Your Epic account, as with any Fortnite client |
 | `download.epicgames.com` | Older seasons' game data that the installed game streams on demand | Nothing beyond your IP address |
-| `api.github.com`, `github.com` | Checking for and downloading Polaris updates; on the first game read, the open-source Oodle and zlib libraries the game-file reader needs | Nothing beyond your IP address |
+| `fortnite.polaris.fm`, `polaris.fm` | Checking for Polaris updates, their size and patch notes, and downloading them | Nothing beyond your IP address |
+| `api.github.com`, `github.com` | The same update from Polaris's release page if polaris.fm can't be reached; on the first game read, the open-source Oodle and zlib libraries the game-file reader needs | Nothing beyond your IP address |
 | `fortnitecentral.com` | The current Fortnite type mappings, needed to read the game files | Nothing beyond your IP address |
 | `api.polaris.fm` | Ask, only when you use it (see below) | Your question and the chat so far, the page you have open, a random install ID, your IP address, and once a week a one-time Epic code to confirm your account |
+| `api.polaris.fm` (giveaways) | Only when you enter or leave a giveaway (see below) | The contact you give, a random install ID, your IP address, and a one-time Epic code to confirm your account |
 
 Links you click (Epic's patch notes, the code-redeem page, this repository) open in your own browser.
 
@@ -42,6 +44,19 @@ Ask answers Fortnite questions. It is off until you type something; nothing is s
 - **What is kept:** no chats, no account details. The server keeps counters for the daily limit and the monthly budget, and which accounts have used which PCs and networks (to stop alt-account farms), all keyed by one-way hashes of your Epic account ID, install ID and IP address. They expire within a month. A question someone just asked may be answered from Cloudflare's cache for up to 15 minutes, keyed by the question alone. Chats live only in the open Ask panel and are gone when you close Polaris.
 - **The rules:** Ask only talks about Fortnite and Polaris, and refuses cheats, hacks, exploits, glitches, ban evasion, account selling and free V-Bucks. Each message is checked by a separate model before and after it is answered.
 - **Answers can be wrong.** Check prices, dates and stats on Polaris's own pages.
+
+## Giveaways
+
+Polaris sometimes runs giveaways. Entering is optional and happens in the app only, with your Epic account connected. Each giveaway has its own rules page on fortnite.polaris.fm saying the prize, the dates and how the winner is picked.
+
+- **Who can enter:** one entry per Epic account, from established accounts only (the same check as Ask, see below). You must be 13 or older; under-18s need a parent's or guardian's permission. Entering is free and never needs a purchase or a creator code.
+- **What is kept when you enter:** the contact you choose to give (an X handle, an Instagram handle or an email address), encrypted with a key only Polaris's server has, and a one-way code made from your Epic account ID, which stops a second entry from the same account but can't be turned back into the ID. Nothing else from your Epic account is kept: not your ID, name, locker or anything you own. The one-time Epic code is used once to check the account, as for Ask, and that check leaves only the hashed counters described there.
+- **Leaving:** you can remove your entry in the app at any time before the draw. It's deleted right away.
+- **What it's used for:** drawing the winner and contacting them about the prize. Nothing else: never for marketing, never sold, never shared with anyone. Only the winner's contact is ever decrypted, by the Polaris team, after the draw. Entries are kept on `api.polaris.fm` (run on Cloudflare).
+- **When the prize is delivered:** every entry is deleted, the winner's included. The only thing kept is how many people entered.
+- **If the winner can't be reached within 14 days of the draw:** their entry is deleted. The giveaway's rules say what happens next: either the prize is drawn again from the other entries (and the same 14 days start over for the new winner), or the giveaway ends with no winner, every entry is deleted, and only the number of entries is kept.
+- **At the latest:** every entry deletes itself 120 days after it was made, whatever happens.
+- **Contacting you:** only if you win, only through the contact you gave, and only about the prize. Polaris will never ask for your password, a payment or a download to claim a prize.
 
 ## Share images
 

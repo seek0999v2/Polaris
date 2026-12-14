@@ -12,8 +12,8 @@ routes = [{ pattern = "api.polaris.fm", custom_domain = true }]
 DAILY_LIMIT = "30"
 MONTHLY_BUDGET_USD = "25"
 DATA_BASE = "https://fortnite.polaris.fm/data"
-# the website (fortnite.polaris.fm) signs in with Epic and uses Ask; no other site may call the API from a browser
-ALLOWED_ORIGINS = "https://fortnite.polaris.fm"
+# the website (fortnite.polaris.fm) signs in with Epic and uses Ask, and studio.polaris.fm runs giveaways; no other site may call the API from a browser
+ALLOWED_ORIGINS = "https://fortnite.polaris.fm,https://studio.polaris.fm"
 
 # Create it once with: npx wrangler kv namespace create LIMITS   (then paste the id here)
 # Cloudflare's rate limiter, per network: questions and sign-ins
@@ -26,6 +26,18 @@ simple = { limit = 20, period = 60 }
 name = "RL_AUTH"
 namespace_id = "1002"
 simple = { limit = 6, period = 60 }
+
+# entering or leaving a giveaway, per network
+[[ratelimits]]
+name = "RL_GIVEAWAY"
+namespace_id = "1003"
+simple = { limit = 5, period = 60 }
+
+# every hour: giveaways close at their end time, and an unreached winner is handled after 14 days (giveaway.ts)
+[triggers]
+crons = ["23 * * * *"]
+
+# Secret, set once by the owner: npx wrangler secret put GIVEAWAY_ADMIN_KEY   (a long random string, 24+ characters)
 
 [[kv_namespaces]]
 binding = "LIMITS"

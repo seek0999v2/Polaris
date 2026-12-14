@@ -39,19 +39,73 @@ a.button, a.button-grey { justify-content: center; text-decoration: none; max-wi
 .web-foot span { margin-left: auto; }
 .web-foot .legal { display: block; margin-top: 10px; max-width: 70em; font-size: 12px; opacity: .8; }
 
-/* tablets and phones: logo and download on top, the tabs on their own row that scrolls sideways */
-@media (max-width: 760px) {
-  #header { flex-wrap: wrap; height: 94px; align-content: flex-start; padding: 8px 10px 0 14px; }
-  .header-menu { order: 10; flex: 0 0 calc(100% + 24px); margin: 8px -10px 0 -14px; padding: 0 10px 8px 10px; overflow-x: auto; scrollbar-width: none; }
-  .header-menu::-webkit-scrollbar { display: none; }
-  .header-logo { margin-right: auto; }
-  #content { top: 94px; }
-  .header-menu { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-  .web-note, .web-dl, .web-gh { display: none; } /* a phone can't run the Windows app; Settings and the footer still link it */
-  .header-acc span { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
-  .web-foot { padding: 16px 14px 28px; }
-  .web-foot span { margin-left: 0; width: 100%; }
+/* phones: one slim row on top (logo, then icon buttons that never wrap), the main pages in a bar at the bottom where a
+   thumb reaches them, and everything else under More */
+.m-tabs, #m-sheet { display: none; }
+/* wider screens: the tabs give up room (and scroll) before any button is pushed off the edge */
+.menu-wrap { position: relative; display: flex; align-items: center; flex: 0 1 auto; min-width: 0; margin-right: auto; }
+.header-menu { flex: 0 1 auto; min-width: 0; padding-right: 0; margin-right: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-behavior: smooth; }
+.header-menu::-webkit-scrollbar { display: none; }
+#header > :not(.menu-wrap) { flex-shrink: 0; }
+/* when some tabs don't fit: the hidden side fades out and gets a small arrow that scrolls the tabs */
+.menu-wrap.more-left .header-menu { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 64px); mask-image: linear-gradient(90deg, transparent 0, #000 64px); }
+.menu-wrap.more-right .header-menu { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 64px), transparent); }
+.menu-wrap.more-left.more-right .header-menu { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 64px, #000 calc(100% - 64px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 64px, #000 calc(100% - 64px), transparent); }
+.nav-arrow { position: absolute; top: 50%; z-index: 2; display: none; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--muted); cursor: pointer; transform: translateY(-50%); box-shadow: inset 0 0 0 1px var(--line); transition: background .15s, color .15s; -webkit-app-region: no-drag; }
+.nav-arrow svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.nav-arrow:hover { background: var(--surface-3); color: var(--text); }
+.nav-arrow.left { left: 0; } .nav-arrow.right { right: 0; } .nav-arrow.right svg { transform: scaleX(-1); }
+.menu-wrap.more-left .nav-arrow.left, .menu-wrap.more-right .nav-arrow.right { display: grid; }
+@media (max-width: 1200px) {
+  .header-acc span, .header-ask span, .header-share span { display: none; }
+  .header-acc { padding: 0 3px; } .header-ask, .header-share { padding: 0 9px; }
+  .header-logo { margin-right: 12px; }
 }
+@media (max-width: 900px) {
+  #header { height: calc(50px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 14px; gap: 2px; flex-wrap: nowrap; }
+  .menu-wrap, .header-menu, .web-note, .web-dl, .web-gh { display: none; } /* a phone can't run the Windows app; More and Settings still link it */
+  .header-logo { margin-right: auto; flex: none; }
+  #header > button { flex: none; width: 38px; height: 38px; margin: 0; padding: 0; justify-content: center; border-radius: 11px; }
+  #header > button.hidden { display: none; }
+  .header-acc span, .header-share span, .header-ask span, .header-star .badge { display: none; }
+  #header > .header-gw { display: none; } /* the giveaway is under More on phones */
+  .header-acc i { width: 26px; height: 26px; }
+  .header-share, .header-ask { background: none; box-shadow: none; }
+  .header-share svg, .header-ask svg { width: 19px; height: 19px; }
+  .header-star { font-size: 17px; }
+  .web-gear { font-size: 18px; }
+  #content { top: calc(50px + env(safe-area-inset-top)); bottom: 0; }
+  #page { padding-bottom: 32px; }
+  .web-foot { padding: 16px 14px calc(92px + env(safe-area-inset-bottom)); }
+  .web-foot span { margin-left: 0; width: 100%; }
+  #toast { bottom: calc(84px + env(safe-area-inset-bottom)); max-width: calc(100vw - 24px); white-space: normal; }
+  #upd-pop, #wr-pop { top: calc(54px + env(safe-area-inset-top)); }
+
+  .m-tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); background: rgba(11,14,23,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 -1px 0 rgba(255,255,255,.07); }
+  .m-tabs button { display: grid; justify-items: center; align-content: center; gap: 3px; height: 54px; padding: 0; border: 0; border-radius: 14px; background: none;
+    color: var(--muted); font: 600 11px/1 system-ui, sans-serif; letter-spacing: .1px; cursor: pointer; -webkit-tap-highlight-color: transparent; transition: color .15s; }
+  .m-tabs svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+  .m-tabs button.active, .m-tabs button.open { color: #fff; }
+  .m-tabs button.active svg, .m-tabs button.open svg { stroke: #7df9ff; transform: translateY(-1px); filter: drop-shadow(0 0 8px rgba(44,201,232,.45)); }
+  .m-tabs button:active svg { transform: scale(.9); }
+
+  #m-sheet { position: fixed; inset: 0; z-index: 39; display: flex; align-items: flex-end; background: rgba(5,7,12,.72); animation: fade .18s ease both; }
+  #m-sheet.hidden { display: none; }
+  .m-sheet-card { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 12px calc(84px + env(safe-area-inset-bottom));
+    background: #121727; border-radius: 22px 22px 0 0; box-shadow: 0 -20px 50px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,255,255,.08); animation: m-up .24s cubic-bezier(.2,.8,.2,1) both; }
+  .m-sheet-card > * { display: grid; gap: 3px; align-content: start; min-height: 68px; padding: 12px 14px; border: 0; border-radius: 14px; background: #1b2136;
+    color: var(--text); text-align: left; text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  .m-sheet-card > .hidden { display: none; }
+  .m-sheet-card b { font: 17px fn, sans-serif; letter-spacing: .3px; }
+  .m-sheet-card span { color: var(--muted); font-size: 12.5px; line-height: 1.3; }
+  .m-sheet-card > .active { box-shadow: inset 0 0 0 1.5px #2cc9e8; }
+  .m-sheet-card > :active { background: #252c46; }
+  .m-sheet-card .m-sheet-dl { grid-column: 1 / -1; min-height: 0; background: linear-gradient(135deg, #17324a, #2a2152); }
+}
+@keyframes m-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .m-sheet-card, #m-sheet { animation: none; } }
 /* the note above the page takes room the map would otherwise use */
 .map-shell { height: max(520px, calc(100vh - 45px - 250px)); }
 @media (max-width: 900px) { .map-shell { height: auto; } }

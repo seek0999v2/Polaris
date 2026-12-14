@@ -139,6 +139,7 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     if (!p) throw new EpicError('EPIC_NO_PROFILE', `Epic returned no ${profileId} profile`);
     return p;
   }
+  const LOCKER_V = 2; // 2: sidekicks, Festival items, cars and LEGO count as owned
   const log = (...a) => console.log('[epic]', ...a);
 
   async function sync(reason = 'manual') {
@@ -153,7 +154,7 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       }
       let dataset = null; try { dataset = loadSprites ? await loadSprites() : null; } catch { /* no sprite data */ }
       const summary = derive(profiles, dataset);
-      await fsp.writeFile(lockerFile(), JSON.stringify({ at: Date.now(), ids: summary.locker, meta: summary.lockerMeta, styles: summary.styles }));
+      await fsp.writeFile(lockerFile(), JSON.stringify({ v: LOCKER_V, at: Date.now(), ids: summary.locker, meta: summary.lockerMeta, styles: summary.styles }));
       await fsp.writeFile(path.join(dir(), 'quests.json'), JSON.stringify({ at: Date.now(), ...summary.questInfo }));
       await fsp.writeFile(path.join(dir(), 'career.json'), JSON.stringify({ at: Date.now(), seasons: summary.career, passes: summary.passes, presents: summary.presents }));
       try { await fsp.writeFile(path.join(dir(), 'value.json'), JSON.stringify(await lockerValue(profiles, s, summary))); } catch (err) { log('value', err.code || err.message); }
@@ -278,7 +279,20 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     setTimeout(() => sync('launch').catch((e) => log('sync', e.code || e.message)), 30 * 1000);
     setInterval(() => { if (connected()) sync('timer').catch((e) => log('sync', e.code || e.message)); }, 6 * HOUR);
   }
-  async function locker() { try { return JSON.parse(await fsp.readFile(lockerFile(), 'utf8')); } catch { return null; } }
+  // A locker saved by an older Polaris (before sidekicks, Festival items, cars and LEGO counted) is rebuilt once from the
+  // profile saved at the last sync, so the shop's "Owned" is right without waiting for the next sync.
+  async function locker() {
+    let l; try { l = JSON.parse(await fsp.readFile(lockerFile(), 'utf8')); } catch { return null; }
+    if ((l.v || 1) < LOCKER_V) {
+      try {
+        const athena = JSON.parse(await fsp.readFile(path.join(dir(), 'profile-athena.json'), 'utf8'));
+        const summary = derive({ athena }, null);
+        l = { v: LOCKER_V, at: l.at, ids: summary.locker, meta: summary.lockerMeta, styles: summary.styles };
+        await fsp.writeFile(lockerFile(), JSON.stringify(l));
+      } catch (e) { log('locker upgrade', e.code || e.message); }
+    }
+    return l;
+  }
   async function readJson(name) { try { return JSON.parse(await fsp.readFile(path.join(dir(), name), 'utf8')); } catch { return null; } }
 
   // ---- Wrapped: Epic's stats for every year at once (wrapped-lib.reads: 32 reads), kept for an hour, so switching years

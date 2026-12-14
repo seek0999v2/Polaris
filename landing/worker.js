@@ -1,5 +1,5 @@
 // polaris.fm: the landing page and its links page, as static files with strict headers, and the Windows installer.
-// /download is the latest Polaris-Setup.exe, /download/v1.2.3 a given version (the app's updater asks for the exact
+// /download is the latest Polaris-Setup.exe, /latest its version number, /download/v1.2.3 a given version (the app's updater asks for the exact
 // version it was told about). The file is streamed from the release build as it is; the app checks its SHA-256.
 import home from './index.html';
 import links from './links.html';
@@ -31,10 +31,21 @@ async function installer(req, tag) {
   return new Response(req.method === 'HEAD' ? null : r.body, { headers });
 }
 
+// /latest: the newest version number, read from where the release's "latest" link points (no API, no rate limit). The
+// app asks this next to the site's release file, so it never settles for an older version while the site catches up.
+async function newest(req) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  const r = await fetch(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual', cf: { cacheEverything: true, cacheTtl: 60 } });
+  const m = /\/releases\/tag\/v(\d+\.\d+\.\d+)$/.exec(r.headers.get('location') || '');
+  if (!m) return new Response(JSON.stringify({ error: 'unavailable' }), { status: 502, headers: { 'Content-Type': 'application/json' } });
+  return new Response(req.method === 'HEAD' ? null : JSON.stringify({ version: m[1] }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Strict-Transport-Security': 'max-age=31536000' } });
+}
+
 export default {
   fetch(req) {
     const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
     if (path === '/download') return installer(req, null);
+    if (path === '/latest') return newest(req);
     const m = /^\/download\/(v\d+\.\d+\.\d+)$/.exec(path);
     if (m) return installer(req, m[1]);
     const f = FILES[new URL(req.url).pathname];

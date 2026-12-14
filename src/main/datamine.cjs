@@ -173,11 +173,15 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
       if (age < (tries < 48 ? 30 * MIN : 6 * 60 * MIN)) return;
       set('mineTries', tries + 1);
     } else set('mineTries', 0);
-    if (await G.gameRunning()) return; // never while someone is playing
+    if (await G.gameRunning()) { waitingForGame = true; return; } // never while someone is playing
+    waitingForGame = false;
     start({ reason: newBuild ? 'new build' : 'hotfix', steps: newBuild ? undefined : ['updates'] }).catch((e) => log('auto start failed', e.message));
   }
+  // a read that was due while the game was open starts within a minute of it closing
+  let waitingForGame = false;
   function schedule() {
     setTimeout(() => check().catch(() => {}), 45 * 1000);
+    setInterval(() => { if (waitingForGame && !run) check().catch(() => {}); }, 60 * 1000);
     setInterval(() => check().then(() => questsCheck()).catch(() => {}), 5 * MIN);
     try { require('electron').powerMonitor?.on('resume', () => setTimeout(() => check().catch(() => {}), 60 * 1000)); } catch { /* not in electron */ }
   }

@@ -12,6 +12,8 @@ const crypto = require('node:crypto');
 // The update is only ever fetched from polaris.fm (or the release itself), and only run when its SHA-256 matches the
 // hash published for the release (checked after the download and again right before it runs).
 const SITE = 'https://fortnite.polaris.fm/data/release';
+// just the newest version number, straight from the release (the site's copy can trail a fresh release by a few minutes)
+const TIP = 'https://polaris.fm/latest';
 const UPDATE_HOSTS = /^(polaris\.fm|fortnite\.polaris\.fm|github\.com|objects\.githubusercontent\.com|release-assets\.githubusercontent\.com|[a-z0-9-]+\.githubusercontent\.com)$/i;
 const sha256File = (file) => new Promise((resolve, reject) => { const h = crypto.createHash('sha256'); fs.createReadStream(file).on('data', d => h.update(d)).on('error', reject).on('end', () => resolve(h.digest('hex'))); });
 
@@ -57,8 +59,11 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   async function check(manual = false) {
     if (inFlight) return inFlight;
     inFlight = (async () => {
-      let info;
-      try { info = await fromSite(); } catch (e) { console.log('[release] site:', e.message); info = await fromRepo(); }
+      // the site's copy has the size, checksum and notes; if the release itself is already newer than that copy,
+      // read the release directly, so "Update now" always goes to the newest version
+      const [site, tip] = await Promise.all([fromSite().catch((e) => { console.log('[release] site:', e.message); return null; }), fetchJson(TIP).catch(() => null)]);
+      let info = site;
+      if (!info || (tip && /^\d+\.\d+\.\d+$/.test(tip.version || '') && newer(tip.version, info.version))) info = await fromRepo();
       const { version } = info;
       const asset = !!info.download;
       latest = { ...info, current: current(), newer: newer(version, current()), checked: Date.now() };
@@ -87,7 +92,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     const version = String(r.tag_name || '').replace(/^v/i, '');
     if (!/^\d+\.\d+\.\d+/.test(version)) throw new Error('release has no version tag');
     const asset = (r.assets || []).find(a => /\.exe$/i.test(a.name || ''));
-    return { version, title: r.name || null, page: 'https://fortnite.polaris.fm/#patchnotes', download: asset ? asset.browser_download_url : null, size: asset ? asset.size : 0, name: asset ? asset.name : 'Polaris-Setup.exe',
+    return { version, title: r.name || null, page: 'https://fortnite.polaris.fm/#patchnotes', download: asset ? `https://polaris.fm/download/v${version}` : null, size: asset ? asset.size : 0, name: asset ? asset.name : 'Polaris-Setup.exe',
       sha256: asset && /^sha256:[0-9a-f]{64}$/i.test(asset.digest || '') ? asset.digest.slice(7).toLowerCase() : null, published: r.published_at || null, notes: String(r.body || '').slice(0, 8000) };
   }
   // every version with its notes, for the Patch notes page
@@ -97,9 +102,17 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     return list.filter(x => !x.draft && /^v\d+\.\d+\.\d+$/.test(x.tag_name || '')).map(x => { const exe = (x.assets || []).find(a => a.name === 'Polaris-Setup.exe'); return { version: x.tag_name.slice(1), title: x.name, published: x.published_at, notes: x.body || '', size: exe ? exe.size : null }; });
   }
 
-  // Downloads the latest installer once; a finished file of the right size is reused.
-  let dlWait = null;
-  function download() { if (!dlWait) dlWait = downloadNow().finally(() => { dlWait = null; }); return dlWait; }
+  // Downloads the latest installer once; a finished file of the right size is reused. If a newer version turns up while
+  // an older one is still downloading, the newer one is downloaded right after it.
+  let dlWait = null, dlFor = null;
+  function download() {
+    const want = (latest || get('release', null))?.version || null;
+    if (dlWait && dlFor === want) return dlWait;
+    const prev = dlWait;
+    const p = (prev ? prev.catch(() => {}) : Promise.resolve()).then(downloadNow).finally(() => { if (dlWait === p) { dlWait = null; dlFor = null; } });
+    dlWait = p; dlFor = want;
+    return p;
+  }
   async function downloadNow() {
     const l = latest || get('release', null);
     if (!l || !l.newer || !l.size) throw new Error('NOTHING_TO_DOWNLOAD');
@@ -162,14 +175,19 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   // The installer opens its own updating window and takes the single-instance lock, which closes this app; if it
   // exits before that, or never gets there, this rejects so the window can offer to try again.
   async function update(show) {
+    // always the newest: look again first, in case a newer version came out since the last check
+    show({ phase: 'download', title: 'Finding the newest version', sub: 'Asking polaris.fm', pct: null });
+    await check(true).catch((e) => console.log('[release] check before update:', e.message));
     const l = latest || get('release', null);
     if (!l || !l.newer) throw new Error('NOTHING_TO_UPDATE');
     const v = l.version, mb = (b) => Math.max(0, Math.round(b / 1048576));
-    if (!(dl && dl.done && dl.version === v)) {
+    for (let tries = 0; !(dl && dl.done && dl.version === v); tries++) {
+      if (tries > 2) throw new Error('NOT_DOWNLOADED');
       show({ phase: 'download', title: 'Downloading update', sub: 'Connecting to polaris.fm', pct: null, version: v });
       onProgress = () => { if (dl && dl.active && !dl.done && dl.total) show({ phase: 'download', title: 'Downloading update', bytes: dl.bytes, total: dl.total, pct: dl.pct, version: v }); };
       onProgress();
       try { await download(); } finally { onProgress = null; }
+      if (dl && dl.error) throw new Error(dl.error);
     }
     show({ phase: 'verify', title: 'Checking the file', sub: 'Matching it to the published checksum', pct: null, version: v });
     await verify();
@@ -186,8 +204,10 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
 
   function schedule() {
     setTimeout(() => check().catch(() => {}), 20 * 1000);
-    setInterval(() => check().catch(() => {}), HOUR);
+    setInterval(() => check().catch(() => {}), HOUR / 2);
   }
+  // when the window is opened again after a while, look straight away instead of waiting for the timer
+  const freshen = () => { const at = (latest || get('release', null))?.checked || 0; if (Date.now() - at > 10 * 60 * 1000) check().catch(() => {}); };
 
-  return { check, history, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
+  return { check, freshen, history, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
 };

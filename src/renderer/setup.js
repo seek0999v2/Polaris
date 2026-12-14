@@ -52,6 +52,7 @@ function renderInstall() {
       <div class="su-path"><span id="game" class="${opts.game ? '' : 'su-missing'}" title="${esc(opts.game)}">${opts.game ? esc(opts.game) : 'Not found on this PC'}</span><button class="button-grey btn-sm" id="browse-game">${opts.game ? 'Change' : 'Pick folder'}</button></div>
       <div class="su-note" id="game-note">${opts.game ? `Fortnite ${esc(shortBuild(info.gameBuild))} found. Polaris reads the map, sprites and Infinite data straight from these files and keeps them current when the game updates.` : 'Optional. Pick the folder that contains FortniteGame and Polaris keeps its map, sprites and Infinite data in step with your game. You can set it later in Settings.'}</div>
     </div>
+    <div class="su-alert" id="game-open" hidden><b>Fortnite is open.</b> Close it before installing so Polaris can read your map, sprites and Infinite data straight away. You can install now anyway: Polaris reads them by itself the next time the game is closed.</div>
     <div class="su-opts">
       <label class="su-check"><input type="checkbox" id="desktop" ${opts.desktop ? 'checked' : ''}><i></i><span>Desktop shortcut</span></label>
     </div>
@@ -69,6 +70,37 @@ function renderInstall() {
   };
   $('desktop').onchange = (e) => { opts.desktop = e.target.checked; };
   $('go').onclick = runInstall;
+  watchGame();
+}
+// is Fortnite open? Checked every few seconds while the install screen is up, so the warning comes and goes with the game
+let gameTimer = null;
+function watchGame() {
+  clearInterval(gameTimer);
+  const paint = async () => {
+    const box = $('game-open'); if (!box) return clearInterval(gameTimer);
+    const open = opts.game ? await window.setup.gameRunning().catch(() => false) : false;
+    box.hidden = !open;
+    $('go').textContent = open ? (info.existing ? 'Update anyway' : 'Install anyway') : $('go').dataset.label;
+  };
+  $('go').dataset.label = $('go').textContent;
+  paint(); gameTimer = setInterval(paint, 3000);
+}
+// Fortnite is open after installing: one clear screen that waits, and reads the game files as soon as it closes
+function waitForClose(dir, m, paused) {
+  clearInterval(gameTimer);
+  done.innerHTML = `
+    <div class="su-h"><div class="su-wait-ic">⏸</div><h1>${paused ? 'Paused: Fortnite opened' : 'Close Fortnite to finish'}</h1>
+      <div class="su-sub">Polaris builds its map, sprites, Infinite and patch data from your game files, and it never reads them while Fortnite is open. ${paused ? 'Close the game and it picks up again by itself.' : 'Close the game and this carries on by itself. About 5 minutes.'}</div></div>
+    <div class="su-waiting"><span class="su-pulse"></span><span id="wait-text">Waiting for Fortnite to close…</span></div>
+    <div class="su-foot"><div class="su-fine">Rather play now? Launch Polaris anyway: everything else works, and it reads the files the next time the game is closed.</div><div class="su-acts"><button class="button-grey" id="w-launch">Launch Polaris now</button></div></div>`;
+  show(done);
+  $('w-launch').onclick = () => { clearInterval(gameTimer); window.setup.launch(dir); };
+  gameTimer = setInterval(async () => {
+    if (await window.setup.gameRunning().catch(() => true)) return;
+    clearInterval(gameTimer);
+    $('wait-text').textContent = 'Fortnite closed. Starting…';
+    setTimeout(() => startMine(dir, m), 1500);
+  }, 2000);
 }
 
 function renderUninstall() {
@@ -101,6 +133,7 @@ function onProgress(p) {
 window.setup.onProgress(onProgress);
 
 async function runInstall() {
+  clearInterval(gameTimer);
   busy = true;
   show(progress); $('prog-title').textContent = info.existing ? `Updating Polaris to ${info.version}` : 'Installing Polaris'; startTips();
   try {
@@ -108,7 +141,8 @@ async function runInstall() {
     clearInterval(tipTimer);
     busy = false;
     const m = r.mine || {};
-    const why = !m.game ? '' : m.current ? 'The map, sprites, Infinite and update data on this PC already match your Fortnite, so nothing needs re-reading.' : !m.exporter ? 'This copy of Polaris cannot read game files.' : m.running ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed.' : (m.free != null && m.free < 2 * 1024 * 1024 * 1024) ? 'This drive has less than 2 GB free, so Polaris will read the game files later, once there is room.' : null;
+    if (m.game && !m.current && m.exporter && m.running && !(m.free != null && m.free < 2 * 1024 * 1024 * 1024)) { busy = false; waitForClose(r.dir, m); return; }
+    const why = !m.game ? '' : m.current ? 'The map, sprites, Infinite and update data on this PC already match your Fortnite, so nothing needs re-reading.' : !m.exporter ? 'This copy of Polaris cannot read game files.' : (m.free != null && m.free < 2 * 1024 * 1024 * 1024) ? 'This drive has less than 2 GB free, so Polaris will read the game files later, once there is room.' : null;
     if (why === null) { startMine(r.dir, m); return; }
     showDone(r.dir, why ? why + ' ' : '');
   } catch (e) { clearInterval(tipTimer); fail(e, runInstall); }
@@ -187,6 +221,8 @@ function onMine(p) {
     $('mine-sub').textContent = `Map, sprites, Infinite and updates now come from the game files on this PC (${shortBuild({ build: last.build })}). Polaris keeps them current on its own after every patch.`;
     $('mine-pct').innerHTML = '100<span>%</span>'; $('mine-bar').style.width = '100%'; $('mine-text').textContent = `Done in ${fmtSec(secs)}`;
     $('mine-fine').textContent = 'From now on this happens in the background, never while you play.';
+  } else if ((last.cancelled || /CANCELLED/.test(last.error || '')) && mineInfo) {
+    waitForClose(mineDir, mineInfo, true); return;
   } else {
     const cancelled = last.cancelled || /CANCELLED/.test(last.error || '');
     $('mine-title').textContent = cancelled ? 'Stopped for now' : 'Could not finish this time';
@@ -198,11 +234,11 @@ function onMine(p) {
   $('m-launch').onclick = () => window.setup.launch(mineDir); $('m-later').onclick = () => window.setup.close(); $('m-launch').focus();
   if (info?.autoUpdate && last.ok) { let n = 4, stop = false; $('m-later').onclick = () => { stop = true; window.setup.close(); }; const tick = () => { if (stop) return; if (n <= 0) { window.setup.launch(mineDir); return; } $('m-launch').textContent = `Launching in ${n}…`; n--; setTimeout(tick, 1000); }; tick(); }
 }
-let mineDir = '';
+let mineDir = '', mineInfo = null;
 window.setup.onMineProgress(onMine);
 window.setup.onMineLog(logLine);
 async function startMine(dir, m) {
-  mineDir = dir; mining = true; mineT0 = Date.now(); stepT0 = {}; stepSec = {};
+  mineDir = dir; mineInfo = m; mining = true; mineT0 = Date.now(); stepT0 = {}; stepSec = {};
   $('mine-sub').textContent = `Fortnite ${shortBuild(m.build)} on this PC. Polaris is building its map, sprites, Infinite and update data from the game files. About 5 minutes, at low priority.`;
   paintRail('prepare'); $('mine-log').textContent = ''; $('mine-log').classList.remove('still'); $('mine-stats').innerHTML = '';
   $('mine-acts').innerHTML = '<button class="button-grey" id="m-skip">Launch now</button>';
@@ -211,7 +247,7 @@ async function startMine(dir, m) {
   show(mine);
   logLine(`[setup] ${m.game}`);
   try { await window.setup.mineStart(); }
-  catch (e) { const msg = e.message.replace(/^Error invoking remote method '[^']+': Error: /, ''); mining = false; clearInterval(mineTimer); showDone(dir, /GAME_RUNNING/.test(msg) ? 'Fortnite is running right now, so Polaris will read its files the first time it runs with the game closed. ' : /LOW_DISK/.test(msg) ? 'This drive has less than 2 GB free, so Polaris will read the game files later. ' : ''); }
+  catch (e) { const msg = e.message.replace(/^Error invoking remote method '[^']+': Error: /, ''); mining = false; clearInterval(mineTimer); if (/GAME_RUNNING/.test(msg)) { waitForClose(dir, m); return; } showDone(dir, /LOW_DISK/.test(msg) ? 'This drive has less than 2 GB free, so Polaris will read the game files later. ' : ''); }
 }
 async function runUninstall() {
   show(progress); $('prog-title').textContent = 'Removing Polaris'; $('prog-sub').textContent = 'Just a moment.'; $('tip').textContent = '';

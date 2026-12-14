@@ -273,7 +273,20 @@ export function openShare({ title = 'Share', choices, who = '' }) {
   card.querySelectorAll('.st-theme').forEach(b => b.onclick = () => { if (o.theme !== b.dataset.v) set('theme', b.dataset.v); });
   titleIn.oninput = () => { cust = titleIn.value; clearTimeout(timer); timer = setTimeout(make, 650); };
 
-  $('#sh-copy').onclick = async () => { if (!file) return; const how = await window.fc.share.copy(file); toast(how === 'file' ? 'Image copied as a file. Paste it into Discord or a chat.' : 'Image copied. Paste it anywhere.'); };
+  // copying: the button says what's happening, and a copy that didn't take says so instead of failing quietly
+  $('#sh-copy').onclick = async () => {
+    const btn = $('#sh-copy'), label = btn.querySelector('span'), was = label.textContent;
+    if (!file || btn.dataset.busy) return;
+    btn.dataset.busy = '1'; label.textContent = 'Copying…';
+    try {
+      const how = await window.fc.share.copy(file);
+      label.textContent = 'Copied';
+      toast(how === 'file' ? 'Image copied as a file. Paste it into Discord or a chat.' : 'Image copied. Paste it anywhere.');
+    } catch {
+      label.textContent = was;
+      toast('Couldn’t copy: another app is holding the clipboard. Try again, or use Save.', { label: 'Try again', onClick: () => $('#sh-copy').click() });
+    } finally { delete btn.dataset.busy; setTimeout(() => { if (label.textContent === 'Copied') label.textContent = was; }, 1600); }
+  };
   $('#sh-save').onclick = async () => { if (!file) return; const p = await window.fc.share.save(file); if (p) toast('Image saved'); };
   $('#sh-folder').onclick = () => { if (file) window.fc.share.reveal(file); };
   allBtn.onclick = async () => { if (shots.length < 2) return; const dir = await window.fc.share.saveAll(shots.map(r => r.file)); if (dir) toast(shots.length + ' images saved'); };

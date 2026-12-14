@@ -1,0 +1,18 @@
+# Publishing a release rebuilds the website on main straight away, so fortnite.polaris.fm (and the app's update check)
+# shows the new version within minutes. A release run itself can't deploy to Pages: Pages only takes deploys from main.
+name: Website after a release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  actions: write
+
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    steps:
+      - run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}

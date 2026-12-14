@@ -7,6 +7,7 @@
 //   GET  /v1/status  -> { ok, daily }
 //   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
 //   POST /v1/web/poll  { install, device, windows? } -> 202 { pending } | { account, ask, athena, common_core, stats }
+//   /v1/giveaway, /v1/giveaway/enter, /v1/giveaway/leave, /v1/admin/giveaway/*   giveaways, see giveaway.ts
 // Nothing about a conversation is stored: only counters and links keyed by hashes (limits.ts, trust.ts).
 import Anthropic from '@anthropic-ai/sdk';
 import { quickCheck, checkQuestion, checkReply, REFUSALS, GATE_MODEL, type Block, type Turn } from './guard.ts';
@@ -15,6 +16,7 @@ import { check, count, spend, cost, hash, sign } from './limits.ts';
 import { checkAccount, EpicCheckError } from './epic.ts';
 import { startLogin, pollLogin, WebLoginError } from './weblogin.ts';
 import { judgeAccount, judgeLinks, cooldown, makePass, readPass } from './trust.ts';
+import * as gw from './giveaway.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
@@ -28,6 +30,8 @@ export interface Env {
   ALLOWED_ORIGINS: string;     // comma-separated, for the website; the app calls from its main process
   RL_ASK: Limiter;             // Cloudflare rate limiters, per network (wrangler.toml)
   RL_AUTH: Limiter;
+  RL_GIVEAWAY: Limiter;        // entering and leaving giveaways, per network
+  GIVEAWAY_ADMIN_KEY?: string; // secret: runs giveaways from studio.polaris.fm
 }
 
 // Repeated single questions ("what's in the shop today?") are answered from Cloudflare's cache for a while: same
@@ -46,7 +50,7 @@ const PAGES = new Set(['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinit
 function cors(req: Request, env: Env): Record<string, string> {
   const o = req.headers.get('Origin');
   const ok = o && env.ALLOWED_ORIGINS.split(',').map((s) => s.trim()).includes(o);
-  return ok ? { 'Access-Control-Allow-Origin': o!, 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin' } : {};
+  return ok ? { 'Access-Control-Allow-Origin': o!, 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Vary': 'Origin' } : {};
 }
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
@@ -75,11 +79,44 @@ export async function readTurns(body: Incoming, secret: string): Promise<Turn[] 
   return clean;
 }
 
+const gwDeps = (env: Env): gw.Deps => ({ kv: env.LIMITS, secret: env.SIGNING_SECRET, adminKey: env.GIVEAWAY_ADMIN_KEY, checkAccount, hash });
+const ADMIN_ACTIONS = new Set(['start', 'update', 'close', 'draw', 'delivered', 'unreachable', 'cancel']);
+// giveaways: entering is for the app (its requests carry no Origin), the status is public, running one needs the admin key
+export async function giveawayRoute(req: Request, env: Env, url: URL, h: Record<string, string>): Promise<Response> {
+  const d = gwDeps(env), ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+  const reply = (r: gw.Reply) => json(r.body, r.status, h);
+  if (url.pathname === '/v1/giveaway' && req.method === 'GET') return reply(await gw.status(d));
+  if (url.pathname.startsWith('/v1/admin/giveaway')) {
+    if (env.RL_AUTH && !(await env.RL_AUTH.limit({ key: 'admin:' + ip })).success) return json({ error: 'slow_down' }, 429, h);
+    if (!env.GIVEAWAY_ADMIN_KEY) return json({ error: 'not_found' }, 404, h);
+    if (!(await gw.isAdmin(d, req.headers.get('Authorization')))) return json({ error: 'unauthorized' }, 401, h);
+    const action = url.pathname.slice('/v1/admin/giveaway'.length).replace(/^\//, '') || 'state';
+    if (action === 'state' && req.method === 'GET') return reply(await gw.admin(d, 'state', {}));
+    if (!ADMIN_ACTIONS.has(action) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
+    let body: Record<string, unknown> = {};
+    try { body = await req.json(); } catch { /* actions without a body */ }
+    return reply(await gw.admin(d, action, body));
+  }
+  if ((url.pathname === '/v1/giveaway/enter' || url.pathname === '/v1/giveaway/leave') && req.method === 'POST') {
+    if (req.headers.get('Origin')) return json({ error: 'app_only' }, 403, h);
+    if (env.RL_GIVEAWAY && !(await env.RL_GIVEAWAY.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
+    if (Number(req.headers.get('Content-Length') || 0) > 4096) return json({ error: 'too_big' }, 413, h);
+    let body: Record<string, unknown>;
+    try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, h); }
+    const netH = await hash(env.SIGNING_SECRET + new Date().toISOString().slice(0, 10), ip);
+    return reply(url.pathname.endsWith('/enter') ? await gw.enter(d, body, netH) : await gw.leave(d, body, netH));
+  }
+  return json({ error: 'not_found' }, 404, h);
+}
+
 export default {
+  // every hour: closes a giveaway at its end time, and handles a winner not reached within 14 days
+  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(gw.tick(gwDeps(env)).then((r) => { if (r !== 'none' && r !== 'nothing') console.log('giveaway', r); })); },
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const h = cors(req, env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+    if (url.pathname.startsWith('/v1/giveaway') || url.pathname.startsWith('/v1/admin/giveaway')) return giveawayRoute(req, env, url, h);
     if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
     if (!ROUTES.has(url.pathname) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';

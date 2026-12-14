@@ -12,12 +12,13 @@ import { renderAccount, play } from './pages/account.js';
 import { renderWrapped, wrappedYear } from './pages/wrapped.js';
 import { renderWinterfest, winterfestSeason } from './pages/winterfest.js';
 import { renderPatchnotes } from './pages/patchnotes.js';
+import { renderGiveaway } from './pages/giveaway.js';
 import { markdown } from './lib/markdown.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes, giveaway: renderGiveaway };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
@@ -153,9 +154,9 @@ async function paintWrapped() {
   wrBtn.classList.toggle('new', !seen);
   if (seen || current === 'wrapped') { wrPop.classList.add('hidden'); return; }
   const st = await window.fc.epic.state().catch(() => null);
-  wrPop.innerHTML = `<button class="wr-pop-x" title="Close" aria-label="Close">✕</button><b>Your ${y} Fortnite Wrapped is ready</b><span>${st?.connected ? 'Your hours, wins, kills and top seasons this year, from your Epic account.' : 'Connect your Epic account to see your hours, wins, kills and top seasons this year.'} Click the snowflake to open it.</span>`;
+  wrPop.innerHTML = `<button class="wr-pop-x" title="Close" aria-label="Close">✕</button><b>Your ${y} Fortnite Wrapped is ready</b><span>${st?.connected ? 'Your hours, wins, kills and top seasons this year, from your Epic account.' : 'Connect your Epic account to see your hours, wins, kills and top seasons this year.'} ${matchMedia('(pointer: coarse)').matches ? 'Tap' : 'Click'} the snowflake to open it.</span>`;
   wrPop.classList.remove('hidden');
-  const r = wrBtn.getBoundingClientRect(); wrPop.style.left = Math.max(8, Math.min(window.innerWidth - 300, r.left + r.width / 2 - 150)) + 'px'; wrPop.style.setProperty('--tip', (r.left + r.width / 2 - parseFloat(wrPop.style.left)) + 'px');
+  const r = wrBtn.getBoundingClientRect(); wrPop.style.left = Math.max(8, Math.min(window.innerWidth - 308, r.left + r.width / 2 - 150)) + 'px'; wrPop.style.setProperty('--tip', (r.left + r.width / 2 - parseFloat(wrPop.style.left)) + 'px');
   wrPop.querySelector('.wr-pop-x').onclick = (e) => { e.stopPropagation(); wrPop.classList.add('hidden'); window.fc.store.set('wrappedSeen', String(y)); wrBtn.classList.remove('new'); };
 }
 // the snowflake opens Wrapped and plays the story straight away
@@ -167,6 +168,47 @@ setTimeout(paintWrapped, 1200);
 // the Winterfest tab, from December 1st to January 15th
 document.querySelectorAll('.wf-nav').forEach((b) => b.classList.toggle('hidden', !winterfestSeason()));
 moveNavIndicator();
+
+// the gift in the top bar: there while a giveaway runs, with a dot until this account has entered
+async function paintGiveaway() {
+  try {
+    const { giveaway: g, mine } = await window.fc.giveaway.get();
+    const live = !!g && ['open', 'closed', 'drawn'].includes(g.status);
+    document.getElementById('gw-btn')?.classList.toggle('hidden', !live);
+    document.getElementById('gw-btn')?.classList.toggle('new', live && g.status === 'open' && !mine);
+    document.querySelectorAll('.gw-nav').forEach((b) => b.classList.toggle('hidden', !live));
+  } catch { /* no giveaway shown */ }
+}
+paintGiveaway(); setInterval(() => { if (!document.hidden) paintGiveaway(); }, 30 * 60 * 1000);
+document.addEventListener('giveaway:changed', paintGiveaway);
+
+// The game-data notice: when Fortnite on this PC is newer than the map, sprites and Infinite data Polaris has, and
+// the game is open, say plainly that closing it is what updates them (Polaris never reads the files while you play).
+// While the read runs, the same bar shows how far along it is.
+if (!window.__web && window.fc.datamine) {
+  const bar = document.createElement('div'); bar.id = 'data-note'; bar.className = 'data-note hidden'; document.body.appendChild(bar);
+  let dismissed = false;
+  const cl = (b) => (String(b || '').match(/CL-(\d+)/) || [])[1] || '';
+  const paintNote = async () => {
+    try {
+      const [st, open] = await Promise.all([window.fc.datamine.status(), window.fc.game.running().catch(() => false)]);
+      const behind = !!(st.game && st.exporter && st.installed?.cl && cl(st.mined?.build) !== st.installed.cl);
+      if (st.running) {
+        bar.innerHTML = `<span class="dn-dot busy"></span><span>Updating the map, sprites and Infinite from your Fortnite files… ${Math.round(st.running.pct || 0)}%</span>`;
+        bar.classList.remove('hidden', 'warn'); return;
+      }
+      if (behind && open && !dismissed) {
+        bar.innerHTML = `<span class="dn-dot"></span><span><b>Close Fortnite to update Polaris’s map, sprites and Infinite</b> to v${esc(st.installed.version)}. Polaris never reads the game files while you play; it starts on its own a minute after you close the game.</span><button class="dn-x" title="Hide">✕</button>`;
+        bar.classList.remove('hidden'); bar.classList.add('warn');
+        bar.querySelector('.dn-x').onclick = () => { dismissed = true; bar.classList.add('hidden'); };
+        return;
+      }
+      bar.classList.add('hidden');
+    } catch { bar.classList.add('hidden'); }
+  };
+  paintNote(); setInterval(() => { if (!document.hidden) paintNote(); }, 20 * 1000);
+  window.fc.datamine.onProgress?.(() => paintNote());
+}
 
 // header: who is signed in, and Play
 const accBtn = document.getElementById('acc-btn'), playBtn = document.getElementById('play-btn');

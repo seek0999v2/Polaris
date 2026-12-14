@@ -221,6 +221,7 @@ function showWindow() {
   if (maximizeOnShow) { maximizeOnShow = false; win.maximize(); }
   win.show();
   win.focus();
+  try { release.freshen(); } catch { /* not set up yet */ }
 }
 
 // The window fits the screen it opens on (laptops at 125% scaling have less room than it looks), and remembers where it was.
@@ -435,12 +436,43 @@ ipcMain.handle('ai:ask', async (e, req) => {
     return r;
   } catch (e) { return { status: 0, error: 'offline' }; }
 });
+// Giveaways: the app shows the current one, and enters it with the signed-in Epic account. The server gets a one-time
+// Epic code (used once to check the account, never kept) and the contact you typed; it stores only a one-way hash of the
+// account and the contact, encrypted (PRIVACY.md, Giveaways). This PC remembers that you entered and the masked contact.
+const installId = () => { let i = get('installId', null); if (!i) { i = require('node:crypto').randomUUID(); set('installId', i); } return i; };
+ipcMain.handle('giveaway:get', async () => {
+  const mine = get('giveawayMine', null);
+  try {
+    const r = await fetch(AI_BASE + '/v1/giveaway', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(10_000) });
+    const j = await r.json();
+    return { giveaway: j.giveaway || null, mine: mine && j.giveaway && mine.id === j.giveaway.id ? mine : null };
+  } catch { return { error: 'offline', giveaway: null, mine }; }
+});
+async function giveawayCall(pathName, body) {
+  if (!epic.connected()) return { error: 'epic_sign_in' };
+  let code; try { code = await epic.exchangeCode(); } catch { return { error: 'epic_sign_in' }; }
+  try { return await aiPost(pathName, { install: installId(), code, ...body }); } catch { return { status: 0, error: 'offline' }; }
+}
+ipcMain.handle('giveaway:enter', async (_e, req) => {
+  const id = String(req?.giveaway || ''), type = String(req?.type || ''), value = String(req?.value || '').slice(0, 254);
+  const r = await giveawayCall('/v1/giveaway/enter', { giveaway: id, contact: { type, value }, age: req?.age === true });
+  if (r.ok) set('giveawayMine', { id, type, contact: r.contact, at: Date.now() });
+  else if (r.error === 'already_entered') set('giveawayMine', { id, type: null, contact: null, at: Date.now() });
+  return r;
+});
+ipcMain.handle('giveaway:leave', async (_e, req) => {
+  const id = String(req?.giveaway || '');
+  const r = await giveawayCall('/v1/giveaway/leave', { giveaway: id });
+  if (r.ok || r.error === 'not_entered') set('giveawayMine', null);
+  return r;
+});
+
 // "Update now": the window goes away and the small updating window takes over until the new version opens
 let updating = false;
 const UPDATE_ERRORS = [
-  [/CHECKSUM_MISMATCH|NOT_DOWNLOADED/, 'The download did not match the file GitHub published, so Polaris deleted it. Try again to download it fresh.'],
+  [/CHECKSUM_MISMATCH|NOT_DOWNLOADED/, 'The download did not match the published file, so Polaris deleted it. Try again to download it fresh.'],
   [/INSTALLER_EXITED|INSTALLER_SLOW|ENOENT|EACCES|EPERM/, 'The installer did not start. Try again, or check that your antivirus is not blocking it.'],
-  [/HTTP|ENOTFOUND|ECONN|EAI_AGAIN|timed out|socket|incomplete|network/i, 'Polaris could not reach GitHub. Check your connection and try again.'],
+  [/HTTP|ENOTFOUND|ECONN|EAI_AGAIN|timed out|socket|incomplete|network/i, 'Polaris could not reach polaris.fm. Check your connection and try again.'],
 ];
 ipcMain.handle('release:update', async () => {
   if (updating) return true;
@@ -539,14 +571,31 @@ async function renderShare(payload) {
 ipcMain.handle('share:render', async (_e, payload) => { if (shareBusy) await shareBusy.catch(() => {}); shareBusy = renderShare(payload || {}); try { return await shareBusy; } finally { shareBusy = null; } });
 const sharesDir = () => path.join(app.getPath('userData'), 'shares');
 const ownShare = (f) => typeof f === 'string' && path.resolve(f).startsWith(path.resolve(sharesDir()) + path.sep) && /\.(png|jpg)$/.test(f);
-// A big wall pasted as a picture is turned back into a huge PNG by the app it is pasted into, so a JPEG is copied
-// as the file itself, the way Explorer copies one: it pastes into Discord as the JPEG.
+// Copying a share image. Windows lets one app hold the clipboard at a time, and a write while another app holds it
+// fails without a word, so every copy is checked and tried again. A picture too big for the clipboard, or a JPEG (a
+// big wall pasted as a picture comes back out as a huge PNG), is copied as the file itself, the way Explorer copies
+// one: it pastes into Discord and chats as that file. Answers 'image' or 'file', or fails with CLIPBOARD_BUSY.
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const copyFileToClipboard = (f) => new Promise((resolve, reject) => execFile('powershell.exe',
+  ['-NoProfile', '-NonInteractive', '-STA', '-Command', 'Set-Clipboard -LiteralPath $env:POLARIS_CLIP; if (-not (Get-Clipboard -Format FileDropList)) { exit 3 }'],
+  { env: { ...process.env, POLARIS_CLIP: f }, windowsHide: true, timeout: 20000 }, (err) => err ? reject(err) : resolve()));
 ipcMain.handle('share:copy', async (_e, f) => {
   if (!ownShare(f)) throw new Error('not a Polaris image');
-  if (f.endsWith('.png') || process.platform !== 'win32') { clipboard.writeImage(nativeImage.createFromPath(f)); return 'image'; }
-  await new Promise((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', 'Set-Clipboard -LiteralPath $env:POLARIS_CLIP'],
-    { env: { ...process.env, POLARIS_CLIP: f }, windowsHide: true, timeout: 15000 }, (err) => err ? reject(err) : resolve()));
-  return 'file';
+  const img = f.endsWith('.png') ? nativeImage.createFromPath(f) : null;
+  const size = img && !img.isEmpty() ? img.getSize() : null;
+  // up to about 40 million pixels the picture itself goes on the clipboard (pastes anywhere, Paint included)
+  if (size && size.width * size.height <= 40e6) {
+    for (let i = 0; i < 4; i++) {
+      try { clipboard.clear(); clipboard.writeImage(img); } catch { /* held by another app: try again */ }
+      if (clipboard.availableFormats().some((x) => /^image\//.test(x))) return 'image';
+      await pause(120 * (i + 1));
+    }
+  }
+  if (process.platform !== 'win32') throw new Error('CLIPBOARD_BUSY');
+  for (let i = 0; i < 3; i++) {
+    try { await copyFileToClipboard(f); return 'file'; } catch { await pause(300 * (i + 1)); }
+  }
+  throw new Error('CLIPBOARD_BUSY');
 });
 ipcMain.handle('share:save', async (_e, f) => {
   if (!ownShare(f)) throw new Error('not a Polaris image');

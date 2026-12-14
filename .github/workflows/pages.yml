@@ -3,9 +3,8 @@
 name: Website
 
 on:
-  # December and January: rebuild every 3 hours so the Winterfest list follows Epic's; every day, so the site always
-  # has the newest published release (Pages only deploys from main, so a release run can't publish it itself:
-  # publishing a release is followed by a manual run of this workflow on main)
+  # December and January: rebuild every 3 hours so the Winterfest list follows Epic's; and every day. Publishing a
+  # release starts this on main too (site-on-release.yml): Pages only deploys from main, so a release run can't.
   schedule:
     - cron: '17 */3 * 12,1 *'
     - cron: '41 6 * * *'
