@@ -5,6 +5,7 @@
 //                    with stream: true, newline-delimited JSON: progress lines { step, label? } while it works, then the
 //                    same answer as one last line { done: true, status, ... }. The answer is checked whole before it is sent.
 //   POST /v1/review  { install, pass, match }  -> { reply, remaining }   Match Review's coach, see review.ts
+//   GET  /v1/players?range=24h|7d|30d|all -> live Fortnite player counts and history, see players.ts
 //   GET  /v1/status  -> { ok, daily }
 //   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
 //   POST /v1/web/poll  { install, device, windows? } -> 202 { pending } | { account, ask, athena, common_core, stats }
@@ -19,6 +20,7 @@ import { startLogin, pollLogin, WebLoginError } from './weblogin.ts';
 import { judgeAccount, judgeLinks, cooldown, makePass, readPass } from './trust.ts';
 import * as gw from './giveaway.ts';
 import { readMatch, reviewMatch } from './review.ts';
+import * as pc from './players.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
@@ -29,7 +31,9 @@ export interface Env {
   DAILY_LIMIT: string;
   MONTHLY_BUDGET_USD: string;
   DATA_BASE: string;           // where the website publishes data/ (sprites, map, Infinite, patches)
-  ALLOWED_ORIGINS: string;     // comma-separated, for the website; the app calls from its main process
+  ALLOWED_ORIGINS: string;
+  EPIC_BOT?: string;           // secret: Polaris's own Epic login for live player counts (players.ts)
+  DEV?: string;                // '1' only under `wrangler dev`     // comma-separated, for the website; the app calls from its main process
   RL_ASK: Limiter;             // Cloudflare rate limiters, per network (wrangler.toml)
   RL_AUTH: Limiter;
   RL_GIVEAWAY: Limiter;        // entering and leaving giveaways, per network
@@ -135,12 +139,35 @@ export async function giveawayRoute(req: Request, env: Env, url: URL, h: Record<
 
 export default {
   // every hour: closes a giveaway at its end time, and handles a winner not reached within 14 days
-  async scheduled(_e: ScheduledController, env: Env, ctx: ExecutionContext) { ctx.waitUntil(gw.tick(gwDeps(env)).then((r) => { if (r !== 'none' && r !== 'nothing') console.log('giveaway', r); })); },
+  async scheduled(e: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // hourly: giveaways; every few minutes: player counts (which read only at random 8-16 minute gaps, players.ts)
+    if (e.cron === '23 * * * *') ctx.waitUntil(gw.tick(gwDeps(env)).then((r) => { if (r !== 'none' && r !== 'nothing') console.log('giveaway', r); }));
+    else ctx.waitUntil(pc.tick(env).then((r) => { if (r !== 'wait' && r !== 'no_bot') console.log('players', r); }).catch((err) => console.log('players failed', err instanceof Error ? err.message : err)));
+  },
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const h = cors(req, env);
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     if (url.pathname.startsWith('/v1/giveaway') || url.pathname.startsWith('/v1/admin/giveaway')) return giveawayRoute(req, env, url, h);
+    // development only (wrangler dev --var DEV:1): look at what Discovery returns; never deployed with DEV set
+    if (env.DEV === '1' && url.pathname === '/v1/dev/discovery') {
+      try { return json(await pc.discovery(env, url.searchParams.get('surface') || 'CreativeDiscoverySurface_Browse', JSON.parse(url.searchParams.get('extra') || '{}'), url.searchParams.get('path') || ''), 200, h); }
+      catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 500, h); }
+    }
+    if (env.DEV === '1' && url.pathname === '/v1/dev/link') {
+      try { return json(await pc.link(env, url.searchParams.get('code') || ''), 200, h); } catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 500, h); }
+    }
+    if (env.DEV === '1' && url.pathname === '/v1/dev/collect') {
+      try { const snap = await pc.collect(env); await pc.store(env, snap); return json({ total: snap.total, islands: snap.islands, epic: snap.epic, top: snap.top.slice(0, 10) }, 200, h); }
+      catch (e) { return json({ error: e instanceof Error ? e.message : String(e) }, 500, h); }
+    }
+    // Fortnite player counts, from Epic's Discovery (players.ts): public, the same for everyone, cached for a minute
+    if (url.pathname === '/v1/players' && req.method === 'GET') {
+      const range = ['24h', '7d', '30d', 'all'].includes(url.searchParams.get('range') || '') ? url.searchParams.get('range')! : '24h';
+      const body = await pc.view(env, range);
+      // public game data, no login: any page may read it
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...h, 'Access-Control-Allow-Origin': '*' } });
+    }
     if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
     if (!ROUTES.has(url.pathname) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';

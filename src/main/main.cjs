@@ -498,6 +498,12 @@ ipcMain.handle('ai:ask', async (e, req) => {
 // Epic code (used once to check the account, never kept) and the contact you typed; it stores only a one-way hash of the
 // account and the contact, encrypted (PRIVACY.md, Giveaways). This PC remembers that you entered and the masked contact.
 const installId = () => { let i = get('installId', null); if (!i) { i = require('node:crypto').randomUUID(); set('installId', i); } return i; };
+// Fortnite player counts: api.polaris.fm reads them from Epic's Discovery and keeps the history (server/src/players.ts)
+ipcMain.handle('players:get', async (e, range) => {
+  const r = ['24h', '7d', '30d', 'all'].includes(range) ? range : '24h';
+  try { const res = await fetch(`${AI_BASE}/v1/players?range=${r}`, { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(15_000) }); return await res.json(); }
+  catch { return { error: 'offline' }; }
+});
 ipcMain.handle('giveaway:get', async () => {
   const mine = get('giveawayMine', null);
   try {

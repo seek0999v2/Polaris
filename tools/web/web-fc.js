@@ -140,6 +140,7 @@
       questNames: () => json('data/quests/names.json').then((j) => j.quests).catch(() => null),
       value: () => Promise.resolve(null), // locker value needs Epic's store prices, which only the app reads
     },
+    players: async (range) => { try { return await (await fetch(AI + '/v1/players?range=' + encodeURIComponent(range || '24h'))).json(); } catch { return { error: 'offline' }; } },
     // giveaways: the website shows the current one; entering needs the app (and its Epic sign-in)
     giveaway: {
       get: async () => { try { const r = await fetch(AI + '/v1/giveaway'); const j = await r.json(); return { giveaway: j.giveaway || null, mine: null }; } catch { return { error: 'offline', giveaway: null, mine: null }; } },

@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('fc', {
   deleteUserData: () => ipcRenderer.invoke('app:deleteUserData'),
   openMapLayers: () => ipcRenderer.invoke('map:openLayers'),
   quit: () => ipcRenderer.invoke('app:quit'),
+  players: (range) => ipcRenderer.invoke('players:get', range),
   giveaway: {
     get: () => ipcRenderer.invoke('giveaway:get'),
     enter: (req) => ipcRenderer.invoke('giveaway:enter', req),

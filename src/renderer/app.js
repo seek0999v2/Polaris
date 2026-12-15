@@ -14,12 +14,13 @@ import { renderWinterfest, winterfestSeason } from './pages/winterfest.js';
 import { renderPatchnotes } from './pages/patchnotes.js';
 import { renderGiveaway } from './pages/giveaway.js';
 import { renderMatches } from './pages/matches.js';
+import { renderPlayers } from './pages/players.js';
 import { markdown } from './lib/markdown.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
-const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes, giveaway: renderGiveaway, matches: renderMatches };
+const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes, giveaway: renderGiveaway, matches: renderMatches, players: renderPlayers };
 const ALIAS = { news: 'shop' };
 export const scroller = document.getElementById('content');
 const page = document.getElementById('page');
