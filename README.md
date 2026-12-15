@@ -38,7 +38,7 @@ An app that can connect to your Epic account should prove itself, so you don't h
 - **Built in the open.** Every installer is built by [GitHub Actions](.github/workflows/release.yml) from the code in this repository, never on a personal PC. GitHub signs a provenance record tying the exe to the exact commit: `gh attestation verify Polaris-Setup.exe --repo seek0999v2/Polaris`.
 - **Checksummed.** Every release lists the SHA-256 of the installer. The app's own updater refuses any download that doesn't match it.
 - **No sign-in needed, and your password never reaches Polaris.** Connecting Epic is optional. If you do, you sign in on Epic's own website. Polaris gets a read-only sign-in for this PC, encrypted by Windows, and Disconnect revokes it.
-- **Never touches the running game.** No injection, no memory reading. Game files are read from disk only while Fortnite is closed.
+- **Never touches the running game.** No injection, no memory reading. Game files are read from disk only, at the lowest priority while Fortnite is open (best from the lobby, and the automatic update waits out a match).
 - **No telemetry.** [PRIVACY.md](PRIVACY.md) lists every server Polaris talks to and why. [SECURITY.md](SECURITY.md) lists everything it changes on your PC, and how to report a problem.
 
 CodeQL scans the code on every change, and Dependabot keeps the dependencies current.
@@ -155,7 +155,7 @@ The Share button in the header turns whatever page you are on into a clean image
 | What | Where it comes from | How often |
 |---|---|---|
 | Shop, cosmetics, player stats, build number | fortnite-api.com | Every few minutes in the background |
-| Map, sprites, Infinite, updates | Your own Fortnite install, read by Polaris | After every patch and hotfix, never while you play |
+| Map, sprites, Infinite, updates | Your own Fortnite install, read by Polaris | After every patch and hotfix, never mid-match |
 | Your sprites and locker | Your Epic account | On launch and every six hours |
 | Polaris itself | GitHub releases | Downloads in the background; a green arrow in the header installs it in one click |
 

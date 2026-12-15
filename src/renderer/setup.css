@@ -93,6 +93,8 @@
 .su-alert { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; background: rgba(255,179,71,.12); box-shadow: inset 0 0 0 1px rgba(255,179,71,.45); color: #ffd9a6; font-size: 13.5px; line-height: 1.5; }
 .su-alert b { color: #ffb347; }
 .su-alert[hidden] { display: none; }
+.su-alert.soft { background: rgba(44,201,232,.08); box-shadow: inset 0 0 0 1px rgba(44,201,232,.35); color: #c9eef7; }
+.su-alert.soft b { color: #7fdcf0; }
 .su-wait-ic { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 10px; border-radius: 50%; background: rgba(255,179,71,.14); box-shadow: inset 0 0 0 2px #ffb347; color: #ffb347; font-size: 24px; }
 .su-waiting { display: flex; align-items: center; gap: 12px; margin: 22px 0; padding: 16px 18px; border-radius: 14px; background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); font-size: 15px; }
 .su-pulse { width: 12px; height: 12px; border-radius: 50%; background: #ffb347; animation: su-pulse 1.4s ease-in-out infinite; }

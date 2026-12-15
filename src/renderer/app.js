@@ -183,9 +183,10 @@ async function paintGiveaway() {
 paintGiveaway(); setInterval(() => { if (!document.hidden) paintGiveaway(); }, 30 * 60 * 1000);
 document.addEventListener('giveaway:changed', paintGiveaway);
 
-// The game-data notice: when Fortnite on this PC is newer than the map, sprites and Infinite data Polaris has, and
-// the game is open, say plainly that closing it is what updates them (Polaris never reads the files while you play).
-// While the read runs, the same bar shows how far along it is.
+// The game-data notice: when Fortnite on this PC is newer than the map, sprites and Infinite data Polaris has and the
+// game is open, offer to update now. It works with Fortnite open (lowest priority, 2 threads); it's best from the
+// lobby, not mid-match, and Polaris does it on its own once you're out of a match (when replays show it) or the game
+// closes. While the read runs, the same bar shows how far along it is.
 if (!window.__web && window.fc.datamine) {
   const bar = document.createElement('div'); bar.id = 'data-note'; bar.className = 'data-note hidden'; document.body.appendChild(bar);
   let dismissed = false;
@@ -195,13 +196,14 @@ if (!window.__web && window.fc.datamine) {
       const [st, open] = await Promise.all([window.fc.datamine.status(), window.fc.game.running().catch(() => false)]);
       const behind = !!(st.game && st.exporter && st.installed?.cl && cl(st.mined?.build) !== st.installed.cl);
       if (st.running) {
-        bar.innerHTML = `<span class="dn-dot busy"></span><span>Updating the map, sprites and Infinite from your Fortnite files… ${Math.round(st.running.pct || 0)}%</span>`;
+        bar.innerHTML = `<span class="dn-dot busy"></span><span>Updating the map, sprites and Infinite from your Fortnite files… ${Math.round(st.running.pct || 0)}%${st.running.gentle ? ' <small>(lowest priority while Fortnite is open)</small>' : ''}</span>`;
         bar.classList.remove('hidden', 'warn'); return;
       }
       if (behind && open && !dismissed) {
-        bar.innerHTML = `<span class="dn-dot"></span><span><b>Close Fortnite to update Polaris’s map, sprites and Infinite</b> to v${esc(st.installed.version)}. Polaris never reads the game files while you play; it starts on its own a minute after you close the game.</span><button class="dn-x" title="Hide">✕</button>`;
+        bar.innerHTML = `<span class="dn-dot"></span><span><b>Polaris’s map, sprites and Infinite are behind your game</b> (v${esc(st.installed.version)}). ${st.inMatch ? 'It updates on its own once your match ends.' : 'You can update now with Fortnite open: it reads at the lowest priority. Best from the lobby, not mid-match.'}</span><button class="dn-go">Update now</button><button class="dn-x" title="Hide">✕</button>`;
         bar.classList.remove('hidden'); bar.classList.add('warn');
         bar.querySelector('.dn-x').onclick = () => { dismissed = true; bar.classList.add('hidden'); };
+        bar.querySelector('.dn-go').onclick = async () => { try { await window.fc.datamine.start({ reason: 'manual' }); paintNote(); } catch (e) { toast('Could not start: ' + String(e.message || e).replace(/^.*Error: /, '')); } };
         return;
       }
       bar.classList.add('hidden');

@@ -87,6 +87,8 @@ if (mode == "batch") {
             var outFile = root.TryGetProperty("out", out var of) && of.ValueKind == JsonValueKind.String ? of.GetString() : null;
             if (outFile == null) throw new Exception("batch request needs \"out\"");
             if (root.TryGetProperty("env", out var env) && env.ValueKind == JsonValueKind.Object) foreach (var p in env.EnumerateObject()) Environment.SetEnvironmentVariable(p.Name, p.Value.ValueKind == JsonValueKind.Null ? null : p.Value.GetString());
+            // a command can lower or raise the thread count (Polaris reads with 2 while Fortnite is open)
+            par.MaxDegreeOfParallelism = int.TryParse(Environment.GetEnvironmentVariable("MM_THREADS"), out var ct) && ct > 0 ? ct : Math.Max(2, Environment.ProcessorCount - 1);
             int code;
             using (var w = new StreamWriter(outFile, false, new UTF8Encoding(false))) code = RunMode(cargs, w);
             Console.WriteLine(JsonSerializer.Serialize(new { id, ok = code == 0, code, ms = sw.ElapsedMilliseconds }));

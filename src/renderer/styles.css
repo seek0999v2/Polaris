@@ -2068,6 +2068,9 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 .dn-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #ffb347; }
 .dn-dot.busy { background: #2cc9e8; animation: dn-pulse 1.4s ease-in-out infinite; }
 @keyframes dn-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(44,201,232,.6); } 50% { box-shadow: 0 0 0 8px rgba(44,201,232,0); } }
+.dn-go { flex: none; height: 28px; padding: 0 12px; border: 0; border-radius: 8px; background: #ffb347; color: #241400; font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.dn-go:hover { filter: brightness(1.08); }
+.data-note small { color: var(--muted); }
 .dn-x { flex: none; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--muted); cursor: pointer; }
 .dn-x:hover { background: rgba(255,255,255,.08); color: var(--text); }
 

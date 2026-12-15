@@ -4,7 +4,7 @@ Polaris has no account system, no analytics and no ads. Everything it knows abou
 
 ## What it reads on your PC
 
-- **Your Fortnite install**, read-only: map, loot, sprite, Infinite and patch data come straight from the game files. Polaris finds the game through the Windows uninstall entries, the Epic launcher's install list, or the usual Epic Games folders on each drive. It never changes a game file and never reads anything while the game is running.
+- **Your Fortnite install**, read-only: map, loot, sprite, Infinite and patch data come straight from the game files. Polaris finds the game through the Windows uninstall entries, the Epic launcher's install list, or the usual Epic Games folders on each drive. It never changes a game file and never touches the running game: with Fortnite open it reads the files on disk at the lowest priority, and the automatic update waits until you're out of a match. To tell whether a match is on, it looks at when Fortnite last wrote a replay file (only the file's time).
 - **Nothing else.** It doesn't look at your other files, browser, Discord or anything outside its own folders and the game.
 
 ## Who it talks to

@@ -65,7 +65,8 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
       mined: man ? { build: man.installed || man.build, finished: man.finished, seconds: man.seconds, steps: man.steps } : null,
       kinds: Object.fromEntries(Object.keys(FILES).map(k => [k, resolve(k).mined])),
       auto: get('mineAuto', true), last: get('mineLast', null),
-      running: run ? { startedAt: run.startedAt, step: run.step, pct: run.pct, text: run.text, sub: run.sub, reason: run.reason } : null,
+      running: run ? { startedAt: run.startedAt, step: run.step, pct: run.pct, text: run.text, sub: run.sub, reason: run.reason, gentle: !!run.gentle } : null,
+      inMatch: inMatch(),
       log: run ? run.log.slice(-60) : get('mineLog', []),
       folder: current(),
     };
@@ -79,13 +80,13 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     try {
       g = await game(); if (!g) throw new Error('GAME_NOT_FOUND');
       mm = path.join(exporterDir(), 'mapmine.exe'); if (!fs.existsSync(mm)) throw new Error('EXPORTER_MISSING');
-      if (await G.gameRunning()) throw new Error('GAME_RUNNING');
+      run.gentle = await G.gameRunning(); // Fortnite open: read gently (lowest priority, 2 threads)
       const free = G.freeSpace(root()); if (free != null && free < MIN_FREE) throw new Error('LOW_DISK');
     } catch (e) { run = null; throw e; }
     run.starting = false;
     const installedNow = G.installedBuild(g);
-    // if Fortnite starts while we read its files, stop and come back later
-    const watchdog = setInterval(async () => { try { if (run && !run.ac.signal.aborted && await G.gameRunning()) { log('game started, pausing the update'); run.gameStarted = true; run.ac.abort(); } } catch { /* ignore */ } }, 45 * 1000);
+    // if Fortnite starts or closes while we read, the read follows: gentle while it is open, full speed once it closes
+    const watchdog = setInterval(async () => { try { if (run) { const open = await G.gameRunning(); if (open !== run.gentle) log(open ? 'Fortnite opened: reading at the lowest priority' : 'Fortnite closed: back to normal speed'); run.gentle = open; } } catch { /* ignore */ } }, 20 * 1000);
     const push = () => send('datamine:progress', { running: true, step: run.step, pct: run.pct, text: run.text, sub: run.sub, startedAt: run.startedAt, reason });
     push(); log('start', reason, steps || 'all');
     (async () => {
@@ -96,7 +97,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
         if (fs.existsSync(current())) await fsp.cp(current(), staging(), { recursive: true });
         const { run: pipeline } = require(path.join(scriptsDir(), 'pipeline.cjs'));
         man = await pipeline({
-          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps: steps ? steps : [...['map', 'sprites', 'infinite', 'updates'], ...(questIds().length ? ['quests'] : [])], questIds: questIds(), signal: ac.signal, format: DATA_FORMAT,
+          game: g, out: staging(), work: work(), mm, scripts: scriptsDir(), bundled: bundled(), usmapFallback: path.join(exporterDir(), 'fortnite.usmap'), steps: steps ? steps : [...['map', 'sprites', 'infinite', 'updates'], ...(questIds().length ? ['quests'] : [])], questIds: questIds(), signal: ac.signal, format: DATA_FORMAT, gentle: () => !!run?.gentle,
           node: { exec: process.execPath, env: { ELECTRON_RUN_AS_NODE: '1' } }, appVersion: app.getVersion(),
           log: (l) => { run.log.push(l); if (run.log.length > 400) run.log.shift(); send('datamine:log', l); },
           progress: (p) => { if (p.step) run.step = p.step; if (p.pct != null) { run.pct = p.pct; run.sub = null; } if (p.text) run.text = p.text; if (p.sub != null) run.sub = p.sub; push(); },
@@ -118,8 +119,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
         } else error = Object.values(man.steps).map(s => s.error).filter(Boolean)[0] || 'nothing could be built';
       } catch (e) { error = e.message; log('failed', e.message); }
       clearInterval(watchdog);
-      if (run.gameStarted) error = 'CANCELLED';
-      const last = { when: new Date().toISOString(), ok: !!man?.ok && !error, error, reason, seconds: man?.seconds || Math.round((Date.now() - Date.parse(run.startedAt)) / 1000), build: installedNow?.build || man?.installed || man?.build || null, steps: man?.steps || null, cancelled: error === 'CANCELLED', gameStarted: !!run.gameStarted };
+      const last = { when: new Date().toISOString(), ok: !!man?.ok && !error, error, reason, seconds: man?.seconds || Math.round((Date.now() - Date.parse(run.startedAt)) / 1000), build: installedNow?.build || man?.installed || man?.build || null, steps: man?.steps || null, cancelled: error === 'CANCELLED', whileOpen: !!run.gentle };
       set('mineLast', last); set('mineLog', run.log.slice(-80));
       run = null;
       send('datamine:progress', { running: false, last });
@@ -173,11 +173,23 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
       if (age < (tries < 48 ? 30 * MIN : 6 * 60 * MIN)) return;
       set('mineTries', tries + 1);
     } else set('mineTries', 0);
-    if (await G.gameRunning()) { waitingForGame = true; return; } // never while someone is playing
+    // with Fortnite open it still reads (gently), but not in the middle of a match
+    if (await G.gameRunning() && !inLobby()) { waitingForGame = true; return; }
     waitingForGame = false;
     start({ reason: newBuild ? 'new build' : 'hotfix', steps: newBuild ? undefined : ['updates'] }).catch((e) => log('auto start failed', e.message));
   }
-  // a read that was due while the game was open starts within a minute of it closing
+  // Is a match being played? Fortnite writes a replay while a match runs (when replays are on), so a replay file written
+  // in the last minute and a half means mid-match. Without replays Polaris can't tell, and then it waits for the game to
+  // close before reading on its own (Update now always works).
+  const demos = () => path.join(process.env.LOCALAPPDATA || '', 'FortniteGame', 'Saved', 'Demos');
+  function inMatch() {
+    try { const now = Date.now(); return fs.readdirSync(demos()).some((f) => f.endsWith('.replay') && now - fs.statSync(path.join(demos(), f)).mtimeMs < 90 * 1000); } catch { return false; }
+  }
+  function inLobby() {
+    // true only when replays are recorded on this PC (a replay from the last two weeks) and none is being written now
+    try { const now = Date.now(); const recent = fs.readdirSync(demos()).some((f) => f.endsWith('.replay') && now - fs.statSync(path.join(demos(), f)).mtimeMs < 14 * 24 * 60 * MIN); return recent && !inMatch(); } catch { return false; }
+  }
+  // a read that was due while a match was on starts within a minute of it ending (or of the game closing)
   let waitingForGame = false;
   function schedule() {
     setTimeout(() => check().catch(() => {}), 45 * 1000);
@@ -198,7 +210,7 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     let known = {}; try { known = JSON.parse(fs.readFileSync(path.join(current(), 'quests', 'names.json'), 'utf8')).quests || {}; } catch { /* none yet */ }
     const missing = ids.filter(id => !(id.toLowerCase() in known));
     if (missing.length < 3 && Object.keys(known).length) return false;
-    if (await G.gameRunning()) return false;
+    if (await G.gameRunning() && !inLobby()) return false;
     const last = get('questsTried', 0); if (Date.now() - last < 30 * MIN) return false;
     set('questsTried', Date.now());
     await start({ reason: 'quests', steps: ['quests'] });

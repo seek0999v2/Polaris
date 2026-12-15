@@ -100,7 +100,7 @@ const parseSection = (t) => { try { return JSON.parse(t); } catch { return null;
 
 /** @param {object} o  game, out, work, mm, scripts, bundled, node:{exec,args,env}, usmapFallback, steps, log, progress, signal, ems, appVersion */
 async function run(o) {
-  try { return await runInner(o); } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); try { o.__closeBatch?.(); } catch { /* gone */ } }
+  try { return await runInner(o); } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); try { o.__closeBatch?.(); } catch { /* gone */ } try { o.__stopNice?.(); } catch { /* gone */ } }
 }
 async function runInner(o) {
   const t0 = Date.now();
@@ -125,14 +125,22 @@ async function runInner(o) {
   // ---- the exporter: one process for the whole run. It mounts the game once and answers one command per JSON line;
   // each command's output goes to a file (stdoutTo, or a scratch file read back as a string), its stderr to the log.
   let batch = null, errTail = [];
+  // Gentle while Fortnite is open (o.gentle() says so, and can change mid-run): the reader and the scripts drop to the
+  // lowest priority and the reader uses 2 threads, so the game keeps the CPU and the disk comes second.
+  const gentle = () => { try { return !!o.gentle?.(); } catch { return false; } };
+  const prio = () => (gentle() ? os.constants.priority.PRIORITY_LOW : os.constants.priority.PRIORITY_BELOW_NORMAL);
+  const live = new Set();
+  const nice = (p) => { live.add(p); try { os.setPriority(p.pid, prio()); } catch { /* best effort */ } p.on('close', () => live.delete(p)); };
+  const reNice = setInterval(() => { for (const p of live) { try { os.setPriority(p.pid, prio()); } catch { /* gone */ } } }, 10 * 1000);
+  reNice.unref?.();
+  o.__stopNice = () => clearInterval(reNice);
   function closeBatch() { const b = batch; batch = null; if (!b) return; try { b.p.stdin.write('exit\n'); } catch { /* gone */ } setTimeout(() => { try { b.p.kill(); } catch { /* gone */ } }, 1500); }
   o.__closeBatch = closeBatch;
   function ensureBatch() {
     if (batch) return batch.ready.then(() => batch);
     checkAbort();
-    const p = spawn(o.mm, ['batch', paks, usmapFile, aesFile], { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_HOST, IAS_CACHE: W('ias'), FIND_MAX: '50000' } });
-    child = p;
-    try { os.setPriority(p.pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* best effort */ }
+    const p = spawn(o.mm, ['batch', paks, usmapFile, aesFile], { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_HOST, IAS_CACHE: W('ias'), FIND_MAX: '50000', ...(gentle() ? { MM_THREADS: '2' } : {}) } });
+    child = p; nice(p);
     const b = batch = { p, pending: new Map(), next: 1, label: 'mount', ready: null };
     b.ready = new Promise((resolve, reject) => { b.readyResolve = resolve; b.readyReject = reject; });
     let outBuf = '';
@@ -151,7 +159,7 @@ async function runInner(o) {
     await fsp.mkdir(path.dirname(out), { recursive: true });
     b.label = label;
     const t1 = Date.now();
-    const res = await new Promise((resolve) => { b.pending.set(id, resolve); b.p.stdin.write(JSON.stringify({ id, args: [mode, ...extra], out, env }) + '\n'); });
+    const res = await new Promise((resolve) => { b.pending.set(id, resolve); b.p.stdin.write(JSON.stringify({ id, args: [mode, ...extra], out, env: { MM_THREADS: gentle() ? '2' : null, ...env } }) + '\n'); });
     if (aborted || o.signal?.aborted) throw new Error('CANCELLED');
     if (!res.ok) throw new Error(`mapmine ${mode} failed: ${res.error || ('exit ' + res.code)} | ${errTail.slice(-3).join(' | ')}`);
     log(`[${label}] ${((res.ms ?? Date.now() - t1) / 1000).toFixed(1)}s`);
@@ -162,7 +170,7 @@ async function runInner(o) {
     return new Promise((resolve, reject) => {
       const exec = o.node?.exec || process.execPath;
       const p = spawn(exec, [...(o.node?.args || []), path.join(scripts, script), ...args], { cwd: o.work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(o.node?.env || {}), POLARIS_OUT: o.out, POLARIS_WORK: o.work, POLARIS_AES: aesFile, POLARIS_USMAP: usmapFile, POLARIS_MM: o.mm, IAS_HOST, IAS_CACHE: W('ias'), POLARIS_POIS: path.join(scripts, 'pois.json'), POLARIS_BUNDLED: o.bundled || '', ...env } });
-      child = p;
+      child = p; nice(p);
       let out = '', err = '';
       p.stdout.on('data', d => { out += d; });
       p.stderr.on('data', d => { err += d; });
