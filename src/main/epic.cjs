@@ -349,6 +349,22 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     return ex.code;
   }
 
-  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, exchangeCode, quests: () => readJson('quests.json'), career: () => readJson('career.json'), value: () => readJson('value.json'), connected, queryProfile, wrapped: wrappedYear };
+  // Display names for Epic account IDs (Match Review: who you fought), 100 at a time, kept for the session
+  const nameCache = new Map();
+  async function displayNames(ids) {
+    const want = [...new Set(ids)].filter((id) => /^[0-9a-f]{32}$/.test(id) && !nameCache.has(id));
+    if (want.length && connected()) {
+      const s = await ensureSession();
+      for (let i = 0; i < want.length; i += 100) {
+        const q = want.slice(i, i + 100).map((id) => 'accountId=' + id).join('&');
+        try {
+          const r = await request('GET', `${ACCOUNT}/account/api/public/account?${q}`, { headers: { Authorization: 'bearer ' + s.token, ua: app.getVersion() } });
+          for (const a of r || []) nameCache.set(a.id, a.displayName || Object.values(a.externalAuths || {})[0]?.externalDisplayName || null);
+        } catch { /* names are a nicety: carry on without */ }
+      }
+    }
+    return Object.fromEntries(ids.filter((id) => nameCache.get(id)).map((id) => [id, nameCache.get(id)]));
+  }
+  return { state, startLogin, cancelLogin, sync, forget, schedule, locker, exchangeCode, displayNames, quests: () => readJson('quests.json'), career: () => readJson('career.json'), value: () => readJson('value.json'), connected, queryProfile, wrapped: wrappedYear };
 };
 module.exports.EpicError = EpicError;

@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld('fc', {
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
     onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('release:state', h); return () => ipcRenderer.removeListener('release:state', h); },
   },
+  replays: { list: () => ipcRenderer.invoke('replays:list'), detail: (file) => ipcRenderer.invoke('replays:detail', file), folder: () => ipcRenderer.invoke('replays:folder'), review: (req) => ipcRenderer.invoke('replays:review', req) },
   ai: { ask: (req) => ipcRenderer.invoke('ai:ask', req), status: () => ipcRenderer.invoke('ai:status'), files: () => ipcRenderer.invoke('askfiles:get'), setFiles: (on) => ipcRenderer.invoke('askfiles:set', on), onStep: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('ai:step', h); return () => ipcRenderer.removeListener('ai:step', h); } },
   winterfest: { list: () => ipcRenderer.invoke('winterfest:list') },
   epic: {

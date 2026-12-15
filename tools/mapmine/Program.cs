@@ -171,6 +171,13 @@ int RunMode(string[] a, TextWriter o) {
         catch (Exception e) { o.WriteLine(JsonSerializer.Serialize(new { ok = false, cid = a[1], error = e.Message.Split((char)10)[0] })); }
         return 0;
     }
+    if (m == "enum") {
+        // an enum's values from the type mappings, e.g. EDeathCause (what killed a player, as replays store it)
+        var maps = provider.MappingsContainer?.MappingsForGame;
+        if (maps == null || !maps.Enums.TryGetValue(a[1], out var en)) { o.WriteLine("{\"none\":true}"); return 0; }
+        foreach (var kv in en) o.WriteLine(JsonSerializer.Serialize(new { value = kv.Key, name = kv.Value }));
+        return 0;
+    }
     if (m == "audio") {
         // Sound for Polaris Studio: every sound wave in the given packages, written as stored (ogg, binka, rada, opus,
         // adpcm, wav...). a[1] = output folder, then package paths. One JSON line per wave.

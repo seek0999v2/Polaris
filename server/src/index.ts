@@ -4,6 +4,7 @@
 //   POST /v1/ask     { install, pass, page?, messages: [{ role, content, sig? }], stream? } -> { reply, sig, blocked?, remaining }
 //                    with stream: true, newline-delimited JSON: progress lines { step, label? } while it works, then the
 //                    same answer as one last line { done: true, status, ... }. The answer is checked whole before it is sent.
+//   POST /v1/review  { install, pass, match }  -> { reply, remaining }   Match Review's coach, see review.ts
 //   GET  /v1/status  -> { ok, daily }
 //   POST /v1/web/login { install }          -> { code, url, device, interval, expiresAt }   website sign-in, see weblogin.ts
 //   POST /v1/web/poll  { install, device, windows? } -> 202 { pending } | { account, ask, athena, common_core, stats }
@@ -17,6 +18,7 @@ import { checkAccount, EpicCheckError } from './epic.ts';
 import { startLogin, pollLogin, WebLoginError } from './weblogin.ts';
 import { judgeAccount, judgeLinks, cooldown, makePass, readPass } from './trust.ts';
 import * as gw from './giveaway.ts';
+import { readMatch, reviewMatch } from './review.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
@@ -43,7 +45,7 @@ async function cacheKey(page: string | undefined, q: string): Promise<Request> {
   return new Request(`https://cache.polaris.fm/ask/${h}`);
 }
 
-const ROUTES = new Set(['/v1/ask', '/v1/auth', '/v1/web/login', '/v1/web/poll']);
+const ROUTES = new Set(['/v1/ask', '/v1/review', '/v1/auth', '/v1/web/login', '/v1/web/poll']);
 const MAX_TURNS = 12, MAX_CHARS = 1500, MAX_TOTAL = 9000;
 const PAGES = new Set(['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinite', 'updates', 'account', 'wishlist', 'stats', 'settings']);
 
@@ -55,7 +57,7 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown; files?: unknown; resume?: unknown };
+type Incoming = { install?: unknown; match?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown; files?: unknown; resume?: unknown };
 
 // A paused answer (it asked the app to read the game files) travels to the app and back: gzipped, signed and bound to
 // this install, account and question, and valid for ten minutes, so it can't be edited, replayed elsewhere or kept.
@@ -197,6 +199,27 @@ export default {
     // ---- a question: only with a pass
     const who = await readPass(env.SIGNING_SECRET, body.pass, installH, now.getTime());
     if (!who) return json({ error: 'sign_in' }, 401, h);
+
+    // ---- a match review: numbers from a replay, reviewed by the coach; one Ask question from the same daily allowance
+    if (url.pathname === '/v1/review') {
+      const match = readMatch(body.match);
+      if (typeof match === 'string') return json({ error: 'bad_request', detail: match }, 400, h);
+      const daily = Number(env.DAILY_LIMIT) || 30, budget = Number(env.MONTHLY_BUDGET_USD) || 25;
+      const lim = await check(env.LIMITS, { install: who.account, ip: netH, daily, budget, now });
+      if (!lim.ok) return json({ error: lim.why === 'budget' ? 'resting' : 'daily_limit', resetsAt: lim.resetsAt }, lim.why === 'budget' ? 503 : 429, h);
+      await count(env.LIMITS, lim.keys);
+      let usd = 0;
+      try {
+        const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 1, timeout: 90_000 });
+        const r = await reviewMatch(client, match);
+        usd += r.usage.reduce((n, u) => n + cost(MODEL, u), 0);
+        if (r.refused) return json({ error: 'unavailable', remaining: lim.remaining - 1 }, 200, h);
+        return json({ reply: r.text, remaining: lim.remaining - 1 }, 200, h);
+      } catch (e) {
+        console.error('review failed', e instanceof Error ? e.message : e);
+        return json({ error: 'unavailable', remaining: lim.remaining - 1 }, 200, h);
+      } finally { await spend(env.LIMITS, now, usd); }
+    }
     const turns = await readTurns(body, env.SIGNING_SECRET);
     if (typeof turns === 'string') return json({ error: 'bad_request', detail: turns }, 400, h);
     const page = typeof body.page === 'string' && PAGES.has(body.page) ? body.page : undefined;

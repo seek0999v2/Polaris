@@ -17,10 +17,10 @@
     <button class="nav-item nav" data-page="sprites">Sprites</button>
     <button class="nav-item nav" data-page="infinite">Infinite</button>
     <button class="nav-item nav" data-page="updates">Updates</button>
+    <button class="nav-item nav" data-page="matches">Matches</button>
     <button class="nav-item nav wf-nav hidden" data-page="winterfest">Winterfest</button>
   </nav>
   <button class="header-share hidden" id="share-btn" title="Share this page as an image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L7.5 7.5M12 3l4.5 4.5"/><path d="M5 12v6.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V12"/></svg><span>Share</span></button>
-  <button class="header-ask hidden" id="ask-btn" title="Ask about Fortnite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/></svg><span>Ask</span></button>
   <button class="header-play" id="play-btn" title="Start Fortnite through the Epic Games Launcher"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><span>Play</span></button>
   <button class="header-acc nav" id="acc-btn" data-page="account"><i>?</i><span>Sign in</span></button>
   <button class="header-gw nav hidden" id="gw-btn" data-page="giveaway" title="Giveaway"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="8.5" width="17" height="4" rx="1"/><path d="M5 12.5v7.5h14v-7.5M12 8.5V20"/><path d="M12 8.5c-1.5-3.5-5.5-4.5-5.5-1.8 0 1.8 3 1.8 5.5 1.8zM12 8.5c1.5-3.5 5.5-4.5 5.5-1.8 0 1.8-3 1.8-5.5 1.8z"/></g></svg></button>
@@ -35,5 +35,7 @@
 <div id="modal" class="hidden"><div id="modal-card"></div></div>
 <div id="toast"></div>
 <script type="module" src="app.js"></script>
+<!-- Ask: a small button in the bottom-right corner; it opens the Ask panel and hides while the panel is open -->
+<button class="ask-fab hidden" id="ask-btn" title="Ask about Fortnite" aria-label="Ask about Fortnite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8.5A1.5 1.5 0 0 1 19 17h-7.5L7 20.5V17H5a1.5 1.5 0 0 1-1.5-1.5V7A1.5 1.5 0 0 1 5 5.5z"/><path class="dots" d="M8.5 11.3h.01M12 11.3h.01M15.5 11.3h.01"/></svg><span>Ask</span></button>
 </body>
 </html>

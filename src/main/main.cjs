@@ -422,6 +422,42 @@ ipcMain.handle('ai:status', async () => {
   try { const r = await fetch(AI_BASE + '/v1/status', { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(8000) }); return r.ok ? await r.json() : { ok: false }; }
   catch { return { ok: false }; }
 });
+// Match Review: the replays Fortnite saves on this PC, read locally (replays.cjs). Names come from Epic when signed in.
+const replays = require('./replays.cjs')({ app, myId: () => get('epic', null)?.accountId || null, names: (ids) => epic.displayNames(ids) });
+ipcMain.handle('replays:list', () => replays.list());
+ipcMain.handle('replays:detail', (e, file) => replays.detail(String(file || '')));
+ipcMain.handle('replays:folder', () => { const d = replays.dir(); return require('node:fs').existsSync(d) ? shell.openPath(d) : 'missing'; });
+// Match Review's coach: the match goes to api.polaris.fm as numbers and known words only (review.ts on the server):
+// no names, no account IDs, no replay file. Uses one of today's Ask questions.
+ipcMain.handle('replays:review', async (e, req) => {
+  let install = get('installId', null);
+  if (!install) { install = require('node:crypto').randomUUID(); set('installId', install); }
+  let d; try { d = await replays.detail(String(req?.file || '')); } catch { return { error: 'unreadable' }; }
+  if (d.mode !== 'br') return { error: 'not_br' };
+  const extra = req?.extra && typeof req.extra === 'object' ? req.extra : {};
+  const fights = [];
+  d.elims.forEach((x, i) => {
+    if (!x.mine && !x.me) return;
+    const ex = extra[i] || {};
+    fights.push({ t: Math.round(x.t / 1000), kind: x.me ? (x.knocked ? 'knocked' : 'died') : (x.knocked ? 'knock' : 'kill'), cause: x.cause, ...(typeof ex.place === 'string' ? { place: ex.place } : {}), ...(x.mine && x.bot ? { bot: true } : {}), ...(Number.isFinite(ex.x) && Number.isFinite(ex.y) ? { x: ex.x, y: ex.y } : {}) });
+  });
+  // players left, sampled every minute from the lobby's eliminations
+  const fin = d.elims.filter((x) => !x.knocked).map((x) => x.t).sort((a, b) => a - b), players = d.players || 100, left = [];
+  for (let t = 0; t <= d.lengthMs; t += 60000) left.push([t / 1000, Math.max(1, players - fin.filter((f) => f <= t).length)]);
+  const s = d.stats;
+  const match = {
+    builds: !!d.builds, placement: d.placement, players: d.players, length: Math.round(d.lengthMs / 1000), out: d.diedAt == null ? null : Math.round(d.diedAt / 1000),
+    stats: s ? { accuracy: s.accuracy, assists: s.assists, eliminations: s.eliminations, damage: s.weaponDamage + s.otherDamage, taken: s.damageTaken, builds: s.damageToBuilds, gathered: s.materialsGathered, used: s.materialsUsed, travelled: Math.round(s.traveled / 100000), revives: s.revives } : null,
+    fights, left, lobbyElims: d.lobbyEliminations, history: Array.isArray(req?.history) ? req.history.slice(0, 15) : [],
+  };
+  try {
+    let p = await aiPass(install);
+    if (!p.pass) return { error: p.error || 'epic_sign_in', why: p.why };
+    let r = await aiPost('/v1/review', { install, pass: p.pass, match });
+    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { error: p.error || 'epic_sign_in' }; r = await aiPost('/v1/review', { install, pass: p.pass, match }); }
+    return r;
+  } catch { return { error: 'offline' }; }
+});
 // Ask reading the game files (off unless the person turns it on in the Ask panel; only with Fortnite closed)
 const gameFiles = require('./gamefiles.cjs')({
   app, log: (...a) => console.log(...a),
