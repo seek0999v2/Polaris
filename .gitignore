@@ -5,6 +5,9 @@ dist-new*/
 
 # exporter: built from tools/mapmine with the .NET SDK (see tools/mapmine/README.md)
 tools/mapmine/CUE4Parse/
+tools/replayread/FortniteReplayDecompressor/
+tools/replayread/bin/
+tools/replayread/obj/
 tools/mapmine/bin/
 tools/mapmine/obj/
 tools/mapmine/publish/

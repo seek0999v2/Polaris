@@ -2142,13 +2142,15 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 
 /* the theater */
 .mx-theater { display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 12px; height: max(560px, calc(100vh - 252px)); transition: opacity .2s; }
-.mx-theater.loading { opacity: .55; }
+.mx-theater.loading .mx-side { opacity: .5; transition: opacity .2s; }
 .mx-theater.tall { height: max(560px, calc(100vh - 144px)); }
 .mx-stage { position: relative; min-width: 0; overflow: hidden; border-radius: 20px; background: radial-gradient(110% 90% at 50% 46%, #04265c, #021a42 55%, #010c22); border: 1px solid var(--glass-line); cursor: grab; touch-action: none; user-select: none; outline: 0; isolation: isolate; }
 .mx-stage:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
 .mx-stage.grabbing { cursor: grabbing; }
 .mx-vig { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(140% 110% at 50% 45%, transparent 60%, rgba(1, 6, 18, .7)), linear-gradient(rgba(1, 6, 18, .35), transparent 22%, transparent 78%, rgba(1, 6, 18, .45)); z-index: 2; }
-.mx-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; --z: 1; }
+.mx-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; --z: 1; }
+/* only while the camera moves: a will-change kept on would freeze the map's raster at 1x and blur it when zoomed in */
+.mx-stage.moving .mx-world { will-change: transform; }
 .mx-island { position: absolute; max-width: none; pointer-events: none; filter: saturate(.92) brightness(.8) contrast(1.05); transition: filter .4s; -webkit-mask-image: radial-gradient(closest-side, #000 80%, transparent 99%); mask-image: radial-gradient(closest-side, #000 80%, transparent 99%); }
 .mx-world[data-zl="1"] .mx-island, .mx-world[data-zl="2"] .mx-island { filter: saturate(1) brightness(.9); }
 .mx-stage.island .mx-island { filter: saturate(.55) brightness(.62) contrast(1.05); }
@@ -2438,3 +2440,71 @@ img.img-broken { object-fit: contain !important; background: var(--surface-2) ur
 @keyframes mxin-f { from { opacity: 0; } }
 .mx-feed li { animation: mxin-r .35s cubic-bezier(.2, .8, .2, 1) both; }
 @media (prefers-reduced-motion: reduce) { .mx-stage .mx-plaque, .mx-stage .mx-hud, .mx-stage .mx-zoom, .mx-stage .mx-bar, .mx-theater > .mx-side, .mx-stage .mx-world, .mx-feed li, .bump, .mx-dot.now > i::after { animation: none; } .mx-dot > i, .mx-heat, .mx-tip { transition: none; } }
+
+/* Match Review: the live layer (storm, paths, players) sits between the island and the places/markers */
+.mx-world.base { z-index: 0; }
+.mx-live { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; }
+.mx-world:not(.base) { z-index: 2; }
+.mx-vig { z-index: 3; }
+.mx-hud-c.storm .ic { color: #c9a8ff; }
+.mx-hud-c.storm b { font-family: fn-normal, "Segoe UI", sans-serif; font-weight: 700; font-size: 13px; min-width: 0; color: #d9c6ff; white-space: nowrap; }
+.mx-hud-c.storm.closing { border-color: rgba(176, 120, 255, .6); box-shadow: 0 0 18px rgba(140, 80, 255, .35); }
+.mx-hud-c.storm.closing b { color: #fff; }
+.mx-sband { position: absolute; top: 2px; height: 34px; background: linear-gradient(rgba(150, 90, 255, .28), rgba(150, 90, 255, .12)); border-left: 1px solid rgba(190, 150, 255, .5); pointer-events: none; }
+.mx-fate.mx-prog { margin-top: 4px; color: var(--muted); font-size: 12px; }
+.mx-fate.mx-prog:empty { display: none; }
+
+/* the upscaled map tiles, over the 2048 px map and under everything else */
+.mx-tiles { position: absolute; inset: 0; pointer-events: none; }
+.mx-tile { position: absolute; max-width: none; opacity: 0; transition: opacity .25s ease; filter: saturate(.92) brightness(.8) contrast(1.05); }
+.mx-tile.in { opacity: 1; }
+.mx-tile.l2 { z-index: 1; }
+.mx-world[data-zl="1"] .mx-tile, .mx-world[data-zl="2"] .mx-tile { filter: saturate(1) brightness(.9); }
+.mx-stage.island .mx-tile { filter: saturate(.55) brightness(.62) contrast(1.05); }
+@media (prefers-reduced-motion: reduce) { .mx-tile { transition: none; } }
+
+/* ---- Match Review, Fortnite-style finish: slanted panels like the game's broadcast HUD (its SkewBox art), heavy type */
+.mx { --skew: 9px; }
+.mx-hud-c { border: 0; border-radius: 0; padding: 0 16px 0 18px; clip-path: polygon(var(--skew) 0, 100% 0, calc(100% - var(--skew)) 100%, 0 100%); background: linear-gradient(180deg, rgba(14, 20, 40, .92), rgba(8, 11, 24, .92)); box-shadow: none; }
+.mx-hud-c.you { background: linear-gradient(180deg, rgba(20, 70, 64, .92), rgba(8, 30, 28, .92)); }
+.mx-hud-c.storm { background: linear-gradient(180deg, rgba(58, 30, 110, .92), rgba(26, 12, 54, .92)); }
+.mx-hud-c.storm.closing { background: linear-gradient(180deg, rgba(120, 60, 220, .95), rgba(60, 24, 120, .95)); box-shadow: none; }
+.mx-hud-c.clock { background: linear-gradient(180deg, rgba(240, 242, 255, .95), rgba(200, 206, 230, .95)); }
+.mx-hud-c.clock b { color: #0b1020 !important; }
+.mx-hud { gap: 3px; filter: drop-shadow(0 6px 14px rgba(0, 0, 0, .45)); }
+.mx-plaque { border: 0; border-radius: 0; padding: 14px 24px 14px 20px; clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); background: linear-gradient(100deg, rgba(10, 16, 36, .94), rgba(10, 16, 36, .8)); }
+.mx-place b { font-size: 38px; text-shadow: 0 3px 0 rgba(0, 0, 0, .35); }
+.mx-place.win b { background: linear-gradient(180deg, #fff3b0 0%, #ffd34f 45%, #ffa51f 100%); -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 3px 0 #7a3b00) drop-shadow(0 0 18px rgba(255, 196, 60, .45)); text-shadow: none; }
+.mx-place.win .fi-crown { width: 40px; height: 40px; }
+.mx-tags span { border-radius: 0; padding: 3px 12px; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); background: rgba(255, 255, 255, .08); }
+.mx-mo { border: 0; border-radius: 0; padding: 8px 18px 8px 14px; clip-path: polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); background: linear-gradient(90deg, rgba(63, 227, 197, .18), var(--surface-2) 40%); border-left: 0; }
+.mx-mo.bad { background: linear-gradient(90deg, rgba(255, 93, 115, .2), var(--surface-2) 40%); }
+.mx-mo.gold { background: linear-gradient(90deg, rgba(255, 211, 107, .25), var(--surface-2) 40%); }
+.mx-mo b { font-family: fn, fn-title, sans-serif; font-weight: 400; font-size: 14px; letter-spacing: .02em; text-transform: uppercase; }
+.mx-mo:hover { filter: brightness(1.15); }
+.mx-play { border-radius: 0; clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%); width: 50px; }
+.mx-speed, .mx-follow { border-radius: 0; clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%); border: 0; background: rgba(255, 255, 255, .07); }
+.mx-follow.on { background: rgba(63, 227, 197, .18); }
+.mx-seg { border-radius: 0; clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%); }
+.mx-seg button { border-radius: 0; }
+.mx-seg button.on { background: linear-gradient(180deg, #f2f4ff, #cfd5ec); color: #0b1020; }
+.mx-bar { border-radius: 0; border: 0; clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%); padding-left: 16px; padding-right: 18px; background: linear-gradient(180deg, rgba(14, 20, 40, .92), rgba(8, 11, 24, .92)); }
+.mx-zoom { border-radius: 0; border: 0; background: linear-gradient(180deg, rgba(14, 20, 40, .92), rgba(8, 11, 24, .92)); }
+.mx-tabs button.on, .mx-filters button.on, .mx-stabs button.on { background: linear-gradient(180deg, #f2f4ff, #cfd5ec); color: #0b1020; }
+.mx-tabs button, .mx-stabs button { font-family: fn, fn-title, sans-serif; font-weight: 400; text-transform: uppercase; letter-spacing: .03em; font-size: 14px; }
+.mx-card { border-radius: 0; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); border: 0; padding-right: 20px; background: linear-gradient(170deg, var(--surface-2), var(--surface)); }
+.mx-card.win { background: linear-gradient(160deg, rgba(255, 211, 107, .32), rgba(255, 170, 40, .08) 55%, var(--surface) 100%); }
+.mx-card.on { box-shadow: none; background: linear-gradient(170deg, #2d3a66, #1b2340); }
+.mx-card.win.on { background: linear-gradient(160deg, rgba(255, 211, 107, .5), rgba(255, 170, 40, .16) 60%, #1b2340 100%); }
+.mx-card.on::after { left: 0; right: 12px; height: 4px; border-radius: 0; }
+.mx-kf .kn-tag { clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%); border-radius: 0; }
+/* loading a replay */
+.mx-loadcard { position: absolute; left: 50%; top: 50%; z-index: 9; transform: translate(-50%, -50%); display: grid; justify-items: center; gap: 4px; padding: 20px 34px 18px; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); background: linear-gradient(180deg, rgba(14, 20, 40, .95), rgba(8, 11, 24, .95)); }
+.mx-loadcard b { font-family: fn-title, fn, sans-serif; font-weight: 400; font-size: 24px; text-transform: uppercase; letter-spacing: .02em; }
+.mx-loadcard small { color: var(--muted); font-size: 12.5px; }
+.mx-loadcard i { width: 120px; height: 4px; margin-bottom: 8px; background: linear-gradient(90deg, transparent, #3fe3c5, #8f7dff, transparent) 0 0 / 50% 100% no-repeat, rgba(255, 255, 255, .08); animation: mxload 1s linear infinite; }
+@keyframes mxload { from { background-position: -60px 0, 0 0; } to { background-position: 180px 0, 0 0; } }
+.mx-stage-wait { display: grid; place-items: center; }
+@media (prefers-reduced-motion: reduce) { .mx-loadcard i { animation: none; } }
+.mx-card.cr { background: linear-gradient(170deg, rgba(27, 34, 53, .7), rgba(19, 24, 39, .7)); }
+.mx-card.cr.on { background: linear-gradient(170deg, #2d3a66, #1b2340); }

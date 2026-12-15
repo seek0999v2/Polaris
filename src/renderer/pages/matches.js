@@ -15,6 +15,8 @@ const sameDay = (a, b) => a.toDateString() === b.toDateString();
 const dayLabel = (t) => { const d = new Date(t), now = new Date(), y = new Date(); y.setDate(now.getDate() - 1); return sameDay(d, now) ? 'Today' : sameDay(d, y) ? 'Yesterday' : d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }); };
 const timeOf = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+// the island map, upscaled 4x into 512 px tiles (data/map/tiles, tools/mapmine/build-island-tiles.py), loaded as you zoom
+const TILE_INDEX = import('../../../data/map/tiles/index.js').then((m) => { const x = m.default; for (const L of Object.values(x.levels)) L.set = new Set(L.tiles); return x; }).catch(() => null);
 // world (cm) to a share of the island square, and the nearest named place
 const onMap = (at) => ({ x: ((at[0] - F.cx + F.span / 2) / F.span) * 100, y: ((at[1] - F.cy + F.span / 2) / F.span) * 100 });
 const inside = (p) => p.x >= 0 && p.x <= 100 && p.y >= 0 && p.y <= 100;
@@ -85,7 +87,7 @@ export async function renderMatches(root) {
   root.querySelector('#mx-folder').onclick = async () => { const r = await window.fc.replays.folder(); if (r === 'missing') toast('Fortnite hasn’t saved any replays on this PC yet.'); };
 
   const rail = root.querySelector('#mx-rail'), theater = root.querySelector('#mx-theater'), railRow = root.querySelector('.mx-railrow');
-  let filter = 'all', current = null, tab = 'match', stopView = null, loadSeq = 0;
+  let filter = 'all', current = null, tab = 'match', stopView = null, loadSeq = 0, routesData = null, routesRunning = false;
   const shown = () => all.filter((m) => filter === 'all' || (filter === 'br' ? m.mode === 'br' : filter === 'wins' ? m.mode === 'br' && m.placement === 1 : m.mode !== 'br'));
   function paintRail() {
     let day = '';
@@ -124,6 +126,9 @@ export async function renderMatches(root) {
     const card = rail.querySelector(`.mx-card[data-file="${CSS.escape(file)}"]`);
     if (card) rail.scrollTo({ left: card.offsetLeft - rail.clientWidth / 2 + card.offsetWidth / 2, behavior: reduced() ? 'auto' : 'smooth' });
     theater.classList.add('loading');
+    const st0 = theater.querySelector('.mx-stage');
+    if (st0 && !st0.querySelector('.mx-loadcard')) st0.insertAdjacentHTML('beforeend', '<div class="mx-loadcard mx-ui"><i></i><b>Loading replay</b><small>Reading where everyone went</small></div>');
+    else if (!st0) theater.innerHTML = '<div class="mx-stage mx-stage-wait"><div class="mx-loadcard"><i></i><b>Loading replay</b><small>Reading where everyone went</small></div></div><aside class="mx-side"></aside>';
     let d; try { d = await window.fc.replays.detail(file); } catch (e) { if (seq === loadSeq) { theater.classList.remove('loading'); theater.innerHTML = `<p class="mx-dim mx-none">This replay couldn't be read (${esc(e.message || e)}).</p>`; } return; }
     if (seq !== loadSeq || !theater.isConnected || tab !== 'match') return;
     stopView?.(); theater.classList.remove('loading');
@@ -140,6 +145,8 @@ export async function renderMatches(root) {
     const leftAt = (t) => { let lo = 0, hi = fin.length; while (lo < hi) { const m = (lo + hi) >> 1; if (fin[m] <= t) lo = m + 1; else hi = m; } return Math.max(1, players - lo); };
     const others = br.filter((m) => m.file !== d.file).slice(0, 20);
     const killer = d.diedAt != null ? meHit.filter((e) => !e.knocked).at(-1) : null;
+    // movement from the replay's network data (main/replays.cjs): every player's path and the storm, on the match clock
+    const mv = d.island && d.move?.players?.length ? prepMove(d.move) : null;
     // Your elimination count, the way Fortnite credits it: an elimination goes to whoever knocked the player, unless that
     // knock was over a minute before (they were revived since), else to whoever finished them. This matches the game's
     // own stat in 75 of 77 test matches; at the end of the match the HUD shows the game's own number.
@@ -174,6 +181,7 @@ export async function renderMatches(root) {
     const endgame = mine.find((e) => leftAt(e.t) <= 10);
     if (isBR && endgame) moments.push({ t: endgame.t, k: endgame.k, kind: 'good', rank: 3, icon: fi('alive'), label: 'Endgame fight', sub: `${leftAt(endgame.t)} players left` });
     if (isBR && d.placement === 1) moments.push({ t: total, k: null, kind: 'gold', rank: 1, icon: CROWN_IMG, label: 'Victory Royale', sub: clock(total) });
+    if (mv?.me?.landed) { const l = mv.me.landed; moments.push({ t: l.t, k: null, kind: 'good', rank: 6, icon: fi('fall'), label: 'Landed', sub: nearPlace([l.x, l.y]) || 'on the island', at: l }); }
     // one moment per stretch of the match: the most telling one wins when several land within 20 seconds
     const kept = [];
     for (const m of moments.slice().sort((a, b) => a.rank - b.rank)) if (!kept.some((x) => Math.abs(x.t - m.t) < 20000)) kept.push(m);
@@ -186,8 +194,8 @@ export async function renderMatches(root) {
     const tags = [`${dayLabel(d.at)} ${timeOf(d.at)}`, modeText(d), clock(total)];
     theater.innerHTML = `
       <div class="mx-stage${d.island ? '' : ' noisland'}" id="mx-stage" tabindex="0" aria-label="Match map. Scroll or pinch to zoom, drag to move, space to play.">
-        ${d.island ? `<div class="mx-world">${worldBase()}
-          <svg class="mx-path" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points=""/></svg>
+        ${d.island ? `<div class="mx-world base">${worldImg()}</div>${mv ? '<canvas class="mx-live"></canvas>' : ''}<div class="mx-world">${worldPois()}
+          ${mv ? '' : '<svg class="mx-path" viewBox="0 0 100 100" preserveAspectRatio="none"><polyline points=""/></svg>'}
           <div class="mx-dots">${E.filter((e) => e.q && inside(e.q)).map((e) => {
             const cls = e.me ? (e.knocked ? 'down' : 'dead') : e.mine ? (e.knocked ? 'knock' : 'kill') : 'lobby' + (e.knocked ? ' kn' : '');
             const tag = e.mine || e.me ? 'button' : 'span';
@@ -195,7 +203,7 @@ export async function renderMatches(root) {
           }).join('')}</div><div class="mx-pings"></div></div>` : '<div class="mx-noisle">Creative islands aren’t on the Battle Royale map.<br>Your fights are in the feed.</div>'}
         <div class="mx-vig"></div>
         <div class="mx-plaque mx-ui">${plaque}<div class="mx-tags">${tags.map((t) => `<span>${esc(t)}</span>`).join('')}</div></div>
-        <div class="mx-hud mx-ui">${isBR ? `<div class="mx-hud-c" title="Players left"><span class="ic">${ICON.alive}</span><b id="mx-alive">${players}</b></div>` : ''}<div class="mx-hud-c you" title="Your eliminations"><span class="ic">${ICON.elim}</span><b id="mx-kills">0</b></div><div class="mx-hud-c clock"><b id="mx-clock">0:00</b></div></div>
+        <div class="mx-hud mx-ui">${isBR ? `<div class="mx-hud-c" title="Players left"><span class="ic">${ICON.alive}</span><b id="mx-alive">${players}</b></div>` : ''}<div class="mx-hud-c you" title="Your eliminations"><span class="ic">${ICON.elim}</span><b id="mx-kills">0</b></div>${mv?.zones.length ? `<div class="mx-hud-c storm" title="Storm"><span class="ic">${fi('storm')}</span><b id="mx-storm"></b></div>` : ''}<div class="mx-hud-c clock"><b id="mx-clock">0:00</b></div></div>
         ${d.island ? `<div class="mx-zoom mx-ui"><button data-z="in" aria-label="Zoom in" title="Zoom in">+</button><button data-z="out" aria-label="Zoom out" title="Zoom out">−</button><button data-z="fit" aria-label="Whole island" title="Whole island">${ICON.fit}</button></div>` : ''}
         <div class="mx-tip" hidden></div>
         <div class="mx-bar mx-ui">
@@ -220,10 +228,12 @@ export async function renderMatches(root) {
 
     const stage = theater.querySelector('#mx-stage'), side = theater.querySelector('.mx-side'), feed = side.querySelector('#mx-feed');
     const offs = [];
-    const view = d.island ? makeStage(stage, { onPick: (k) => pick(k, 'map'), tipHtml: (k) => tipFor(byK.get(+k)) }) : null;
+    const view = d.island ? makeStage(stage, { onPick: (k) => pick(k, 'map'), tipHtml: (k) => tipFor(byK.get(+k)), onUserMove: () => { if (playing && follow) setFollow(false); } }) : null;
     if (view) offs.push(view.stop);
     const dots = view ? [...stage.querySelectorAll('.mx-dot')] : [];
     const line = stage.querySelector('.mx-path polyline'), pings = stage.querySelector('.mx-pings');
+    const live = mv && view ? makeLive(stage.querySelector('.mx-live'), view, mv, () => time, () => who === 'all', () => time >= total - 1 && !playing) : null;
+    if (live) view.onPaint(live.draw);
 
     // ---- feed
     let who = 'you';
@@ -240,7 +250,7 @@ export async function renderMatches(root) {
     feed.onpointerleave = () => view?.hover(null);
     side.querySelector('.mx-moments')?.addEventListener('click', (e) => {
       const b = e.target.closest('.mx-mo'); if (!b) return; const m = moments[+b.dataset.i];
-      stopPlay(); seek(m.t + 300); if (m.k != null) pick(m.k, 'moment');
+      stopPlay(); seek(m.t + 300); if (m.k != null) pick(m.k, 'moment'); else if (m.at && view) view.center(onMap([m.at.x, m.at.y]), 2.6);
     });
     side.querySelector('.mx-stabs').onclick = (e) => {
       const b = e.target.closest('button'); if (!b) return;
@@ -271,7 +281,8 @@ export async function renderMatches(root) {
     }
 
     // ---- time: the HUD, the dots, your path, the feed and the track all follow it
-    let time = total, playing = 0, speed = 1, follow = true;
+    let time = total, playing = 0, speed = +(localStorage.getItem('mxSpeed') || 1) || 1, follow = true;
+    const stormEl = stage.querySelector('#mx-storm');
     const aliveEl = stage.querySelector('#mx-alive'), killsEl = stage.querySelector('#mx-kills'), clockEl = stage.querySelector('#mx-clock');
     const track = stage.querySelector('.mx-track');
     track.innerHTML = trackHtml();
@@ -287,7 +298,9 @@ export async function renderMatches(root) {
       clockEl.textContent = clock(time);
       const f = time / total; head.style.left = `${f * 100}%`; unplayed.style.left = `${f * 100}%`;
       track.setAttribute('aria-valuenow', String(Math.round(time / 1000))); track.setAttribute('aria-valuetext', `${clock(time)}, ${leftAt(time)} players left`);
-      markFeed(); view?.refreshTip();
+      markFeed(); view?.refreshTip(); live?.draw();
+      if (stormEl) { const st = stormAt(mv.zones, time); stormEl.textContent = !st || st.until == null ? '–' : `${st.shrinking ? 'Closing' : 'Moves in'} ${clock(st.until)}`; stormEl.parentElement.classList.toggle('closing', !!st?.shrinking); }
+      if (fromPlay && follow && live) { const q = live.focus(time); if (q) view.follow(onMap([q.x, q.y]), 1.9); }
       if (fromPlay && time > prev) {
         // what just happened: a ping on the map, the row lights up in the feed, and the camera follows your fights
         for (const e of E) {
@@ -297,7 +310,7 @@ export async function renderMatches(root) {
           if (e.q && inside(e.q) && pings) ping(e);
           const row = feed.querySelector(`.mx-kf[data-k="${e.k}"]`);
           if (row) { row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash'); feed.scrollTo({ top: row.parentElement.offsetTop - feed.clientHeight + row.offsetHeight + 16, behavior: reduced() ? 'auto' : 'smooth' }); }
-          if (yoursE && follow && view && e.q && inside(e.q)) view.center(e.q, 2.4);
+          if (yoursE && follow && view && !live && e.q && inside(e.q)) view.center(e.q, 2.4);
         }
       }
     }
@@ -313,8 +326,9 @@ export async function renderMatches(root) {
       let p = `M0,${Y(players)}`, n = players; for (const t of fin) p += `H${X(t).toFixed(1)}V${Y(n = Math.max(1, n - 1)).toFixed(1)}`; p += 'H1000';
       const ticks = yours.map((e) => `<i class="mx-tick ${e.me ? 'me' : e.knocked ? 'kn' : 'kill'}" style="left:${(e.t / total) * 100}%"></i>`).join('');
       const flags = moments.map((m, i) => `<i class="mx-flag ${m.kind}" data-i="${i}" style="left:${(m.t / total) * 100}%"></i>`).join('');
+      const bands = (mv?.zones || []).filter((z) => z.finish > 0 && z.start < total).map((z) => `<i class="mx-sband" style="left:${(Math.max(0, z.start) / total) * 100}%;width:${((Math.min(total, z.finish) - Math.max(0, z.start)) / total) * 100}%" title="Storm closing"></i>`).join('');
       return `<svg viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true">${isBR ? `<path class="area" d="${p}V40H0Z"/><path class="line" d="${p}"/>` : ''}</svg>
-        <div class="mx-unplayed"></div>${ticks}${flags}<div class="mx-head"><i></i></div><div class="mx-thover" hidden></div>`;
+        ${bands}<div class="mx-unplayed"></div>${ticks}${flags}<div class="mx-head"><i></i></div><div class="mx-thover" hidden></div>`;
     }
     const tAt = (x) => { const r = track.getBoundingClientRect(); return ((x - r.left) / r.width) * total; };
     let scrub = false;
@@ -339,24 +353,27 @@ export async function renderMatches(root) {
     function stopPlay() { if (playing) cancelAnimationFrame(playing); playing = 0; playBtn.classList.remove('on'); playBtn.setAttribute('aria-label', 'Play the match'); stage.classList.remove('playing'); }
     function togglePlay() {
       if (playing) { stopPlay(); return; }
-      if (time >= total - 500) seek(0);
+      if (time >= total - 500) seek(mv?.me ? Math.max(0, mv.me.first - 3000) : 0);
       playBtn.classList.add('on'); playBtn.setAttribute('aria-label', 'Pause'); stage.classList.add('playing');
       let last = performance.now();
       const tick = (now) => {
-        seek(time + (now - last) * (total / 30000) * speed, { fromPlay: true }); last = now; // the whole match in 30 seconds at 1×
+        seek(time + (now - last) * speed, { fromPlay: true }); last = now; // real time at 1×, like Fortnite's replay viewer
         if (time >= total) { stopPlay(); return; }
         playing = requestAnimationFrame(tick);
       };
       playing = requestAnimationFrame(tick);
     }
     playBtn.onclick = togglePlay;
-    speedBtn.onclick = () => { speed = speed === 1 ? 2 : speed === 2 ? 4 : 1; speedBtn.textContent = `${speed}×`; };
+    const SPEEDS = [1, 2, 4, 8, 16];
+    speedBtn.textContent = `${speed}×`;
+    speedBtn.onclick = () => { speed = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]; speedBtn.textContent = `${speed}×`; localStorage.setItem('mxSpeed', String(speed)); };
     const fb = stage.querySelector('.mx-follow');
-    if (fb) fb.onclick = () => { follow = !follow; fb.classList.toggle('on', follow); fb.setAttribute('aria-pressed', String(follow)); };
+    function setFollow(on) { follow = on; if (fb) { fb.classList.toggle('on', on); fb.setAttribute('aria-pressed', String(on)); } }
+    if (fb) fb.onclick = () => setFollow(!follow);
     offs.push(stopPlay);
 
     paintFeed(); seek(total);
-    const framed = yours.filter((e) => e.q && inside(e.q)).map((e) => e.q);
+    const framed = mv?.me ? Array.from({ length: Math.min(60, mv.me.n) }, (_, i) => { const j = Math.floor((i * (mv.me.n - 1)) / Math.max(1, Math.min(60, mv.me.n) - 1)); return onMap([mv.me.X[j], mv.me.Y[j]]); }).filter(inside) : yours.filter((e) => e.q && inside(e.q)).map((e) => e.q);
     if (view && framed.length) view.frame(framed);
     return () => offs.forEach((f) => f());
   }
@@ -412,17 +429,33 @@ export async function renderMatches(root) {
 
   // ===================================================================================================== your island
   function renderIsland() {
-    const games = br.filter((m) => m.island && m.pts?.length);
+    // your fights per match: from the replay's own owner once the routes are read, else from the Epic account signed in
+    const ptsOf = (m) => routesData?.[m.file]?.pts || m.pts || [];
+    const games = br.filter((m) => m.island && (routesData?.[m.file] || m.pts?.length));
+    if (!games.length && (routesRunning || !routesData)) {
+      if (!routesRunning) { routesRunning = true; const off = window.fc.replays.onRoutes?.((p) => { const el = theater.querySelector('#mx-isle-prog'); if (el) el.textContent = p.total ? `${p.done} of ${p.total} matches read` : ''; }); window.fc.replays.routes().then((r) => { routesData = r; }).catch(() => { routesData = {}; }).finally(() => { routesRunning = false; off?.(); if (tab === 'island' && theater.isConnected) { stopView?.(); stopView = renderIsland(); } }); }
+      theater.innerHTML = `<div class="mx-none mx-island-empty"><b>Reading where you went in every match</b><p class="mx-dim">Polaris reads each replay's movement once, at low priority. It takes a few minutes the first time.</p><p class="mx-dim" id="mx-isle-prog"></p></div>`;
+      return () => {};
+    }
     if (!games.length) {
       theater.innerHTML = `<div class="mx-none mx-island-empty"><b>${signedIn ? 'No fights to map yet' : 'Sign in with Epic to map your island'}</b><p class="mx-dim">${signedIn ? 'Play a Battle Royale match with replays on, and where you drop, fight and go down shows up here.' : 'Replays name players by their Epic account, so Polaris needs to know which one is you.'}</p></div>`;
       return () => {};
     }
     const at = (p) => [p[2] * 100, p[3] * 100];
-    const fights = [], deaths = [], drops = new Map();
+    const fights = [], deaths = [], drops = new Map(), goes = [];
+    // your paths, read from every match's movement in the background (the first visit takes a minute or two)
+    if (!routesData && !routesRunning) {
+      routesRunning = true;
+      const off = window.fc.replays.onRoutes?.((p) => { const el = theater.querySelector('#mx-isle-prog'); if (el) el.textContent = p.total ? `Reading where you went in each match: ${p.done} of ${p.total}` : ''; });
+      window.fc.replays.routes().then((r) => { routesData = r; }).catch(() => { routesData = {}; }).finally(() => { routesRunning = false; off?.(); if (tab === 'island' && theater.isConnected) { stopView?.(); stopView = renderIsland(); } });
+    }
     for (const m of games) {
-      for (const p of m.pts) (p[1] >= 2 ? deaths : fights).push(onMap(at(p)));
-      // your drop: where your first fight of the match was
-      const first = m.pts.slice().sort((a, b) => a[0] - b[0])[0];
+      for (const p of ptsOf(m)) (p[1] >= 2 ? deaths : fights).push(onMap(at(p)));
+      const route = routesData?.[m.file];
+      if (route) for (let i = 0; i < route.path.length; i += 2) goes.push(onMap([route.path[i] * 100, route.path[i + 1] * 100]));
+      // your drop: where you landed (from your path), else where your first fight was
+      const first = route ? [0, 0, route.landed[0], route.landed[1]] : ptsOf(m).slice().sort((a, b) => a[0] - b[0])[0];
+      if (!first) continue;
       const place = nearest(at(first), true) || nearest(at(first));
       const key = place ? place.name : 'Out on its own';
       const g = drops.get(key) || { name: key, place, n: 0, wins: 0, sumPlace: 0, sumElims: 0, early: 0, pts: [] };
@@ -433,7 +466,7 @@ export async function renderMatches(root) {
     const dropList = [...drops.values()].sort((a, b) => b.n - a.n || a.sumPlace / a.n - b.sumPlace / b.n);
     const best = dropList.filter((g) => g.n >= 2).sort((a, b) => a.sumPlace / a.n - b.sumPlace / b.n)[0];
     const deathPlaces = new Map();
-    for (const m of games) for (const p of m.pts) if (p[1] === 3) { const pl = nearest(at(p), true)?.name || 'open ground'; deathPlaces.set(pl, (deathPlaces.get(pl) || 0) + 1); }
+    for (const m of games) for (const p of ptsOf(m)) if (p[1] === 3) { const pl = nearest(at(p), true)?.name || 'open ground'; deathPlaces.set(pl, (deathPlaces.get(pl) || 0) + 1); }
     const worst = [...deathPlaces.entries()].sort((a, b) => b[1] - a[1])[0];
     const wins = games.filter((m) => m.placement === 1).length;
     const avgPlace = (g) => (g.sumPlace / g.n).toFixed(1);
@@ -444,10 +477,10 @@ export async function renderMatches(root) {
           <div class="mx-drops">${dropList.map((g, i) => { if (!g.place) return ''; const q = onMap([g.place.x, g.place.y]); return inside(q) ? `<button class="mx-drop${g === best ? ' best' : ''}" data-i="${i}" style="left:${q.x}%;top:${q.y}%;--s:${Math.min(1.8, 0.85 + g.n / Math.max(4, games.length / 3)).toFixed(2)}" aria-label="${esc(`${g.name}: ${g.n} drops`)}"><b>${g.n}</b></button>` : ''; }).join('')}</div>
         </div>
         <div class="mx-vig"></div>
-        <div class="mx-plaque mx-ui"><div class="mx-place"><b>Your island</b></div><div class="mx-fate">${games.length} Battle Royale matches on this PC</div></div>
+        <div class="mx-plaque mx-ui"><div class="mx-place"><b>Your island</b></div><div class="mx-fate">${games.length} Battle Royale matches on this PC</div><div class="mx-fate mx-prog" id="mx-isle-prog">${routesRunning ? 'Reading where you went in each match…' : ''}</div></div>
         <div class="mx-zoom mx-ui"><button data-z="in" aria-label="Zoom in">+</button><button data-z="out" aria-label="Zoom out">−</button><button data-z="fit" aria-label="Whole island">${ICON.fit}</button></div>
         <div class="mx-tip" hidden></div>
-        <div class="mx-bar mx-ui island"><div class="mx-seg big" role="group" aria-label="Show"><button class="on" data-h="fights">Where you win fights</button><button data-h="deaths">Where you go down</button><button data-h="drops">Your drops</button></div></div>
+        <div class="mx-bar mx-ui island"><div class="mx-seg big" role="group" aria-label="Show">${goes.length ? '<button class="on" data-h="go">Where you go</button>' : ''}<button${goes.length ? '' : ' class="on"'} data-h="fights">Where you win fights</button><button data-h="deaths">Where you go down</button><button data-h="drops">Your drops</button></div></div>
       </div>
       <aside class="mx-side">
         <div class="mx-isum">
@@ -455,9 +488,9 @@ export async function renderMatches(root) {
           <div><b>#${(games.reduce((n, m) => n + (m.placement || 0), 0) / games.length).toFixed(1)}</b><span>avg place</span></div><div><b>${(fights.length / games.length).toFixed(1)}</b><span>fights won a game</span></div>
         </div>
         ${best ? `<div class="mx-insight"><span class="mx-coach-i">${ICON.spark}</span><p>Your best drop is <b>${esc(best.name)}</b>: you average <b>#${avgPlace(best)}</b> from there over ${best.n} games${best.wins ? `, with ${best.wins} win${best.wins === 1 ? '' : 's'}` : ''}.${worst && worst[1] >= 2 ? ` You get eliminated most around <b>${esc(worst[0])}</b> (${worst[1]}×).` : ''}</p></div>` : ''}
-        <div class="mx-col-h"><b>Your drops</b><small>where your first fight was</small></div>
+        <div class="mx-col-h"><b>Your drops</b><small>${routesData ? 'where you landed' : 'where your first fight was'}</small></div>
         <div class="mx-dropt"><div class="mx-dr head"><span class="n">Place</span><span class="c">Games</span><span class="p">Avg</span><span class="w">Wins</span></div>${dropList.map((g, i) => `<button class="mx-dr${g === best ? ' best' : ''}" data-i="${i}"${g.place ? '' : ' disabled'}><span class="n">${esc(g.name)}</span><span class="c">${g.n}</span><span class="p">#${avgPlace(g)}</span><span class="w">${g.wins || '–'}</span><span class="bar"><i style="width:${(g.n / dropList[0].n) * 100}%"></i></span></button>`).join('')}</div>
-        <p class="mx-dim mx-foot">Avg is how you placed in the matches where you dropped there.</p>
+        <p class="mx-dim mx-foot">Avg is how you placed in the matches where you ${routesData ? 'landed' : 'dropped'} there.</p>
       </aside>`;
 
     const stage = theater.querySelector('#mx-stage');
@@ -467,7 +500,7 @@ export async function renderMatches(root) {
     // A density map, not stacked glows: each fight is splatted onto a grid, the grid is blurred (three box blurs make a
     // gaussian), then coloured by how dense it is on a ramp from clear to the layer's colour to near-white, with contour
     // lines at even steps, like a thermal topo map. Drawn small and scaled up smoothly.
-    const RAMPS = { fights: [[16, 120, 112], [63, 227, 197], [214, 255, 246]], deaths: [[128, 24, 52], [255, 93, 115], [255, 222, 206]], drops: [[138, 92, 0], [255, 211, 107], [255, 246, 214]] };
+    const RAMPS = { go: [[18, 70, 150], [86, 168, 255], [226, 242, 255]], fights: [[16, 120, 112], [63, 227, 197], [214, 255, 246]], deaths: [[128, 24, 52], [255, 93, 115], [255, 222, 206]], drops: [[138, 92, 0], [255, 211, 107], [255, 246, 214]] };
     function heat(pts, ramp) {
       const N = 512, g = new Float32Array(N * N), tmp = new Float32Array(N * N);
       for (const p of pts) {
@@ -508,7 +541,7 @@ export async function renderMatches(root) {
     function layer(h) {
       stage.dataset.h = h; canvas.classList.remove('in'); clearTimeout(fade);
       // fade out, redraw, fade in
-      fade = setTimeout(() => { heat(h === 'fights' ? fights : h === 'deaths' ? deaths : dropList.flatMap((g) => g.pts), RAMPS[h]); canvas.classList.add('in'); }, reduced() ? 0 : 160);
+      fade = setTimeout(() => { heat(h === 'go' ? goes : h === 'fights' ? fights : h === 'deaths' ? deaths : dropList.flatMap((g) => g.pts), RAMPS[h]); canvas.classList.add('in'); }, reduced() ? 0 : 160);
     }
     stage.querySelector('.mx-seg').onclick = (e) => { const b = e.target.closest('button'); if (!b) return; stage.querySelectorAll('.mx-seg button').forEach((x) => x.classList.toggle('on', x === b)); layer(b.dataset.h); };
     function pickDrop(i) {
@@ -518,7 +551,7 @@ export async function renderMatches(root) {
       view.select(i, onMap([g.place.x, g.place.y]), 1.7);
     }
     theater.querySelector('.mx-dropt').onclick = (e) => { const b = e.target.closest('button.mx-dr'); if (b) pickDrop(+b.dataset.i); };
-    layer('fights');
+    layer(goes.length ? 'go' : 'fights');
     return view.stop;
   }
 
@@ -526,16 +559,47 @@ export async function renderMatches(root) {
   // The island as a square "world" inside a stage of any shape, with a camera that eases: the wheel and buttons zoom
   // smoothly toward the pointer, a drag keeps its momentum when you let go, a pinch zooms, and flying to a fight glides
   // there. Home is the playable island (where its named places are), not the whole texture with its fog and sea.
-  function makeStage(stage, { onPick, tipHtml, dotSel = '.mx-dot', key = 'k' }) {
-    const world = stage.querySelector('.mx-world'), tip = stage.querySelector('.mx-tip');
+  function makeStage(stage, { onPick, tipHtml, dotSel = '.mx-dot', key = 'k', onUserMove = () => {} }) {
+    // the map can be in two layers (the island below a live canvas, places and markers above it); both move together
+    const worlds = [...stage.querySelectorAll('.mx-world')], world = worlds.at(-1), tip = stage.querySelector('.mx-tip');
+    const hooks = [];
+    // sharper map as you zoom in: the tiles that are on screen, at the level the zoom needs, over the 2048 px map
+    const tileLayer = document.createElement('div'); tileLayer.className = 'mx-tiles';
+    worlds[0].querySelector('.mx-island')?.after(tileLayer);
+    let tiles = null, tileQueued = false; const shown = new Map();
+    TILE_INDEX.then((x) => { tiles = x; paintTiles(); });
+    function paintTiles() {
+      tileQueued = false; if (!tiles) return;
+      const perSrc = (S * cam.z) / 2048; // screen pixels per pixel of the game's map
+      const lvl = perSrc > 2.1 ? 2 : perSrc > 1.05 ? 1 : 0, L = tiles.levels[lvl];
+      const want = new Set();
+      if (L) {
+        const n = L.n, span = S * cam.z;
+        const a = (v) => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
+        const x0 = a(-cam.x / span), x1 = a((W - cam.x) / span), y0 = a(-cam.y / span), y1 = a((H - cam.y) / span);
+        for (let ty = y0; ty <= y1; ty++) for (let tx = x0; tx <= x1; tx++) { const id = `${tx}_${ty}`; if (L.set.has(id)) want.add(`${lvl}/${id}`); }
+        for (const key of want) {
+          if (shown.has(key)) continue;
+          const [, id] = key.split('/'), [tx, ty] = id.split('_').map(Number), img = new Image();
+          img.className = `mx-tile l${lvl}`; img.alt = ''; img.draggable = false; img.decoding = 'async';
+          // a hair of overlap so no seam shows between tiles
+          img.style.cssText = `left:${(tx / n) * 100}%;top:${(ty / n) * 100}%;width:${100 / n + 0.02}%;height:${100 / n + 0.02}%`;
+          img.onload = () => img.classList.add('in'); img.src = `../../data/map/tiles/${key}.jpg`;
+          tileLayer.append(img); shown.set(key, img);
+        }
+      }
+      // keep the other level's tiles a moment while the new ones load, then let them go
+      for (const [key, img] of shown) if (!want.has(key) && (!key.startsWith(lvl + '/') || shown.size > 90)) { shown.delete(key); setTimeout(() => img.remove(), 400); }
+    }
+    hooks.push(() => { if (!tileQueued) { tileQueued = true; requestAnimationFrame(paintTiles); } });
     let W = 1, H = 1, S = 1, tipOn = null, picked = null;
     const cam = { z: 1, x: 0, y: 0 }, to = { z: 1, x: 0, y: 0 }; // the camera now, and where it is heading
-    let vx = 0, vy = 0, raf = 0, last = 0, home = { z: 1, cx: 50, cy: 50 };
+    let vx = 0, vy = 0, raf = 0, last = 0, home = { z: 1, cx: 50, cy: 50 }, settle = 0;
     const markers = () => [...world.querySelectorAll(dotSel)];
     const xs = POIS.map((p) => onMap([p.x, p.y])).filter(inside);
     const bounds = xs.length ? { x0: Math.min(...xs.map((q) => q.x)) - 6, x1: Math.max(...xs.map((q) => q.x)) + 6, y0: Math.min(...xs.map((q) => q.y)) - 6, y1: Math.max(...xs.map((q) => q.y)) + 6 } : { x0: 0, x1: 100, y0: 0, y1: 100 };
     const measure = () => {
-      W = stage.clientWidth || 1; H = stage.clientHeight || 1; S = Math.min(W, H); world.style.width = world.style.height = `${S}px`;
+      W = stage.clientWidth || 1; H = stage.clientHeight || 1; S = Math.min(W, H); for (const w of worlds) w.style.width = w.style.height = `${S}px`;
       const bw = ((bounds.x1 - bounds.x0) / 100) * S, bh = ((bounds.y1 - bounds.y0) / 100) * S;
       home = { z: Math.max(1, Math.min(W / bw, H / bh) * 0.96), cx: (bounds.x0 + bounds.x1) / 2, cy: (bounds.y0 + bounds.y1) / 2 };
     };
@@ -549,11 +613,13 @@ export async function renderMatches(root) {
     const goHome = () => aim({ x: home.cx, y: home.cy }, home.z);
     const zoomAt = (px, py, nz) => { nz = Math.max(minZ(), Math.min(12, nz)); to.x = px - ((px - to.x) * nz) / to.z; to.y = py - ((py - to.y) * nz) / to.z; to.z = nz; clampTo(to); kick(); };
     function paint() {
-      world.style.transform = `translate3d(${cam.x}px, ${cam.y}px, 0) scale(${cam.z})`;
-      world.style.setProperty('--z', cam.z.toFixed(4));
+      for (const w of worlds) { w.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`; w.style.setProperty('--z', cam.z.toFixed(4)); }
+      // moving: a cheap scaled bitmap; still: drawn again at the real zoom, sharp
+      stage.classList.add('moving'); clearTimeout(settle); settle = setTimeout(() => stage.classList.remove('moving'), 140);
       const zl = cam.z >= home.z * 2.4 ? 2 : cam.z >= home.z * 1.4 ? 1 : 0;
-      if (world.dataset.zl !== String(zl)) world.dataset.zl = zl;
+      if (world.dataset.zl !== String(zl)) for (const w of worlds) w.dataset.zl = zl;
       if (tipOn != null) placeTip(tipOn);
+      for (const f of hooks) f();
     }
     function frame(now) {
       const dt = Math.min(64, now - (last || now)); last = now;
@@ -595,7 +661,7 @@ export async function renderMatches(root) {
         const p0 = drag.pts.get(e.pointerId); if (!p0) return;
         const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
         if (!moved && Math.hypot(dx, dy) < 4) return;
-        if (!moved) { moved = true; try { stage.setPointerCapture(e.pointerId); } catch { /* gone */ } stage.classList.add('grabbing'); showTip(null); }
+        if (!moved) { moved = true; try { stage.setPointerCapture(e.pointerId); } catch { /* gone */ } stage.classList.add('grabbing'); showTip(null); onUserMove(); }
         to.x = drag.x + dx; to.y = drag.y + dy; clampTo(to); Object.assign(cam, to); paint();
         trail.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (trail.length > 6) trail.shift();
       } else if (pts.size === 2 && drag.pts.size === 2) {
@@ -616,7 +682,7 @@ export async function renderMatches(root) {
       if (e.target.closest('.mx-ui')) return;
       const el = e.target.closest(`button${dotSel}`); if (el) onPick(+el.dataset[key]);
     });
-    stage.addEventListener('wheel', (e) => { if (e.target.closest('.mx-ui')) return; e.preventDefault(); const v = stage.getBoundingClientRect(); zoomAt(e.clientX - v.left, e.clientY - v.top, to.z * Math.exp(-e.deltaY * 0.0028)); }, { passive: false });
+    stage.addEventListener('wheel', (e) => { if (e.target.closest('.mx-ui')) return; e.preventDefault(); onUserMove(); const v = stage.getBoundingClientRect(); zoomAt(e.clientX - v.left, e.clientY - v.top, to.z * Math.exp(-e.deltaY * 0.0028)); }, { passive: false });
     stage.addEventListener('dblclick', (e) => { if (e.target.closest('.mx-ui')) return; const v = stage.getBoundingClientRect(); zoomAt(e.clientX - v.left, e.clientY - v.top, to.z * 2); });
     stage.addEventListener('keydown', (e) => {
       if (e.target !== stage) return;
@@ -648,6 +714,10 @@ export async function renderMatches(root) {
         aim({ x: (Math.min(...fx) + Math.max(...fx)) / 2, y: (Math.min(...fy) + Math.max(...fy)) / 2 }, nz);
       },
       center: (q, nz) => aim(q, Math.max(to.z, home.z * nz)),
+      // keep a moving point in the middle (the eased camera smooths it)
+      follow(q, nz) { const z = Math.max(to.z, home.z * nz); to.z = z; to.x = W / 2 - (q.x / 100) * S * z; to.y = H / 2 - (q.y / 100) * S * z; clampTo(to); kick(); },
+      cam: () => ({ x: cam.x, y: cam.y, z: cam.z, S, W, H }),
+      onPaint: (f) => hooks.push(f),
       select(k, q, zf = 2.6) { picked = String(k); for (const el of markers()) el.classList.toggle('sel', el.dataset[key] === String(k)); if (q) aim(q, Math.max(to.z, home.z * zf)); showTip(String(k)); },
       refreshTip() { if (tipOn == null) return; const el = world.querySelector(`${dotSel}[data-${key}="${tipOn}"]`); if (!el || el.classList.contains('later')) { showTip(null); if (el?.classList.contains('later')) picked = null; } },
       hover(k) { for (const el of markers()) el.classList.toggle('hl', k != null && el.dataset[key] === String(k)); showTip(k != null ? String(k) : picked); },
@@ -655,10 +725,137 @@ export async function renderMatches(root) {
     };
   }
 
-  function worldBase() {
-    return `<img class="mx-island" src="../../data/map/${esc(F.image || 'island.jpg')}" alt="" draggable="false" style="width:${((F.size + 2 * F.margin) / F.size) * 100}%;left:${(-F.margin / F.size) * 100}%;top:${(-F.margin / F.size) * 100}%">
-      ${POIS.map((p) => { const q = onMap([p.x, p.y]); return inside(q) ? `<span class="mx-poi${p.kind === 'landmark' ? ' lm' : ''}" style="left:${q.x}%;top:${q.y}%">${esc(p.name)}</span>` : ''; }).join('')}`;
+  function worldImg() { return `<img class="mx-island" src="../../data/map/${esc(F.image || 'island.jpg')}" alt="" draggable="false" style="width:${((F.size + 2 * F.margin) / F.size) * 100}%;left:${(-F.margin / F.size) * 100}%;top:${(-F.margin / F.size) * 100}%">`; }
+  function worldPois() { return POIS.map((p) => { const q = onMap([p.x, p.y]); return inside(q) ? `<span class="mx-poi${p.kind === 'landmark' ? ' lm' : ''}" style="left:${q.x}%;top:${q.y}%">${esc(p.name)}</span>` : ''; }).join(''); }
+  function worldBase() { return worldImg() + worldPois(); }
+}
+
+// ===================================================================================================== movement
+// Paths become typed arrays (time ms, x, y cm, yaw, flags: 1 knocked, 2 in storm, 8 skydiving); positions in between
+// samples are interpolated, and a player is shown only while they have samples (not before landing, not after dying).
+const SQUAD = ['#ffcf4a', '#6aa8ff', '#c792ff', '#ff8fb1'];
+const nearPlace = (at) => near(at);
+function prepMove(move) {
+  const players = move.players.map((p) => {
+    const n = p.track.length / 5, T = new Float64Array(n), X = new Float64Array(n), Y = new Float64Array(n), A = new Float32Array(n), FL = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { T[i] = p.track[i * 5]; X[i] = p.track[i * 5 + 1]; Y[i] = p.track[i * 5 + 2]; A[i] = p.track[i * 5 + 3]; FL[i] = p.track[i * 5 + 4]; }
+    return { name: p.name, me: p.me, mate: p.mate, bot: p.bot, died: p.died, n, T, X, Y, A, FL, first: n ? T[0] : 0, last: n ? T[n - 1] : 0 };
+  }).filter((p) => p.n > 1);
+  const me = players.find((p) => p.me) || null;
+  const mates = players.filter((p) => p.mate);
+  mates.forEach((p, i) => { p.color = SQUAD[i % SQUAD.length]; });
+  if (me) { me.color = '#3fe3c5'; me.landed = move.landed || null; } // where you landed: worked out in main/replays.cjs (speed after the bus)
+  return { players, me, mates, zones: move.zones || [], playlist: move.playlist };
+}
+function posAt(p, t) {
+  if (!p.n || t < p.first - 300 || t > p.last + 1200) return null;
+  let lo = 0, hi = p.n - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (p.T[m] <= t) lo = m; else hi = m - 1; }
+  const i = lo, j = i + 1;
+  if (p.T[i] > t) return { x: p.X[0], y: p.Y[0], yaw: p.A[0], fl: p.FL[0] };
+  if (j < p.n && p.T[j] - p.T[i] < 4000) {
+    const f = (t - p.T[i]) / Math.max(1, p.T[j] - p.T[i]);
+    return { x: p.X[i] + (p.X[j] - p.X[i]) * f, y: p.Y[i] + (p.Y[j] - p.Y[i]) * f, yaw: f < 0.5 ? p.A[i] : p.A[j], fl: p.FL[i] };
   }
+  return t - p.T[i] > 1200 ? null : { x: p.X[i], y: p.Y[i], yaw: p.A[i], fl: p.FL[i] };
+}
+// the storm at a moment: the safe circle (shrinking or still), the next one once it is known, and the clock to the next change
+function stormAt(zones, t) {
+  if (!zones.length) return null;
+  const lerp = (a, b, f) => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f, r: a.r + (b.r - a.r) * f });
+  if (t < zones[0].start) return { c: zones[0].from, next: zones[0].to, shrinking: false, until: zones[0].start - t, phase: 0 };
+  for (let i = 0; i < zones.length; i++) {
+    const z = zones[i];
+    if (t <= z.finish) return { c: lerp(z.from, z.to, (t - z.start) / Math.max(1, z.finish - z.start)), next: z.to, shrinking: true, until: z.finish - t, phase: i + 1 };
+    const n = zones[i + 1];
+    if (!n || t < n.start) return { c: z.to, next: n ? n.to : null, shrinking: false, until: n ? n.start - t : null, phase: i + 1 };
+  }
+  return null;
+}
+function makeLive(canvas, view, mv, getT, everyone, atEnd = () => false) {
+  const ctx = canvas.getContext('2d'); let queued = false;
+  const TAU = Math.PI * 2;
+  function draw() {
+    queued = false;
+    const { x: cx, y: cy, z, S, W, H } = view.cam(), dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) { canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr); canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    const k = (S * z) / F.span; // pixels per cm
+    const P = (x, y) => [cx + (((x - F.cx + F.span / 2) / F.span) * S * z), cy + (((y - F.cy + F.span / 2) / F.span) * S * z)];
+    const t = getT();
+    // the storm: everything outside the safe circle tinted, the circle's edge, the next circle dashed
+    const st = stormAt(mv.zones, t);
+    if (st) {
+      const [sx, sy] = P(st.c.x, st.c.y), r = st.c.r * k;
+      ctx.save();
+      // at the very end the storm covers nearly everything: keep its last circle, drop the tint, so your route reads
+      if (!atEnd()) { ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.arc(sx, sy, Math.max(0, r), 0, TAU, true); ctx.fillStyle = 'rgba(118, 58, 220, .32)'; ctx.fill('evenodd'); }
+      ctx.beginPath(); ctx.arc(sx, sy, Math.max(0, r), 0, TAU); ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(214, 190, 255, .95)'; ctx.shadowColor = 'rgba(160, 100, 255, .9)'; ctx.shadowBlur = 10; ctx.stroke();
+      if (st.next && (st.next.r !== st.c.r || st.next.x !== st.c.x)) {
+        const [nx, ny] = P(st.next.x, st.next.y);
+        ctx.shadowBlur = 0; ctx.setLineDash([7, 7]); ctx.lineWidth = 1.6; ctx.strokeStyle = 'rgba(255, 255, 255, .8)';
+        ctx.beginPath(); ctx.arc(nx, ny, st.next.r * k, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+    // paths so far: yours and your squad's; breaks where someone jumped a long way at once (reboots, launch pads)
+    const trail = (p, w, alpha) => {
+      ctx.beginPath(); let started = false, px = 0, py = 0, pt = 0;
+      for (let i = 0; i < p.n && p.T[i] <= t; i++) {
+        const [x, y] = P(p.X[i], p.Y[i]);
+        const jump = started && (p.T[i] - pt > 6000 || Math.hypot(p.X[i] - p.X[i - 1], p.Y[i] - p.Y[i - 1]) > 40000);
+        if (!started || jump) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        started = true; px = x; py = y; pt = p.T[i];
+      }
+      const now = posAt(p, t); if (now && started) { const [x, y] = P(now.x, now.y); ctx.lineTo(x, y); }
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.strokeStyle = 'rgba(0, 0, 0, .45)'; ctx.lineWidth = w + 2.5; ctx.globalAlpha = alpha; ctx.stroke();
+      ctx.strokeStyle = p.color; ctx.lineWidth = w; ctx.stroke(); ctx.globalAlpha = 1;
+    };
+    for (const p of mv.mates) trail(p, 1.8, 0.55);
+    if (mv.me) trail(mv.me, 2.8, 0.9);
+    // the rest of the lobby, small
+    if (everyone()) {
+      for (const p of mv.players) {
+        if (p.me || p.mate) continue;
+        const q = posAt(p, t); if (!q) continue;
+        const [x, y] = P(q.x, q.y);
+        ctx.beginPath(); ctx.arc(x, y, 3.6, 0, TAU);
+        ctx.fillStyle = q.fl & 1 ? 'rgba(20, 22, 34, .8)' : p.bot ? 'rgba(200, 204, 222, .9)' : '#f4f5ff'; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = q.fl & 1 ? '#f4f5ff' : 'rgba(5, 7, 14, .9)'; ctx.stroke();
+      }
+    }
+    // your squad and you: a marker facing the way you faced, and a name (names stack instead of overlapping)
+    const labels = [];
+    const mark = (p, size, label) => {
+      const q = posAt(p, t); if (!q) return;
+      const [x, y] = P(q.x, q.y), a = (q.yaw * Math.PI) / 180;
+      ctx.save(); ctx.translate(x, y);
+      if (q.fl & 8) { ctx.beginPath(); ctx.arc(0, 0, size + 5, 0, TAU); ctx.strokeStyle = 'rgba(255, 255, 255, .5)'; ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.stroke(); ctx.setLineDash([]); }
+      ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(size * 1.55, 0); ctx.lineTo(-size * 0.9, size * 0.95); ctx.lineTo(-size * 0.45, 0); ctx.lineTo(-size * 0.9, -size * 0.95); ctx.closePath();
+      ctx.fillStyle = q.fl & 1 ? 'rgba(20, 22, 34, .9)' : p.color; ctx.shadowColor = p.color; ctx.shadowBlur = 12; ctx.fill(); ctx.shadowBlur = 0;
+      ctx.lineWidth = 2; ctx.strokeStyle = q.fl & 1 ? p.color : '#071014'; ctx.stroke();
+      ctx.restore();
+      labels.push({ x, y: y - size - 9, text: label, color: p.color, me: p.me });
+    };
+    for (const p of mv.mates) mark(p, 6.5, p.name || 'Teammate');
+    if (mv.me) mark(mv.me, 8.5, 'You');
+    ctx.font = '700 11.5px fn-normal, "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+    const placed = [];
+    for (const l of labels.sort((a, b) => (b.me ? 1 : 0) - (a.me ? 1 : 0))) {
+      const w = ctx.measureText(l.text).width + 6; let y = l.y;
+      for (let guard = 0; guard < 6 && placed.some((o) => Math.abs(o.x - l.x) < (o.w + w) / 2 && Math.abs(o.y - y) < 13); guard++) y -= 13;
+      placed.push({ x: l.x, y, w });
+      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0, 0, 0, .85)'; ctx.strokeText(l.text, l.x, y);
+      ctx.fillStyle = l.me ? '#fff' : l.color; ctx.fillText(l.text, l.x, y);
+    }
+  }
+  return {
+    draw: () => { if (!queued) { queued = true; requestAnimationFrame(draw); } },
+    // who the camera follows: you, or a teammate while you're down (like spectating in Fortnite)
+    focus(t) { for (const p of [mv.me, ...mv.mates]) { if (!p) continue; const q = posAt(p, t); if (q) return q; } return null; },
+  };
 }
 
 // The review comes back as short sections (## headings, bullets, bold); each becomes its own block
@@ -690,12 +887,12 @@ function howItWorks() {
     <h4>What a replay tells Polaris</h4>
     <ul><li>Your placement and your stats: eliminations, assists, damage dealt and taken, accuracy, building, materials, distance.</li>
     <li>Every knock and elimination in the lobby: when, where on the island, who, and the kind of weapon (the game's own categories).</li>
-    <li>With Epic connected, which of those were yours, and the players' names.</li></ul>
-    <p>Replays don't give Polaris your full path, so the map shows where fights happened, and the dashed line joins your fights in order.</p>
+    <li>Where every player went, second by second, and the storm: each circle, when it moved and where to.</li>
+    <li>Who recorded it (you), your squad, and every player's name.</li></ul>
     <h4>Playing a match back</h4>
-    <p>Press play (or space) to run the match in 30 seconds; the speed button makes it 2× or 4×. Drag along the bar to jump around. The camera follows your fights; turn that off with the target button. Scroll, pinch or double-click to zoom, drag to move.</p>
+    <p>Press play (or space) to watch the match in real time from your jump; the speed button goes 2×, 4×, 8× and 16×. Drag along the bar to jump around. The camera follows you (and a teammate while you're down); turn that off with the target button, or just drag the map. "Everyone" shows the whole lobby moving. Scroll, pinch or double-click to zoom.</p>
     <h4>Your island</h4>
-    <p>Every Battle Royale match at once: where you win fights, where you go down, and your drops (where your first fight of each match was), with how you placed from each.</p>
+    <p>Every Battle Royale match at once: where you go, where you win fights, where you go down, and your drops (where you landed), with how you placed from each. The first visit reads every replay's movement once, at low priority.</p>
     <h4>Pro review</h4>
     <p>If you ask for one, Polaris sends that match's numbers (placement, stats, the times, weapons and places of your fights, and your recent averages) to Ask, which reviews it like an FNCS pro. No names, no replay file. It uses one of your Ask questions for the day.</p>
   </div>`);

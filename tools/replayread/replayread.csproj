@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Reads a Fortnite replay's network data (movement, storm, players) with FortniteReplayDecompressor (MIT), which is
+       fetched at the commit in REPLAY_READER_COMMIT into ./FortniteReplayDecompressor, like CUE4Parse for mapmine. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>net10.0</TargetFrameworks>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <DefaultItemExcludes>$(DefaultItemExcludes);FortniteReplayDecompressor/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="FortniteReplayDecompressor/src/FortniteReplayReader/FortniteReplayReader.csproj" />
+  </ItemGroup>
+</Project>

@@ -54,6 +54,20 @@ jobs:
       - name: Build the exporter
         run: dotnet publish tools/mapmine -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -o tools/mapmine/publish
 
+      - name: Fetch FortniteReplayDecompressor at the pinned commit
+        shell: bash
+        run: |
+          sha=$(tr -d '\r\n' < tools/replayread/REPLAY_READER_COMMIT)
+          git init -q tools/replayread/FortniteReplayDecompressor
+          git -C tools/replayread/FortniteReplayDecompressor fetch -q --depth 1 https://github.com/Shiqan/FortniteReplayDecompressor "$sha"
+          git -C tools/replayread/FortniteReplayDecompressor checkout -q FETCH_HEAD
+          echo "FortniteReplayDecompressor $(git -C tools/replayread/FortniteReplayDecompressor rev-parse HEAD)"
+
+      # the replay reader shares the exporter's folder and .NET runtime (both net10.0, self-contained); it goes in after the
+      # exporter so its newer System.Diagnostics.DiagnosticSource (which the exporter also accepts) is the one kept
+      - name: Build the replay reader
+        run: dotnet publish tools/replayread -c Release -r win-x64 -f net10.0 --self-contained true -p:TargetFrameworks=net10.0 -p:PublishSingleFile=false -p:DebugType=none -o tools/mapmine/publish
+
       - name: Bundle the current type mappings
         run: node tools/ci/fetch-usmap.cjs tools/mapmine/publish/fortnite.usmap tools/mapmine/fallback/fortnite.usmap
 

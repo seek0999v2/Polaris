@@ -17,6 +17,15 @@ CUE4Parse (reads Unreal Engine game files, compiled into the exporter)
   https://github.com/dotnet/runtime
   MIT License
 
+FortniteReplayDecompressor (reads Fortnite replay files for Match Review)
+  Copyright (c) 2020-2026 Shiqan
+  https://github.com/Shiqan/FortniteReplayDecompressor
+  MIT License (includes OozSharp and Unreal.Core)
+
+Microsoft.Extensions.Logging.Abstractions
+  https://github.com/dotnet/runtime
+  MIT License
+
 zlib-ng (decompression)
   https://github.com/zlib-ng/zlib-ng
   zlib License

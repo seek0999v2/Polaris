@@ -423,9 +423,10 @@ ipcMain.handle('ai:status', async () => {
   catch { return { ok: false }; }
 });
 // Match Review: the replays Fortnite saves on this PC, read locally (replays.cjs). Names come from Epic when signed in.
-const replays = require('./replays.cjs')({ app, myId: () => get('epic', null)?.accountId || null, names: (ids) => epic.displayNames(ids) });
+const replays = require('./replays.cjs')({ app, myId: () => get('epic', null)?.accountId || null, names: (ids) => epic.displayNames(ids), readerDir: () => process.env.POLARIS_MAPMINE || (app.isPackaged ? path.join(process.resourcesPath, 'mapmine') : path.join(app.getAppPath(), 'tools', 'mapmine', 'publish')) });
 ipcMain.handle('replays:list', () => replays.list());
 ipcMain.handle('replays:detail', (e, file) => replays.detail(String(file || '')));
+ipcMain.handle('replays:routes', (e) => replays.routes((p) => { try { e.sender.send('replays:routes-progress', p); } catch { /* window gone */ } }));
 ipcMain.handle('replays:folder', () => { const d = replays.dir(); return require('node:fs').existsSync(d) ? shell.openPath(d) : 'missing'; });
 // Match Review's coach: the match goes to api.polaris.fm as numbers and known words only (review.ts on the server):
 // no names, no account IDs, no replay file. Uses one of today's Ask questions.
