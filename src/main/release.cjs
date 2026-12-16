@@ -157,8 +157,13 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     }
   }
 
-  // Runs the downloaded installer, which updates this install in place, then quits so its files can be replaced.
+  // Runs the downloaded installer, which updates this install in place, then quits so its files can be replaced. Always
+  // the newest: if a newer version came out after the one already downloaded, that one is fetched first, so someone
+  // who skipped several updates goes straight to the latest in one step.
   async function install() {
+    await check(true).catch((e) => console.log('[release] check before install:', e.message));
+    const l = saved();
+    if (l?.newer && !(dl && dl.done && dl.version === l.version)) await download();
     await verify();
     const child = spawnInstaller(['--setup']);
     child.unref();

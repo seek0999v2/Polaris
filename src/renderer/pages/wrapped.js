@@ -69,7 +69,7 @@ export async function renderWrapped(root) {
     view.year = year;
     tabs.forEach((t) => t.classList.toggle('active', +t.dataset.year === year));
     const my = ++token;
-    body.innerHTML = `<div class="wr-loading">${ghost('players')}<p>Reading your ${year} from Epic…</p></div>`;
+    body.innerHTML = `<div class="wr-loading">${ghost('wrappedBody')}<p>Reading your ${year} from Epic…</p></div>`;
     let w;
     try { w = await window.fc.epic.wrapped(year, fresh); }
     catch (e) {
