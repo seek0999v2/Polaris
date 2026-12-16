@@ -1,5 +1,8 @@
 const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, nativeImage, powerMonitor, safeStorage, screen, clipboard, dialog } = require('electron');
 const path = require('node:path');
+// launch timing, for finding what makes the first window slow (POLARIS_BOOT_TRACE=1 prints it)
+const boot = (n) => { if (process.env.POLARIS_BOOT_TRACE) console.log('[boot]', n, process.uptime().toFixed(3) + 's'); };
+boot('main.cjs starts');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { execFile } = require('node:child_process');
@@ -63,12 +66,20 @@ const set = (k, v) => { loadStore()[k] = v; saveStore(); };
 const cacheDir = () => path.join(app.getPath('userData'), 'cache');
 function cacheFile(p) { return path.join(cacheDir(), encodeURIComponent(p) + '.json'); }
 
-async function apiGet(p, { auth = false, ttl = 0, fresh = false } = {}) {
+// stale: a cached copy fetched since this UTC day began (the shop resets at 00:00 UTC) is shown at once, even past its
+// ttl, and fetched again in the background; the shop watcher reloads the page if that copy turns out to be different
+const sinceToday = () => { const d = new Date(); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+async function apiGet(p, { auth = false, ttl = 0, fresh = false, stale = false } = {}) {
   const file = cacheFile(p);
   if (ttl > 0 && !fresh) {
     try {
       const st = await fsp.stat(file);
       if (Date.now() - st.mtimeMs < ttl) return JSON.parse(await fsp.readFile(file, 'utf8'));
+      if (stale && st.mtimeMs >= sinceToday()) {
+        const cached = JSON.parse(await fsp.readFile(file, 'utf8'));
+        apiGet(p, { auth, ttl, fresh: true }).catch(() => { /* the next look tries again */ });
+        return cached;
+      }
     } catch { /* no cache */ }
   }
   const headers = { 'User-Agent': 'PolarisFortnite/0.1' };
@@ -79,7 +90,7 @@ async function apiGet(p, { auth = false, ttl = 0, fresh = false } = {}) {
   }
   const url = new URL(String(p), API + '/');
   if (url.origin !== new URL(API).origin || !String(p).startsWith('/')) throw new Error('BAD_PATH');
-  const res = await fetch(url, { headers });
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(20_000) });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(body.error || `HTTP ${res.status}`);
@@ -94,12 +105,19 @@ async function apiGet(p, { auth = false, ttl = 0, fresh = false } = {}) {
 }
 
 // ---------- notifications ----------
-function notify(title, body, navTo) {
+// show(): the Windows notification itself. Everything else goes through alerts (src/main/alerts.cjs), which applies the
+// switches, quiet hours and "hold while I play" from Settings → Alerts and keeps the history.
+function show(title, body, navTo, { silent = false } = {}) {
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body, icon: ICON });
+  const n = new Notification({ title, body, icon: ICON, silent });
   if (navTo) n.on('click', () => { showWindow(); win?.webContents.send('nav', navTo); });
   n.show();
 }
+const alerts = require('./alerts.cjs').createAlerts({ get, set, show,
+  // what would hold an alert back right now: a match in progress (a replay being written) or Fortnite being open
+  held: async (mode) => { if (mode === 'match') return datamine.inMatch?.() ? 'match' : null; if (mode === 'game') return (await require('./game.cjs').gameRunning()) ? 'game' : null; return null; } });
+// the modules that notify on their own (release, Epic) map onto alert kinds by where the click goes
+function notify(title, body, navTo) { return alerts.send(navTo === 'winterfest' ? 'app.winterfest' : navTo === 'patchnotes' || navTo === 'settings' ? 'app.updates' : 'game.build', title, body, navTo); }
 
 // ---------- background refresh: keeps the data current and notices new builds ----------
 const MIN = 60 * 1000;
@@ -139,23 +157,23 @@ function refresh(force = false, kinds = Object.keys(WATCH)) {
 }
 
 async function onChanged(kind, data, prevFp) {
-  if (kind === 'shop') { checkWishlist(); return; }
+  if (kind === 'shop') { checkWishlist(); alerts.shopChanged(data).catch((e) => console.error('shop alerts', e.message)); return; }
   if (kind !== 'build' && kind !== 'new') return;
   const build = data.data?.build;
   const prevBuild = prevFp.split('|')[0];
-  if (build && build !== prevBuild && get('notifyBuilds', true)) {
+  if (build && build !== prevBuild) {
     const nb = get('notifiedBuilds', {});
     if (!nb[build]) {
       nb[build] = Date.now(); set('notifiedBuilds', nb);
-      notify(`Fortnite ${parseBuild(build)} is live`, 'A new build was detected. New cosmetics show up under Cosmetics as they land.', 'cosmetics');
+      alerts.send('game.build', `Fortnite ${parseBuild(build)} is live`, 'Update the game in the Epic launcher. Polaris reads the new files once it has downloaded and writes up what changed.', 'updates');
     }
   }
   if (kind === 'new') {
     const prevAdd = get('lastAdditions', '');
     const nowAdd = data.data?.lastAdditions?.all || '';
-    if (prevAdd && nowAdd > prevAdd && get('notifyNew', true)) {
+    if (prevAdd && nowAdd > prevAdd) {
       const items = Object.values(data.data?.items || {}).flat().filter(x => (x.added || '') > prevAdd);
-      if (items.length) notify(`${items.length} new cosmetic${items.length === 1 ? '' : 's'} added`, items.slice(0, 5).map(x => x.name || x.title).filter(Boolean).join(', ') + (items.length > 5 ? '…' : ''), 'cosmetics');
+      if (items.length) alerts.send('game.cosmetics', `${items.length} new cosmetic${items.length === 1 ? '' : 's'} added`, items.slice(0, 5).map(x => x.name || x.title).filter(Boolean).join(', ') + (items.length > 5 ? '…' : ''), 'cosmetics');
     }
     set('lastAdditions', nowAdd);
   }
@@ -183,7 +201,7 @@ async function checkWishlist() {
     if (hits.length === 0) return;
     for (const it of hits) notified[it.id] = date;
     set('notified', notified);
-    notify(hits.length === 1 ? `${hits[0].name} is in the Item Shop` : `${hits.length} wishlisted items are in the shop`, hits.map(h => h.name).join(', '), 'shop');
+    alerts.send('shop.wishlist', hits.length === 1 ? `${hits[0].name} is in the Item Shop` : `${hits.length} wishlisted items are in the shop`, hits.map(h => h.name).join(', '), 'shop');
   } catch (e) { console.error('wishlist check failed', e.message); }
 }
 
@@ -192,6 +210,8 @@ function scheduleChecks() {
   setInterval(() => refresh(), 5 * MIN);
   setInterval(checkWishlist, 15 * MIN);
   powerMonitor.on('resume', () => setTimeout(() => refresh(true), 5000));
+  // the sprite calendar and held-back alerts, once a minute
+  setInterval(alertTick, 60 * 1000); setTimeout(alertTick, 20 * 1000);
   const msToRotation = () => {
     const n = new Date();
     return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime() + 8 * 1000;
@@ -211,6 +231,35 @@ function scheduleChecks() {
     arm();
   }, msToRotation());
   arm();
+}
+
+async function alertTick() {
+  try {
+    const data = await datamine.load('sprites');
+    if (data) { await alerts.spriteTick(data, get('sprites', null) || {}); seeSprites(data); }
+    await alerts.flush();
+  } catch (e) { console.error('alerts', e.message); }
+}
+
+// ---------- patch recap: what a new Fortnite version brought, once the game files are read ----------
+// The sprites seen so far are kept, so the first read of a new version can say which sprites are new in it.
+function seeSprites(data) { if (!get('spritesSeen', null) && data?.sprites) set('spritesSeen', { build: data.build || '', ids: data.sprites.map(s => s.id) }); }
+async function onMined(last) {
+  try {
+    const data = await datamine.load('sprites'); if (!data?.sprites) return;
+    const version = parseBuild(last.build || data.build), prev = get('recap', null);
+    const seen = get('spritesSeen', null);
+    const ids = data.sprites.map(s => s.id);
+    if (!seen) { set('spritesSeen', { build: data.build || '', ids }); return; }
+    if (!version || prev?.version === version) return;
+    const fresh = ids.filter(id => !seen.ids.includes(id));
+    set('spritesSeen', { build: data.build || '', ids: [...new Set([...seen.ids, ...ids])] });
+    const recap = { version, build: last.build || data.build, at: Date.now(), newSprites: fresh };
+    set('recap', recap);
+    win?.webContents.send('data:changed', ['recap']);
+    const names = fresh.map(id => data.sprites.find(s => s.id === id)?.name?.replace(/ Sprite$/, '')).filter(Boolean);
+    alerts.send('game.recap', `What's new in Fortnite v${version}`, names.length ? `${names.length} new sprite${names.length === 1 ? '' : 's'} (${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}), plus every weapon, loot and map change. Click to see it in Updates.` : 'Every new cosmetic, weapon, loot and map change, read from the game files. Click to see it in Updates.', 'updates#recap');
+  } catch (e) { console.error('recap', e.message); }
 }
 
 // ---------- window & tray ----------
@@ -243,20 +292,31 @@ function applyStartup() {
   try { app.setLoginItemSettings({ openAtLogin: !!get('startWithWindows', true), path: process.execPath, args: ['--hidden'], name: 'Polaris' }); }
   catch (err) { console.error('[startup]', err.message); }
 }
+// the page background, so the window never shows a different colour before its first frame
+const BOOT_BG = '#0b0e17';
+// the installer, after an install or update, waits for this file before it closes, so there's no moment with no window
+function opened() { try { const f = path.join(app.getPath('userData'), 'updates', 'opened.json'); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ version: app.getVersion(), at: Date.now() })); } catch { /* the installer gives up waiting on its own */ } }
 function createWindow() {
   const b = windowBounds();
+  // The window appears once its first frame (the launch screen) is painted, never as an empty frame, and at most a
+  // couple of seconds after it was made even if painting is slow
   win = new BrowserWindow({
-    show: !startHidden,
+    show: false,
     width: b.width, height: b.height, x: b.x, y: b.y, minWidth: Math.min(980, b.width), minHeight: Math.min(640, b.height),
-    backgroundColor: '#141821',
+    backgroundColor: BOOT_BG,
     title: APP_NAME,
     icon: ICON,
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#141821', symbolColor: '#ffffff', height: 45 },
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
   });
-  if (b.maximized) { if (startHidden) maximizeOnShow = true; else win.maximize(); }
+  if (b.maximized) maximizeOnShow = true;
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+  win.webContents.once('did-finish-load', () => boot('page loaded'));
+  const reveal = () => { clearTimeout(slow); if (!win || win.isDestroyed() || startHidden || win.isVisible()) return; showWindow(); };
+  const slow = setTimeout(reveal, 2500);
+  win.once('ready-to-show', () => { boot('first paint'); reveal(); });
+  win.once('show', () => opened());
   let boundsTimer = null;
   const remember = () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(() => { if (!win || win.isDestroyed() || win.isMinimized()) return; const nb = win.isMaximized() ? { ...(get('winBounds', null) || win.getNormalBounds()), maximized: true } : { ...win.getNormalBounds(), maximized: false }; set('winBounds', nb); }, 400); };
   win.on('resize', remember); win.on('move', remember); win.on('maximize', remember); win.on('unmaximize', remember);
@@ -282,7 +342,9 @@ function createTray() {
 
 // ---------- IPC ----------
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
-const MAIN_KEYS = new Set(['release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+ipcMain.on('boot:shown', (_e, what) => boot(String(what).slice(0, 40)));
+ipcMain.on('boot:done', () => boot('launch done'));
+const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
@@ -290,7 +352,7 @@ ipcMain.handle('api:get', async (_e, p, opts) => {
 });
 ipcMain.handle('api:clearCache', async () => { await fsp.rm(cacheDir(), { recursive: true, force: true }); return true; });
 ipcMain.handle('open', (_e, url) => { safeExternal(url); });
-ipcMain.handle('notify', (_e, title, body) => { if (Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); });
+ipcMain.handle('notify', (_e, title, body) => show(title, body, null));
 ipcMain.handle('wishlist:check', checkWishlist);
 ipcMain.handle('refresh:now', () => refresh(true));
 ipcMain.handle('refresh:status', () => ({ checked: get('checked', {}), build: (get('fingerprints', {}).build || '').split('|')[0] }));
@@ -354,7 +416,16 @@ async function browseGame() {
 }
 
 // Datamine: keep map / sprites / Infinite / updates in step with the installed game
-const datamine = require('./datamine.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify: (title, body) => { if (get('notifyBuilds', true) && Notification.isSupported()) new Notification({ title, body, icon: ICON }).show(); } });
+const datamine = require('./datamine.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } if (ch === 'datamine:progress' && !data?.running && data?.last?.ok) onMined(data.last); }, notify: (title, body) => alerts.send('game.data', title, body, 'updates') });
+ipcMain.handle('alerts:get', () => ({ settings: alerts.settings(), history: alerts.history(), queue: get('alertQueue', []).length }));
+ipcMain.handle('alerts:set', (_e, v) => alerts.setSettings(v));
+ipcMain.handle('alerts:upcoming', async () => { const data = await datamine.load('sprites'); return data ? alerts.upcoming(data, get('sprites', null) || {}) : []; });
+ipcMain.handle('alerts:test', (_e, kind) => {
+  const T = { 'shop.wishlist': ['Renegade Raider is in the Item Shop', 'On your wishlist. 1,200 V-Bucks, leaves in 23 hours.', 'shop'], 'shop.returns': ['Galaxy is back after 2 years', 'Last in the Item Shop 2 years ago.', 'shop'], 'shop.daily': ['The Item Shop just reset', '54 items today, 2 back after a long break.', 'shop'], 'sprites.drops': ['Sprite drop is live', '4 new sprites with v44.10. In the loot pool now.', 'sprites'], 'sprites.wanted': ['Ghost is back', 'On your sprite wishlist, in the loot pool from now.', 'sprites'], 'sprites.leaving': ['Water, Ghost, Peeky Peely leave tomorrow', "You're still missing 3 variants from them.", 'sprites'], 'game.build': ['Fortnite v44.10 is live', 'Update the game in the Epic launcher.', 'updates'], 'game.cosmetics': ['16 new cosmetics added', "Posty's Claymore, Stoney Bat…", 'cosmetics'], 'game.recap': ["What's new in Fortnite v44.10", 'Click to see it in Updates.', 'updates#recap'], 'game.data': ['Polaris', 'Map, sprites and Infinite data refreshed from your Fortnite install.', 'updates'], 'app.updates': ['Polaris 0.4.0 is out', 'Click the green arrow in Polaris to update.', 'patchnotes'], 'app.winterfest': ['Winterfest is here', 'Your presents are waiting in Fortnite.', 'winterfest'] };
+  const t = T[kind] || ['Polaris', 'Alerts are working.', 'settings#alerts'];
+  return alerts.send(kind || 'game.build', t[0], t[1], t[2], { force: true });
+});
+ipcMain.handle('recap:get', () => get('recap', null));
 ipcMain.handle('datamine:status', () => datamine.status());
 ipcMain.handle('datamine:start', (_e, opts) => datamine.start(opts || {}));
 ipcMain.handle('datamine:cancel', () => datamine.cancel());
@@ -498,10 +569,23 @@ ipcMain.handle('ai:ask', async (e, req) => {
 // Epic code (used once to check the account, never kept) and the contact you typed; it stores only a one-way hash of the
 // account and the contact, encrypted (PRIVACY.md, Giveaways). This PC remembers that you entered and the masked contact.
 const installId = () => { let i = get('installId', null); if (!i) { i = require('node:crypto').randomUUID(); set('installId', i); } return i; };
-// Fortnite player counts: api.polaris.fm reads them from Epic's Discovery and keeps the history (server/src/players.ts)
-ipcMain.handle('players:get', async (e, range) => {
-  const r = ['24h', '7d', '30d', 'all'].includes(range) ? range : '24h';
-  try { const res = await fetch(`${AI_BASE}/v1/players?range=${r}`, { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(15_000) }); return await res.json(); }
+// Fortnite player counts: api.polaris.fm keeps Epic's official figures and the islands on Discover (server/src/official.ts, players.ts)
+// the last answer per range is kept on disk, so the page paints at once and refreshes behind it
+const playersFile = (r) => path.join(cacheDir(), `players-${r}.json`);
+ipcMain.handle('players:get', async (e, range, opts = {}) => {
+  const r = ['1h', '24h', '7d', '30d', '1y', 'all'].includes(range) ? range : '24h';
+  if (opts?.cached) { try { return JSON.parse(await fsp.readFile(playersFile(r), 'utf8')); } catch { return null; } }
+  try {
+    const res = await fetch(`${AI_BASE}/v1/players?range=${r}&v=2`, { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(15_000) });
+    const j = await res.json();
+    if (j?.count || j?.now) { await fsp.mkdir(cacheDir(), { recursive: true }).catch(() => {}); fsp.writeFile(playersFile(r), JSON.stringify(j)).catch(() => {}); }
+    return j;
+  } catch { return { error: 'offline' }; }
+});
+ipcMain.handle('players:island', async (e, code) => {
+  const c = String(code || '').trim().toLowerCase();
+  if (!/^(\d{4}-\d{4}-\d{4}|[a-z0-9_]{3,60})$/.test(c)) return { error: 'bad_code' };
+  try { const res = await fetch(`${AI_BASE}/v1/players/island?code=${encodeURIComponent(c)}`, { headers: { 'User-Agent': 'Polaris/' + app.getVersion() }, signal: AbortSignal.timeout(20_000) }); return await res.json(); }
   catch { return { error: 'offline' }; }
 });
 ipcMain.handle('giveaway:get', async () => {
@@ -547,6 +631,7 @@ ipcMain.handle('release:update', async () => {
     try { await release.update((s) => u.set(s)); }
     catch (e) {
       const msg = String(e?.message || e);
+      if (msg === 'NOTHING_TO_UPDATE') { back(); return; } // already on the newest version: nothing went wrong
       u.set({ phase: 'error', error: true, title: 'Update didn’t finish', sub: (UPDATE_ERRORS.find(([re]) => re.test(msg)) || [0, 'Something went wrong. Try again.'])[1], version: release.latest()?.version, actions: [['retry', 'Try again', true], ['open', 'Open Polaris']] });
     }
   };
@@ -679,6 +764,7 @@ ipcMain.handle('share:saveAll', async (_e, files) => {
 });
 ipcMain.handle('share:reveal', (_e, f) => { if (ownShare(f)) shell.showItemInFolder(f); });
 
+boot('main.cjs loaded');
 // Setup mode turns asar reading off when it loads, so nothing may be required after this line.
 const setup = require('./setup.cjs');
 const SETUP_MODE = setup.mode();
@@ -695,7 +781,9 @@ if (SETUP_MODE) {
   else {
     app.on('second-instance', (_e, _argv, _cwd, data) => { if (data && data.setup) { quitting = true; app.quit(); } else showWindow(); });
     app.whenReady().then(() => {
+      boot('electron ready');
       createWindow();
+      boot('window created');
       createTray();
       applyStartup();
       scheduleChecks();

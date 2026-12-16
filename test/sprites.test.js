@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spriteStatus, inSeason, reached } from '../src/renderer/lib/sprites.js';
+import { spriteStatus, inSeason, reached, seasonDrops } from '../src/renderer/lib/sprites.js';
 
 const data = JSON.parse(readFileSync(new URL('../data/sprites/sprites.json', import.meta.url)));
 const current = data.seasons[data.seasons.length - 1].key;
@@ -81,4 +81,25 @@ test('odds after hotfixes: the chest list is re-sized, new variants get their sh
   const rm = lootNow(real, ru);
   let sum = 0; for (const s of real.sprites) for (const v of s.variants) sum += (rm.get(v.id)?.now.chest ?? v.loot?.chest) || 0;
   assert.ok(Math.abs(sum - 100) < 1, `chest odds add up to ${sum}`);
+});
+
+test('seasonDrops: placeholders for new sprites and the known sprites coming back, in drop order, with their state', () => {
+  const data = {
+    rotations: { R2: { from: '2027-01-08' }, R3: { from: null } },
+    drops: { Ch8S1_Sprites_Drop02_CS: { label: 'Drop 2', date: '2026-12-17', update: '44.10', newSprites: 4, newVariants: 0 }, Ch8S1_Sprites_Drop04_CS: { label: 'Drop 4', date: '2027-01-08', update: '44.20', newSprites: 3, newVariants: 0 } },
+    sprites: [{ id: 'a', soon: 'Ch8S1_Sprites_Drop04_CS', rotation: 'R2' }, { id: 'b', soon: 'Ch8S1_Sprites_Drop07_CS', rotation: 'R3' }, { id: 'c', soon: 'None' }],
+  };
+  const d = seasonDrops(data, Date.parse('2026-12-16T12:00:00Z'));
+  assert.deepEqual(d.map((x) => [x.n, x.state, x.newSprites, x.known.map((k) => k.id).join()]), [[2, 'coming', 4, ''], [4, 'coming', 3, 'a'], [7, 'tba', 0, 'b']]);
+  assert.equal(d[0].update, '44.10');
+  // the next day, after 14:00 UTC, drop 2 is out
+  assert.equal(seasonDrops(data, Date.parse('2026-12-17T15:00:00Z'))[0].state, 'done');
+});
+
+test('the shipped sprite data has the season calendar, with the v44.10 drop', () => {
+  const data = JSON.parse(readFileSync(new URL('../data/sprites/sprites.json', import.meta.url), 'utf8'));
+  const d = seasonDrops(data, Date.parse('2026-12-16T12:00:00Z'));
+  const two = d.find((x) => x.n === 2);
+  assert.ok(two && two.newSprites === 4 && two.date === '2026-12-17', 'v44.10 brings 4 new sprites on Dec 17');
+  assert.ok(d.find((x) => x.n === 4).known.length >= 7, '8-Bit and the rest come back in drop 4');
 });

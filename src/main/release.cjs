@@ -29,7 +29,11 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
 
   const parse = (v) => String(v || '').replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
   const newer = (a, b) => { const x = parse(a), y = parse(b); for (let i = 0; i < 3; i++) { if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); } return false; };
-  const state = () => ({ latest: latest || get('release', null), download: dl, current: current(), autoDownload: get('autoDownload', true) });
+  // what the last check saved, compared again with the version running now: right after an update the new app opens with
+  // the old app's "a newer version is out", which is this version
+  const saved = () => { const r = latest || get('release', null); return r ? { ...r, current: current(), newer: newer(r.version, current()) } : null; };
+  const isFix = (a, b) => { const x = parse(a), y = parse(b); return x[0] === y[0] && x[1] === y[1]; };
+  const state = () => ({ latest: saved(), download: dl, current: current(), autoDownload: get('autoDownload', true) });
   let onProgress = null; // the updating window, while it is open
   const push = () => { send('release:state', state()); onProgress?.(); };
 
@@ -70,7 +74,9 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
       set('release', latest);
       push();
       if (latest.newer) {
-        if (!manual && get('releaseNotified', '') !== version) { set('releaseNotified', version); notify(`Polaris ${version} is out`, (get('autoDownload', true) ? `A ${Math.round((latest.size || 0) / 1048576)} MB update, downloading now. Click the green arrow in Polaris to see what's new and update.` : `A ${Math.round((latest.size || 0) / 1048576)} MB update. Open Polaris to see what's new.`), 'patchnotes'); }
+        // a fix (only the last number changed, 0.4.0 -> 0.4.1) shows the update arrow without a Windows notification;
+        // a feature update (0.4 -> 0.5) also notifies
+        if (!manual && get('releaseNotified', '') !== version && !isFix(version, current())) { set('releaseNotified', version); notify(`Polaris ${version} is out`, (get('autoDownload', true) ? `A ${Math.round((latest.size || 0) / 1048576)} MB update, downloading now. Click the green arrow in Polaris to see what's new and update.` : `A ${Math.round((latest.size || 0) / 1048576)} MB update. Open Polaris to see what's new.`), 'patchnotes'); }
         if (get('autoDownload', true) && asset) download().catch(() => {});
       }
       return latest;
@@ -106,7 +112,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   // an older one is still downloading, the newer one is downloaded right after it.
   let dlWait = null, dlFor = null;
   function download() {
-    const want = (latest || get('release', null))?.version || null;
+    const want = saved()?.version || null;
     if (dlWait && dlFor === want) return dlWait;
     const prev = dlWait;
     const p = (prev ? prev.catch(() => {}) : Promise.resolve()).then(downloadNow).finally(() => { if (dlWait === p) { dlWait = null; dlFor = null; } });
@@ -114,7 +120,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     return p;
   }
   async function downloadNow() {
-    const l = latest || get('release', null);
+    const l = saved();
     if (!l || !l.newer || !l.size) throw new Error('NOTHING_TO_DOWNLOAD');
     if (!l.sha256) throw new Error('NO_CHECKSUM');
     const okUrl = l.download === `https://polaris.fm/download/v${l.version}` || String(l.download || '').startsWith(`https://github.com/${repo}/releases/download/`);
@@ -178,7 +184,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     // always the newest: look again first, in case a newer version came out since the last check
     show({ phase: 'download', title: 'Finding the newest version', sub: 'Asking polaris.fm', pct: null });
     await check(true).catch((e) => console.log('[release] check before update:', e.message));
-    const l = latest || get('release', null);
+    const l = saved();
     if (!l || !l.newer) throw new Error('NOTHING_TO_UPDATE');
     const v = l.version, mb = (b) => Math.max(0, Math.round(b / 1048576));
     for (let tries = 0; !(dl && dl.done && dl.version === v); tries++) {
@@ -207,7 +213,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     setInterval(() => check().catch(() => {}), HOUR / 2);
   }
   // when the window is opened again after a while, look straight away instead of waiting for the timer
-  const freshen = () => { const at = (latest || get('release', null))?.checked || 0; if (Date.now() - at > 10 * 60 * 1000) check().catch(() => {}); };
+  const freshen = () => { const at = saved()?.checked || 0; if (Date.now() - at > 10 * 60 * 1000) check().catch(() => {}); };
 
-  return { check, freshen, history, download, install, update, state, schedule, latest: () => latest || get('release', null), repo: () => repo, newer, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
+  return { check, freshen, history, download, install, update, state, schedule, latest: saved, repo: () => repo, newer, isFix, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
 };

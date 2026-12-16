@@ -1,3 +1,4 @@
+import { ghost } from '../lib/ghost.js';
 import { api } from '../lib/api.js';
 import { esc, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
@@ -27,7 +28,7 @@ export async function renderStats(root) {
     state.name = root.querySelector('#name').value.trim();
     state.accountType = root.querySelector('#accountType').value; state.timeWindow = root.querySelector('#timeWindow').value;
     if (!state.name) return;
-    out.innerHTML = '<div class="loading">Fetching stats…</div>';
+    out.innerHTML = ghost('text');
     try {
       const r = await api.stats(state.name, state.accountType, state.timeWindow);
       const list = [{ name: r.data.account.name, accountType: state.accountType }, ...recent.filter(x => x.name.toLowerCase() !== r.data.account.name.toLowerCase())].slice(0, 10);

@@ -140,7 +140,12 @@
       questNames: () => json('data/quests/names.json').then((j) => j.quests).catch(() => null),
       value: () => Promise.resolve(null), // locker value needs Epic's store prices, which only the app reads
     },
-    players: async (range) => { try { return await (await fetch(AI + '/v1/players?range=' + encodeURIComponent(range || '24h'))).json(); } catch { return { error: 'offline' }; } },
+    players: async (range, opts) => {
+      const k = 'polaris-players-' + (range || '24h');
+      if (opts?.cached) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } }
+      try { const j = await (await fetch(AI + '/v1/players?v=2&range=' + encodeURIComponent(range || '24h'))).json(); if (j?.count || j?.now) try { localStorage.setItem(k, JSON.stringify(j)); } catch { /* full */ } return j; } catch { return { error: 'offline' }; }
+    },
+    playersIsland: async (code) => { try { const r = await fetch(AI + '/v1/players/island?code=' + encodeURIComponent(String(code || ''))); return await r.json(); } catch { return { error: 'offline' }; } },
     // giveaways: the website shows the current one; entering needs the app (and its Epic sign-in)
     giveaway: {
       get: async () => { try { const r = await fetch(AI + '/v1/giveaway'); const j = await r.json(); return { giveaway: j.giveaway || null, mine: null }; } catch { return { error: 'offline', giveaway: null, mine: null }; } },

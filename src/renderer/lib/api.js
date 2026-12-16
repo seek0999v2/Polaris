@@ -8,7 +8,7 @@ async function call(path, opts) {
 }
 
 export const api = {
-  shop: () => call('/v2/shop?responseFlags=4', { ttl: 10 * MIN }),
+  shop: () => call('/v2/shop?responseFlags=4', { ttl: 10 * MIN, stale: true }),
   cosmetics: () => call('/v2/cosmetics/br?responseFlags=6', { ttl: 6 * HOUR }),
   newCosmetics: () => call('/v2/cosmetics/new?responseFlags=4', { ttl: 30 * MIN }),
   aes: () => call('/v2/aes', { ttl: 10 * MIN }),

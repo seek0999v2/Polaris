@@ -179,7 +179,19 @@ async function uninstall(win, opts) {
   return { dir, dataDeleted: !!opts.deleteData };
 }
 
+// After starting the installed Polaris, the installer's own window stays up until Polaris's window is on screen (it
+// writes updates/opened.json when it shows), then closes: no gap with nothing on screen. 20 seconds at most.
+const openedFile = () => path.join(dataDir(), 'updates', 'opened.json');
+function exitWhenOpened(min = 600) {
+  const t0 = Date.now();
+  const tick = () => {
+    let seen = false; try { seen = fs.statSync(openedFile()).mtimeMs >= t0 - 2000; } catch { /* not yet */ }
+    if ((seen && Date.now() - t0 >= min) || Date.now() - t0 > 20000) app.exit(0); else setTimeout(tick, 150);
+  };
+  tick();
+}
 function launchInstalled(dir) {
+  try { fs.rmSync(openedFile(), { force: true }); } catch { /* fine */ }
   const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
   spawn(path.join(dir, exeName()), ['--welcome'], { detached: true, stdio: 'ignore', cwd: dir, env }).unref();
 }
@@ -203,8 +215,7 @@ async function openUpdate() {
       await install(shell, { dir, desktop: ex.marker ? ex.marker.desktop !== false : true, startMenu: true, update: true });
       u.set({ phase: 'launch', title: 'Starting Polaris', sub: `Welcome to ${version}`, pct: 100, version });
       try { app.releaseSingleInstanceLock(); } catch { /* fine */ }
-      if (!TEST) launchInstalled(dir);
-      setTimeout(() => { u.locked = false; app.exit(0); }, 3500);
+      if (!TEST) { launchInstalled(dir); exitWhenOpened(1200); } else setTimeout(() => { u.locked = false; app.exit(0); }, 3500);
     } catch (e) {
       busy = false; u.locked = false;
       const running = /still running/i.test(e.message);
@@ -213,7 +224,7 @@ async function openUpdate() {
   };
   const u = ui.open((a) => {
     if (a === 'retry') return go();
-    if (a === 'open' && dir && !TEST && fs.existsSync(path.join(dir, exeName()))) { try { app.releaseSingleInstanceLock(); } catch { /* fine */ } launchInstalled(dir); }
+    if (a === 'open' && dir && !TEST && fs.existsSync(path.join(dir, exeName()))) { try { app.releaseSingleInstanceLock(); } catch { /* fine */ } launchInstalled(dir); exitWhenOpened(); return; }
     app.exit(0);
   });
   await u.shown;
@@ -257,7 +268,7 @@ ipcMain.handle('setup:browseGame', async () => {
 ipcMain.handle('setup:install', (_e, opts) => install(win, opts));
 ipcMain.handle('setup:uninstall', (_e, opts) => uninstall(win, opts));
 // launches the copy this setup just installed (or the existing install), never a path from the page
-ipcMain.handle('setup:launch', async () => { stopMining(); const dir = installedDir || (await installed())?.dir; try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST && dir && fs.existsSync(markerOf(dir))) launchInstalled(dir); setTimeout(() => app.exit(0), 600); });
+ipcMain.handle('setup:launch', async () => { stopMining(); const dir = installedDir || (await installed())?.dir; try { app.releaseSingleInstanceLock(); } catch { /* fine */ } if (!TEST && dir && fs.existsSync(markerOf(dir))) { launchInstalled(dir); exitWhenOpened(); } else setTimeout(() => app.exit(0), 600); });
 ipcMain.handle('setup:close', () => { stopMining(); setTimeout(() => app.exit(0), dm ? 400 : 0); });
 ipcMain.handle('setup:mineStart', () => miner().start({ reason: 'install' }));
 ipcMain.handle('setup:mineCancel', () => miner().cancel());

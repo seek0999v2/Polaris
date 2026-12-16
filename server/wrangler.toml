@@ -35,7 +35,7 @@ simple = { limit = 5, period = 60 }
 
 # every hour: giveaways close at their end time, and an unreached winner is handled after 14 days (giveaway.ts)
 [triggers]
-crons = ["23 * * * *", "*/4 * * * *"]   # hourly giveaways; player counts (reads happen at random 8-16 minute gaps, players.ts)
+crons = ["23 * * * *", "*/2 * * * *"]   # hourly giveaways; player counts (official.ts every tick, the islands at random gaps, players.ts)
 
 # Secret, set once by the owner: npx wrangler secret put GIVEAWAY_ADMIN_KEY   (a long random string, 24+ characters)
 

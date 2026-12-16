@@ -217,6 +217,6 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
     return true;
   }
   async function setGame(dir) { const n = G.normalizeGameDir(dir); set('gamePath', n || ''); gameDir = null; return status(); }
-  return { load, resolve, status, start, cancel, schedule, questsCheck, setGame, isCurrent: async () => { await game(); return isCurrent(); }, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
+  return { load, resolve, status, start, cancel, schedule, questsCheck, setGame, inMatch, isCurrent: async () => { await game(); return isCurrent(); }, setAuto: (on) => { set('mineAuto', !!on); return status(); }, folder: current };
 };
 module.exports.DATA_FORMAT = DATA_FORMAT;

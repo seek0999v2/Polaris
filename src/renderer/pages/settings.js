@@ -1,5 +1,6 @@
 import { esc, toast, openModal, closeModal, navigate } from '../app.js';
 import { timeAgo } from '../lib/ui.js';
+import { alertsPanel } from '../lib/alerts-panel.js';
 
 export async function renderSettings(root) {
   const [apiKey, closeToTray, notifyBuilds, notifyNew, version, status, startWithWindows] = await Promise.all([
@@ -8,6 +9,7 @@ export async function renderSettings(root) {
   const toggle = (id, on) => `<label class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><i></i></label>`;
   const statusText = (s) => `Shop ${timeAgo(s.checked?.shop)} · cosmetics ${timeAgo(s.checked?.new)} · builds ${timeAgo(s.checked?.build)}`;
   root.innerHTML = `<div class="page-head"><h1>Settings</h1></div>
+    <section class="al" id="alerts"></section>
     <div class="settings">
       <div class="setting"><div class="setting-l"><label>Your Fortnite install</label><div class="hint" id="dm-game">Looking…</div></div><div class="setting-r"><button class="button-grey" id="dm-browse">Change folder</button></div></div>
       <div class="setting dm"><div class="setting-l"><label>Game data from your install</label><div class="hint" id="dm-status">Checking…</div>
@@ -20,15 +22,15 @@ export async function renderSettings(root) {
         <div class="setting-r"><input type="password" class="input plain" id="key" value="${esc(apiKey)}" placeholder="Paste your key"><button class="button" id="save">Save</button><button class="button-grey" id="show">Show</button></div></div>
       <div class="setting"><div class="setting-l"><label for="startup">Start with Windows</label><div class="hint">Opens quietly in the tray when you sign in, so shop and build alerts arrive without opening it.</div></div><div class="setting-r">${toggle('startup', startWithWindows)}</div></div>
       <div class="setting"><div class="setting-l"><label for="tray">Keep running in the tray</label><div class="hint">Closing the window hides it, so alerts keep working.</div></div><div class="setting-r">${toggle('tray', closeToTray)}</div></div>
-      <div class="setting"><div class="setting-l"><label for="nb">Tell me when a new Fortnite build goes live</label><div class="hint">A Windows notification when Fortnite updates.</div></div><div class="setting-r">${toggle('nb', notifyBuilds)}</div></div>
-      <div class="setting"><div class="setting-l"><label for="nn">Tell me when new cosmetics land</label><div class="hint">A Windows notification when new files land. They show under Cosmetics → Unreleased.</div></div><div class="setting-r">${toggle('nn', notifyNew)}</div></div>
       <div class="setting"><div class="setting-l"><label>Background refresh</label><div class="hint" id="rs">${statusText(status)}</div></div><div class="setting-r"><button class="button-grey" id="refresh">Check now</button></div></div>
-      <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button><button class="button-grey" id="test">Test notification</button></div></div>
+      <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button></div></div>
       <div class="setting"><div class="setting-l"><label>Your data</label><div class="hint">Everything stays on this PC. Only questions you type into Ask leave it.</div></div><div class="setting-r"><button class="button-grey" id="opendata">Open data folder</button><button class="button-red" id="wipe">Delete my data…</button></div></div>
       <div class="setting"><div class="setting-l"><label>Version</label><div class="hint" id="rel">Polaris v${esc(version)}</div></div><div class="setting-r"><button class="button hidden" id="reldl">Download</button><button class="button-grey" id="relnotes">Patch notes</button><button class="button-grey" id="relcheck">Check for updates</button></div></div>
       <div class="setting"><div class="setting-l"><label for="autodl">Download updates automatically</label><div class="hint">New versions download in the background; the green arrow in the header updates Polaris in one click when you are ready.</div></div><div class="setting-r">${toggle('autodl', true)}</div></div>
       <div class="setting"><div class="setting-l"><label>About</label><div class="hint">Polaris is an unofficial Fortnite companion. Free, no ads, nothing for sale. Live data from <a href="https://fortnite-api.com">fortnite-api.com</a>; map and sprite data read from your installed game files.<br><br>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris follows Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</div></div><div class="setting-r"><button class="button-red" id="quit">Quit Polaris</button></div></div>
     </div>`;
+  const offAlerts = alertsPanel(root.querySelector('#alerts'));
+  if (window.__navArg === 'alerts') { window.__navArg = null; requestAnimationFrame(() => root.querySelector('#alerts')?.scrollIntoView({ block: 'start' })); }
   // ---- datamine panel
   const short = (b) => String(b || '').replace(/^\+\+Fortnite\+Release-/, 'v').replace(/-CL-(\d+)/, ' (CL $1)');
   const STEP = { prepare: 'Getting ready', find: 'Indexing the game files', map: 'Map', tables: 'Game tables', sprites: 'Sprites', infinite: 'Infinite', updates: 'Updates', done: 'Done' };
@@ -131,8 +133,6 @@ export async function renderSettings(root) {
   root.querySelector('#show').onclick = (e) => { const i = root.querySelector('#key'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
   root.querySelector('#startup').onchange = async (e) => { await window.fc.store.set('startWithWindows', e.target.checked); toast(e.target.checked ? 'Polaris will start in the tray with Windows' : 'Polaris will not start with Windows'); };
   root.querySelector('#tray').onchange = async (e) => { await window.fc.store.set('closeToTray', e.target.checked); toast(e.target.checked ? 'Polaris will keep running in the tray' : 'Polaris will quit when you close the window'); };
-  root.querySelector('#nb').onchange = async (e) => { await window.fc.store.set('notifyBuilds', e.target.checked); toast(e.target.checked ? 'Build alerts on' : 'Build alerts off'); };
-  root.querySelector('#nn').onchange = async (e) => { await window.fc.store.set('notifyNew', e.target.checked); toast(e.target.checked ? 'New-cosmetic alerts on' : 'New-cosmetic alerts off'); };
   root.querySelector('#refresh').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
     const r = await window.fc.refreshNow();
@@ -141,7 +141,6 @@ export async function renderSettings(root) {
     toast(r.changed?.length ? `Updated: ${r.changed.join(', ')}` : 'Everything is already current');
   };
   root.querySelector('#cache').onclick = async () => { await window.fc.api.clearCache(); toast('Cache cleared'); };
-  root.querySelector('#test').onclick = () => window.fc.notify('Polaris', 'Notifications are working. Shop, build and wishlist alerts will look like this.');
   root.querySelector('#quit').onclick = () => window.fc.quit();
   root.querySelector('#opendata').onclick = () => window.fc.openUserData();
   root.querySelector('#wipe').onclick = () => {
@@ -149,5 +148,5 @@ export async function renderSettings(root) {
     card.querySelector('#wipe-yes').onclick = () => { card.querySelector('#wipe-yes').disabled = true; window.fc.deleteUserData(); };
     card.querySelector('#wipe-no').onclick = closeModal;
   };
-  return () => { if (typeof offRel === 'function') offRel(); if (typeof offEpic === 'function') offEpic(); };
+  return () => { offAlerts?.(); if (typeof offRel === 'function') offRel(); if (typeof offEpic === 'function') offEpic(); };
 }

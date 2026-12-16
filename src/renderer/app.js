@@ -1,3 +1,6 @@
+import { llamaScreen, looksOffline, watchConnection } from './lib/llama.js';
+import { ghost } from './lib/ghost.js';
+import { initTips } from './lib/tip.js';
 import { renderShop } from './pages/shop.js';
 import { renderCosmetics } from './pages/cosmetics.js';
 import { renderStats } from './pages/stats.js';
@@ -18,6 +21,21 @@ import { renderPlayers } from './pages/players.js';
 import { markdown } from './lib/markdown.js';
 import { wishlist } from './lib/wishlist.js';
 import { initAssistant, toggleAssistant } from './lib/assistant.js';
+window.fc?.bootMark?.('all page code loaded');
+// ---- launch (index.html): the app is on screen from the first frame with the shop's ghost in place, the header star
+// draws itself in, and a thin line under the header follows the real steps, then fades once the first page is drawn
+// (or after 8 seconds, if that page is slow: its ghost keeps showing that it's on the way)
+const bootLine = document.getElementById('boot-line');
+const bootStage = (p) => { bootLine?.style.setProperty('--p', p); };
+const bootGiveUp = bootLine && setTimeout(() => finishBoot(), 8000);
+function finishBoot() {
+  if (!bootLine || bootLine.dataset.done) return;
+  bootLine.dataset.done = '1'; clearTimeout(bootGiveUp);
+  bootLine.classList.add('done'); window.fc.bootDone?.();
+  // the star's intro finishes before the launch styles go
+  setTimeout(() => { document.body.classList.remove('booting'); bootLine.remove(); }, Math.max(700, 1200 - performance.now()));
+}
+bootStage(0.4);
 
 // Six tabs. Stats lives behind Settings, the wishlist behind the star; "news" is kept as an alias for old notifications.
 const pages = { shop: renderShop, cosmetics: renderCosmetics, passes: renderPasses, map: renderMap, sprites: renderSprites, infinite: renderInfinite, updates: renderUpdates, account: renderAccount, wishlist: renderWishlist, stats: renderStats, settings: renderSettings, wrapped: renderWrapped, winterfest: renderWinterfest, patchnotes: renderPatchnotes, giveaway: renderGiveaway, matches: renderMatches, players: renderPlayers };
@@ -33,6 +51,7 @@ const shareBtn = document.getElementById('share-btn');
 export function setShare(fn) { shareFn = typeof fn === 'function' ? fn : null; shareBtn.classList.toggle('hidden', !shareFn); }
 shareBtn.onclick = () => { if (shareFn) shareFn(); };
 
+let booted = false;
 export async function navigate(name) {
   name = ALIAS[name] || name;
   if (!pages[name]) name = 'shop';
@@ -43,19 +62,25 @@ export async function navigate(name) {
   moveNavIndicator();
   // each visit renders into its own container, so a page that finishes loading after you have moved on draws nowhere
   const root = document.createElement("div"); root.className = "page-root";
-  root.innerHTML = '<div class="loading"><i></i><i></i><i></i><i></i></div>';
+  root.innerHTML = ghost(name);
+  // the first page takes over from the ghost index.html already shows, without fading it in again
+  if (!booted) root.firstElementChild.classList.add('instant');
   page.replaceChildren(root);
-  page.style.animation = 'none'; void page.offsetWidth; page.style.animation = '';
+  if (booted) { page.style.animation = 'none'; void page.offsetWidth; page.style.animation = ''; }
   scroller.scrollTop = 0;
+  if (!booted) bootStage(0.7);
   try {
     const result = await pages[name](root);
+    if (!booted) { booted = true; window.fc.bootMark?.('first page drawn: ' + name); finishBoot(); }
     if (typeof result === 'function') { if (root.isConnected) cleanup = result; else try { result(); } catch {} }
   } catch (e) {
     if (!root.isConnected) return;
-    const offline = /fetch failed|HTTP 5\d\d|ENOTFOUND|ECONN|timed? ?out|network/i.test(e.message);
-    root.innerHTML = `<div class="error"><b>${offline ? 'Can’t reach fortnite-api.com right now' : 'This page could not load'}</b><br>${offline ? 'Check your connection, or try again in a minute.' : esc(e.message)}<br><br><button class="button" id="retry">Try again</button></div>`;
-    root.querySelector('#retry').onclick = () => navigate(name);
     console.error(e);
+    if (!booted) { booted = true; finishBoot(); }
+    if (looksOffline(e)) { llamaScreen(root, 'offline', { actions: [['Try again', () => navigate(name), true]] }); return; }
+    // the server answered but not with the page: a busy or broken upstream, not this PC
+    const upstream = /HTTP 5\d\d|HTTP 429/.test(e.message);
+    llamaScreen(root, 'error', { title: upstream ? 'Fortnite’s data is taking a break' : 'This page didn’t load', text: upstream ? 'The service Polaris reads this from isn’t answering right now. It’s usually back within a few minutes.' : `Something went wrong: ${String(e.message || e).slice(0, 160)}. Try again; if it keeps happening, it usually clears up in a minute.`, actions: [['Try again', () => navigate(name), true], ...(name !== 'shop' ? [['Open the shop', () => navigate('shop')]] : [])] });
   }
 }
 
@@ -81,7 +106,9 @@ document.addEventListener('error', (e) => {
 new MutationObserver(() => { document.querySelectorAll('img[loading="lazy"]:not(.loaded)').forEach(i => { if (i.complete && i.naturalWidth) i.classList.add('loaded'); }); }).observe(page, { childList: true, subtree: true });
 
 page.addEventListener('click', (e) => { const b = e.target.closest('.wl-btn'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } });
-window.fc.onNav(navigate);
+initTips();
+// a notification can point inside a page: 'updates#recap' opens Updates and plays the recap
+window.fc.onNav((p) => { const [n, arg] = String(p || '').split('#'); window.__navArg = arg || null; navigate(n); });
 window.fc.onRotation(() => {
   // the shop page reloads itself (new cards animate in); elsewhere, offer the jump
   if (current === 'shop') { navigate('shop'); toast('New item shop'); }
@@ -195,7 +222,8 @@ if (!window.__web && window.fc.datamine) {
   const paintNote = async () => {
     try {
       const [st, open] = await Promise.all([window.fc.datamine.status(), window.fc.game.running().catch(() => false)]);
-      const behind = !!(st.game && st.exporter && st.installed?.cl && cl(st.mined?.build) !== st.installed.cl);
+      // behind = the game files are newer than what Polaris has: what it read from them, or else what it shipped with
+      const behind = !!(st.game && st.exporter && st.installed?.cl && cl(st.mined?.build || st.bundledBuild) !== st.installed.cl);
       if (st.running) {
         bar.innerHTML = `<span class="dn-dot busy"></span><span>Updating the map, sprites and Infinite from your Fortnite files… ${Math.round(st.running.pct || 0)}%${st.running.gentle ? ' <small>(lowest priority while Fortnite is open)</small>' : ''}</span>`;
         bar.classList.remove('hidden', 'warn'); return;
@@ -264,6 +292,7 @@ async function updateWishlistCount() { const n = (await wishlist.all()).length; 
 updateWishlistCount();
 
 navigate('shop');
+watchConnection(() => { if (page.querySelector('.ll-offline')) navigate(current); });
 
 // first run: a short tour, once
 (async () => {

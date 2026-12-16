@@ -8,11 +8,19 @@ export function tileSpan(e) { const m = /^Size_(\d)_x_(\d)$/.exec(e.tileSize || 
 // Sections in the game's own order: Epic ranks every section (the API's layout.rank, Epic's stackRankValue) and the shop
 // shows the highest first. layout.index is only the position in Epic's CMS list, which is not the on-screen order.
 // Inside a section, entries follow sortPriority, highest first. Entries with no layout are the personalised rows the
-// API cannot attribute to a section; they close the list as "Curated picks".
+// API cannot attribute to a section; they close the list, named by leftoverLayout.
+// Offers with no section are the rows the API can't attribute: car parts, offers sold only in some countries, and the
+// rest. Named like that, after every real section.
+const REGION = /\((GER|CAN|FRA|USA|CHN|UK|GBR|ESP|ITA|JPN|KOR|BRA|MEX|AUS|NLD|POL|SWE|NOR|DEN|FIN|IRL|AUT|SUI|BEL|POR|ARG|CHI|COL|PER|IND|TUR|KSA|UAE|EGY|RSA|NZL)\)/;
+export function leftoverLayout(e) {
+  if ((e.cars || []).length && !(e.brItems || []).length) return { id: '_cars', name: 'Vehicle accessories', index: 9997, rank: -1 };
+  if (REGION.test(e.devName || '') || (e.brItems || []).some((i) => REGION.test(i.name || ''))) return { id: '_region', name: 'Region-restricted', index: 9998, rank: -2 };
+  return { id: '_other', name: 'More offers', index: 9999, rank: -3 };
+}
 export function groupShop(entries) {
   const map = new Map();
   for (const e of entries) {
-    const layout = e.layout || { id: '_other', name: 'Curated picks', index: 9999, rank: -1 };
+    const layout = e.layout || leftoverLayout(e);
     const key = layout.id || layout.name;
     if (!map.has(key)) map.set(key, { id: key, name: (layout.name || 'Curated picks').trim(), index: layout.index ?? 9999, rank: layout.rank ?? -1, category: layout.category || '', entries: [] });
     map.get(key).entries.push(e);
@@ -154,4 +162,48 @@ export function matchWishlist(entries, wishlistIds) {
     }
   }
   return [...best.values()];
+}
+
+// Rows for a section, in the game's order: tiles are all one height and 1-4 slots wide (tileSize). Each row takes
+// tiles in order until the next one doesn't fit, so there are no holes and nothing moves out of order.
+export function packRows(entries, perRow) {
+  const rows = []; let row = [], used = 0;
+  for (const e of entries) {
+    const w = Math.min(tileSpan(e), perRow);
+    if (used + w > perRow && row.length) { rows.push({ items: row, used }); row = []; used = 0; }
+    row.push(e); used += w;
+  }
+  if (row.length) rows.push({ items: row, used });
+  return rows;
+}
+
+// An item's shop history, as visits: days in a row in the shop count as one visit. How often it comes back, and how
+// long it usually stays away.
+export function historyStats(history, now = new Date()) {
+  const days = [...new Set((history || []).map((h) => String(h).slice(0, 10)))].sort();
+  if (!days.length) return null;
+  const t = (d) => Date.parse(d + 'T00:00:00Z');
+  const visits = [];
+  for (const d of days) { const v = visits.at(-1); if (v && t(d) - t(v.end) <= DAY_MS) v.end = d; else visits.push({ start: d, end: d }); }
+  const gaps = visits.slice(1).map((v, i) => Math.round((t(v.start) - t(visits[i].end)) / DAY_MS));
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())).toISOString().slice(0, 10);
+  const inToday = days.at(-1) === today;
+  const before = days.filter((d) => d < today).at(-1) || null;
+  const median = gaps.length ? [...gaps].sort((a, b) => a - b)[gaps.length >> 1] : null;
+  return {
+    days: days.length, visits: visits.length, first: days[0], last: days.at(-1), inToday,
+    lastBefore: before, sinceLast: before ? Math.round((t(today) - t(before)) / DAY_MS) : null,
+    typicalGap: median, longestGap: gaps.length ? Math.max(...gaps) : null, visitList: visits,
+  };
+}
+
+// The few things worth knowing about today's shop at a glance
+export function shopHighlights(entries, now = new Date()) {
+  const news = entries.filter((e) => isNewEntry(e, now));
+  let rare = null, rareDays = 0;
+  for (const e of entries) { const d = entryLastSeen(e, now); if (d !== null && d > rareDays) { rare = e; rareDays = d; } }
+  let deal = null, dealPct = 0;
+  for (const e of entries) if (e.regularPrice > e.finalPrice && e.regularPrice > 0) { const p = Math.round((1 - e.finalPrice / e.regularPrice) * 100); if (p > dealPct) { deal = e; dealPct = p; } }
+  const leaving = entries.filter((e) => { const l = Date.parse(e.outDate) - now.getTime(); return l > 0 && l < DAY_MS; });
+  return { news, rare, rareDays, deal, dealPct, leaving };
 }

@@ -27,6 +27,31 @@ const ROTATIONS = {
   Ch8S1_Sprites_Rotating03: { label: 'Unvault drop 4', from: null, until: null, order: 4 },
   Ch8S1_Sprites_Rotating04: { label: 'Unvault drop 5', from: null, until: null, order: 5 },
 };
+// The in-game Sprite Release Calendar's drops (DT_SpriteReleaseCalendar_Ch8S1 "ComingSoon" flags). A drop's sprites are
+// either known ones coming back, or placeholders for sprites a later update adds (NewBaseSprite_44-10_00: a new sprite in
+// v44.10), shown as "new sprite" until that update names them. Dates: the day Epic's calendar shows for the drop, or the
+// update's published target date for drops that ship with an update; unknown ones stay null ("date to be announced").
+const DROPS = {
+  Ch8S1_Sprites_Drop01_CS: { label: 'Drop 1', date: '2026-12-12' },
+  Ch8S1_Sprites_Drop02_CS: { label: 'Drop 2', date: '2026-12-17', update: '44.10' },
+  Ch8S1_Sprites_Drop03_CS: { label: 'Drop 3', date: null, update: '44.10' },
+  Ch8S1_Sprites_Drop04_CS: { label: 'Drop 4', date: '2027-01-08', update: '44.20' },
+  Ch8S1_Sprites_Drop05_CS: { label: 'Drop 5', date: null }, Ch8S1_Sprites_Drop06_CS: { label: 'Drop 6', date: null },
+  Ch8S1_Sprites_Drop07_CS: { label: 'Drop 7', date: null }, Ch8S1_Sprites_Drop08_CS: { label: 'Drop 8', date: null },
+  Ch8S1_Sprites_Drop09_CS: { label: 'Drop 9', date: null },
+};
+// calendar rows -> { flag: { label, date, update, sprites: [mapping ids of known sprites], newSprites, newVariants, versions } }
+function calendarDrops(rows) {
+  const out = {};
+  for (const r of Object.values(rows || {})) {
+    const f = r.ComingSoonCalendarEventFlag; if (!f || f === 'None') continue;
+    const d = (out[f] ||= { ...(DROPS[f] || { label: f.replace(/^.*_(Drop\d+)_CS$/, '$1'), date: null }), flag: f, sprites: [], newSprites: 0, newVariants: 0, versions: [] });
+    const m = /^New(BaseSprite|Variant)_(\d+)-(\d+)_\d+$/.exec(r.MappingID || '');
+    if (m) { if (m[1] === 'Variant') d.newVariants++; else d.newSprites++; const v = `${m[2]}.${m[3]}`; if (!d.versions.includes(v)) d.versions.push(v); }
+    else if (r.MappingID && !r.bDisplayAsVariant) d.sprites.push(r.MappingID);
+  }
+  return out;
+}
 const VARIANT_KIND = { Base: 'Standard', A: 'Standard', I: 'Infinite', Gold: 'Gold', Candy: 'Gummy', Galaxy: 'Galaxy', Galactic: 'Galaxy', Gem: 'Gem', Holofoil: 'Holofoil', Holo: 'Holofoil', Quack: 'Quack', Cube: 'Cube', CheatMaster: 'Cheat Master', CM: 'Cheat Master', LootHacker: 'Loot Hacker', Reaper: 'Reaper', TrickTreat: 'Trick or Treat', Cursed: 'Cursed', Jeweled: 'Fortune', LiquidGold: 'Liquid Gold', Special: 'Special' };
 
 const esd = sections(esdFile), season = sections(seasonFile), boons = sections(boonFile), tables = sections(tableFile);
@@ -45,12 +70,13 @@ const perkOf = (augObj) => {
 };
 // --- per-season tables
 const registry = new Map(); // asset path (no ext) -> { mappingId, parent, plugin }
-const backend = new Map(), weights = new Map(), activation = new Map();
+const backend = new Map(), weights = new Map(), activation = new Map(), releaseRows = {};
 for (const s of season) {
   const plugin = (s.path.match(/GameFeatures\/([^/]+)/) || [])[1];
   if (/DT_SpriteAssetRegistry/.test(s.name)) for (const r of Object.values(rowsOf(s))) registry.set(r.Asset.AssetPathName.split('.')[0], { mappingId: r.MappingID, parent: r.ParentMappingID === 'None' ? null : r.ParentMappingID, plugin });
   if (/RelicsBackendData/.test(s.name)) for (const [k, r] of Object.entries(rowsOf(s))) backend.set(k, { cost: r.SummonCost, starter: !!r.bIsStarter, seasonalDex: r.SeasonalDexNumber >= 0 ? r.SeasonalDexNumber : null });
   if (/DT_VariantWeights/.test(s.name)) for (const r of Object.values(rowsOf(s))) weights.set(r.VariantDefinition.AssetPathName.split('.')[0], r.Weight);
+  if (/ReleaseCalendar/.test(s.name)) Object.assign(releaseRows, rowsOf(s));
   if (/MappingActivation/.test(s.name)) for (const r of Object.values(rowsOf(s))) activation.set(r.MappingID, { flag: r.ActivationCalendarEventFlag, soon: r.ComingSoonCalendarEventFlag, leaving: r.LeavingSoonCalendarEventFlag, enabled: !!r.bIsEnabledForCurrentRelease });
 }
 // roaming spawn tiers (Ch8S1 Lager table) + tier weights
@@ -130,7 +156,7 @@ sprites.sort((a, b) => (a.enabled === b.enabled ? 0 : a.enabled ? -1 : 1) || (RO
 const out = {
   build, extracted: new Date().toISOString(),
   source: 'Extractable definitions, registries, variant weights, backend costs, spawn tables and the mapping activation calendar read from the installed game files.',
-  seasons: Object.values(SEASONS), rotations: ROTATIONS, roamingTiers: tierW, levelXp, lootLists: Object.fromEntries(Object.entries(lootLists).map(([k, v]) => [k, v.length])), perkScaling: perks,
+  seasons: Object.values(SEASONS), rotations: ROTATIONS, drops: calendarDrops(releaseRows), roamingTiers: tierW, levelXp, lootLists: Object.fromEntries(Object.entries(lootLists).map(([k, v]) => [k, v.length])), perkScaling: perks,
   counts: { sprites: sprites.length, variants: sprites.reduce((n, s) => n + s.variants.length, 0), live: sprites.filter(s => s.enabled).length },
   sprites,
 };

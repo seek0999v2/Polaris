@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   groupShop, tileSpan, entryImage, entryName, entryBadges, lastSeenDays,
-  nextRotation, shopSummary, matchWishlist, fmtCountdown
+  nextRotation, shopSummary, matchWishlist, fmtCountdown, packRows, historyStats, leftoverLayout, shopHighlights
 } from '../src/renderer/lib/shop.js';
 
 const day = (d) => `2026-12-${String(d).padStart(2, '0')}T00:00:00Z`;
@@ -26,7 +26,7 @@ test('groupShop orders sections by Epic rank (highest first), entries by sortPri
     mk({ offerId: 'd', layout: undefined }),
   ];
   const groups = groupShop(entries);
-  assert.deepEqual(groups.map(g => g.name), ['Featured', 'Daily', 'Curated picks']);
+  assert.deepEqual(groups.map(g => g.name), ['Featured', 'Daily', 'More offers']);
   assert.deepEqual(groups[0].entries.map(e => e.offerId), ['c', 'b']);
 });
 
@@ -91,4 +91,38 @@ test('matchWishlist finds wishlisted cosmetic ids present in the shop', () => {
   const hits = matchWishlist([mk(), mk({ brItems: [{ ...mk().brItems[0], id: 'Character_Z', name: 'Zed' }] })], ['Character_Z', 'Nope']);
   assert.deepEqual(hits.map(h => h.id), ['Character_Z']);
   assert.equal(hits[0].name, 'Zed');
+});
+
+test('packRows keeps the order and never leaves a hole: a tile that does not fit starts the next row', () => {
+  const t = (id, w) => ({ offerId: id, tileSize: `Size_${w}_x_1` });
+  const rows = packRows([t('a', 1), t('b', 1), t('c', 3), t('d', 2), t('e', 1), t('f', 4)], 4);
+  assert.deepEqual(rows.map((r) => r.items.map((x) => x.offerId).join('')), ['ab', 'c', 'de', 'f']);
+  assert.deepEqual(rows.map((r) => r.used), [2, 3, 3, 4]);
+  assert.equal(packRows([t('w', 4)], 3)[0].used, 3, 'a tile wider than a row is fitted to the row');
+});
+
+test('historyStats: days in a row are one visit; typical gap is the median wait between visits', () => {
+  const s = historyStats(['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z', '2026-01-11T00:00:00Z', '2026-02-10T00:00:00Z', '2026-02-11T00:00:00Z', '2026-03-01T00:00:00Z'], new Date('2026-03-01T12:00:00Z'));
+  assert.equal(s.days, 6); assert.equal(s.visits, 4); assert.equal(s.first, '2026-01-01');
+  assert.equal(s.inToday, true); assert.equal(s.lastBefore, '2026-02-11'); assert.equal(s.sinceLast, 18);
+  assert.equal(s.typicalGap, 18); assert.equal(s.longestGap, 30);
+  assert.equal(historyStats([], new Date()), null);
+});
+
+test('offers with no section are named: car parts, region-only, the rest', () => {
+  assert.equal(leftoverLayout({ cars: [{ id: 'x' }] }).name, 'Vehicle accessories');
+  assert.equal(leftoverLayout({ devName: '[VIRTUAL]1 x Mogul Ski Bag (CAN) for 300 MtxCurrency', brItems: [{ name: 'Mogul Ski Bag (CAN)' }] }).name, 'Region-restricted');
+  assert.equal(leftoverLayout({ devName: '[VIRTUAL]1 x Shredder for 1500 MtxCurrency', brItems: [{ name: 'Shredder' }] }).name, 'More offers');
+});
+
+test('shopHighlights finds the new, the longest-awaited, the best deal and what leaves today', () => {
+  const now = new Date('2026-03-01T12:00:00Z');
+  const item = (h) => ({ id: 'i', name: 'x', shopHistory: h });
+  const e = [
+    { offerId: 'new', brItems: [item(['2026-03-01T00:00:00Z'])], outDate: '2026-03-05T00:00:00Z', regularPrice: 800, finalPrice: 800 },
+    { offerId: 'rare', brItems: [item(['2023-03-01T00:00:00Z', '2026-03-01T00:00:00Z'])], outDate: '2026-03-02T00:00:00Z', regularPrice: 1000, finalPrice: 600 },
+  ];
+  const h = shopHighlights(e, now);
+  assert.deepEqual(h.news.map((x) => x.offerId), ['new']); assert.equal(h.rare.offerId, 'rare'); assert.ok(h.rareDays > 1000);
+  assert.equal(h.deal.offerId, 'rare'); assert.equal(h.dealPct, 40); assert.deepEqual(h.leaving.map((x) => x.offerId), ['rare']);
 });

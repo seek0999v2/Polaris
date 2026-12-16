@@ -40,3 +40,4 @@ release/
 server/.dev.vars
 server/.wrangler/
 /landing/.wrangler/
+/docs/404.html

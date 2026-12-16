@@ -1,5 +1,6 @@
 // Fortnite Wrapped: a player's year from Epic's own records (see src/main/wrapped-lib.cjs for where every number comes
 // from). Play opens the year as a story; the card is the image you save or copy; the rest of the page is the detail.
+import { ghost } from '../lib/ghost.js';
 import { esc, navigate, toast } from '../app.js';
 import { loadCosmetics } from '../lib/api.js';
 import { drawCard, cardBlob, flake } from '../lib/wrapped-card.js';
@@ -68,7 +69,7 @@ export async function renderWrapped(root) {
     view.year = year;
     tabs.forEach((t) => t.classList.toggle('active', +t.dataset.year === year));
     const my = ++token;
-    body.innerHTML = `<div class="wr-loading"><div class="loading"><i></i><i></i><i></i><i></i></div><p>Reading your ${year} from Epic…</p></div>`;
+    body.innerHTML = `<div class="wr-loading">${ghost('players')}<p>Reading your ${year} from Epic…</p></div>`;
     let w;
     try { w = await window.fc.epic.wrapped(year, fresh); }
     catch (e) {

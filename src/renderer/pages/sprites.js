@@ -1,6 +1,6 @@
 import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
-import { spriteStatus, inSeason, DROP_TIME, lootNow } from '../lib/sprites.js';
+import { spriteStatus, inSeason, DROP_TIME, lootNow, seasonDrops } from '../lib/sprites.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -131,14 +131,16 @@ export async function renderSprites(root) {
     const es = sel('#sp-epic-sync'); if (es) es.onclick = async () => { es.disabled = true; es.textContent = 'Syncing…'; try { await window.fc.epic.sync(); } catch (e) { toast('Could not sync with Epic right now.'); } es.disabled = false; es.textContent = 'Sync'; };
     const ec = sel('#sp-epic-connect'); if (ec) ec.onclick = () => (window.__webSignIn ? window.__webSignIn().catch(() => {}) : navigate('settings'));
     const flags = Object.entries(data.rotations).sort((a, b) => a[1].order - b[1].order);
-    sel('#sp-cal').innerHTML = flags.map(([flag, r]) => {
+    // brand-new sprites the calendar announces before their update names them (Drop 2: 4 new sprites with v44.10)
+    const fresh = seasonDrops(data).filter(d => d.state !== 'done' && (d.newSprites || d.newVariants)).map(d => ({ date: d.date || '9999', html: `<div class="sp-rot sp-rot-new"><div class="sp-rot-h"><b>${esc(d.label)} · ${[d.newSprites ? `${d.newSprites} new sprite${d.newSprites === 1 ? '' : 's'}` : '', d.newVariants ? `${d.newVariants} new variant${d.newVariants === 1 ? '' : 's'}` : ''].filter(Boolean).join(' + ')}</b><span>${d.date ? fmtDate(d.date) : 'date to be announced'}${d.update ? ` · with v${esc(d.update)}` : ''}</span></div><div class="sp-rot-list">${Array.from({ length: Math.min(8, d.newSprites + d.newVariants) }, () => '<i class="sp-mystery" title="Named when it arrives">?</i>').join('')}<small class="sp-rot-note">Names and looks come with the update.</small></div></div>` }));
+    sel('#sp-cal').innerHTML = [...flags.map(([flag, r]) => ({ date: r.from || '9998', html: (() => {
       const list = data.sprites.filter(s => s.rotation === flag);
       if (!list.length) return '';
       const live = list.some(s => status(s) === 'live');
       const when = r.from && r.until ? `${fmtDate(r.from)} – ${fmtDate(r.until)}` : r.from ? `from ${fmtDate(r.from)}` : 'date to be announced';
       const left = r.until && live ? Math.max(0, Math.ceil((new Date(r.until) - new Date(gameDay)) / 864e5)) : null;
       return `<div class="sp-rot ${live ? 'live' : ''}"><div class="sp-rot-h"><b>${esc(r.label)}</b><span>${esc(when)}${left != null ? ` · ${left} day${left === 1 ? '' : 's'} left` : ''}</span></div><div class="sp-rot-list">${list.map(s => `<button class="sp-mini ${spriteOwned(s) === s.variants.length ? 'done' : spriteOwned(s) ? 'part' : ''}" data-open="${esc(s.id)}" title="${esc(s.name)}">${icon(s)}</button>`).join('')}</div></div>`;
-    }).join('');
+    })() })), ...fresh].sort((a, b) => a.date.localeCompare(b.date)).map(x => x.html).join('');
     sel('#sp-cal').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openSprite(data.sprites.find(s => s.id === b.dataset.open)));
   }
 
@@ -254,7 +256,7 @@ export async function renderSprites(root) {
       const id = b.dataset.own, had = owns(id), wasM = masters(id);
       if (!had) coll.owned[id] = { at: today }; else if (!wasM) coll.owned[id] = { ...coll.owned[id], m: 1 }; else delete coll.owned[id];
       b.classList.toggle('on', !!coll.owned[id]); b.classList.toggle('mastered', !!coll.owned[id]?.m);
-      b.title = b.title.replace(/ · (mastered|owned|click)[^·]*$/, coll.owned[id]?.m ? ' · mastered. Click to clear' : coll.owned[id] ? ' · owned. Click again when mastered' : ' · click once when you have it, twice when mastered'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); save(); renderHead();
+      b.title = (b.dataset.tip || b.title).replace(/ · (mastered|owned|click)[^·]*$/, coll.owned[id]?.m ? ' · mastered. Click to clear' : coll.owned[id] ? ' · owned. Click again when mastered' : ' · click once when you have it, twice when mastered'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); save(); renderHead();
       const row = b.closest('.sp-row'), s = data.sprites.find(x => x.variants.some(v => v.id === id));
       if (row && s) { const got = spriteOwned(s); row.classList.toggle('done', got === s.variants.length); row.querySelector('.sp-row-meta').lastChild.textContent = ` · ${got}/${s.variants.length}`; const cr = row.querySelector('.sp-crown'); if (got === s.variants.length && !cr) row.querySelector('.sp-row-art').insertAdjacentHTML('beforeend', '<b class="sp-crown" title="Every variant owned">★</b>'); else if (got !== s.variants.length && cr) cr.remove(); }
       if ((view.status === 'owned' && !coll.owned[id]) || (view.status === 'missing' && coll.owned[id] && !had) || (view.status === 'mastered' && !coll.owned[id]?.m)) { setTimeout(() => b.classList.add('gone'), 320); setTimeout(renderGrid, 600); }

@@ -83,6 +83,8 @@ const html = fs.readFileSync(path.join(WEB, 'index.html'), 'utf8')
   .split('__BUILD__').join(build ? `Fortnite v${build}` : 'the latest release');
 fs.writeFileSync(path.join(OUT, 'index.html'), html);
 fs.copyFileSync(path.join(ROOT, 'build', 'icon.png'), path.join(OUT, 'icon.png'));
+// any address that isn't a page gets the llama 404 (GitHub Pages serves 404.html for it)
+fs.writeFileSync(path.join(OUT, '404.html'), fs.readFileSync(path.join(WEB, '404.html'), 'utf8').replace(/__VERSION__/g, encodeURIComponent(version)));
 // the privacy policy and the license, as pages on the site
 fs.mkdirSync(path.join(DATA, 'docs'), { recursive: true });
 fs.copyFileSync(path.join(ROOT, 'PRIVACY.md'), path.join(DATA, 'docs', 'privacy.md'));

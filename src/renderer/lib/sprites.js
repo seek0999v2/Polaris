@@ -17,6 +17,25 @@ export function spriteStatus(s, rotations, now = Date.now()) {
   return s.enabled && (!r.from || reached(r.from, now)) ? 'live' : 'coming';
 }
 
+// The season's drops in order, from the in-game Sprite Release Calendar: each with its date (null when Epic hasn't set
+// one), the update it ships with, the known sprites it brings back (their "coming soon" flag) and how many brand-new
+// sprites and variants it adds (the calendar holds placeholders for those until their update names them).
+// state: 'done' once its moment has passed, 'coming' when dated, 'tba' when not.
+export function seasonDrops(data, now = Date.now()) {
+  const num = (f) => +((/Drop(\d+)_CS$/.exec(f) || [])[1] || 0);
+  const map = new Map();
+  for (const [flag, d] of Object.entries(data?.drops || {})) map.set(flag, { flag, n: num(flag), label: d.label || `Drop ${num(flag)}`, date: d.date || null, update: d.update || (d.versions || []).at(-1) || null, newSprites: d.newSprites || 0, newVariants: d.newVariants || 0, known: [] });
+  for (const sp of data?.sprites || []) {
+    const f = sp.soon; if (!f || !num(f)) continue;
+    if (!map.has(f)) map.set(f, { flag: f, n: num(f), label: `Drop ${num(f)}`, date: null, update: null, newSprites: 0, newVariants: 0, known: [] });
+    const d = map.get(f); d.known.push(sp);
+    if (!d.date) d.date = data.rotations?.[sp.rotation]?.from || null;
+  }
+  const list = [...map.values()].sort((a, b) => a.n - b.n);
+  for (const d of list) d.state = !d.date ? 'tba' : reached(d.date, now) ? 'done' : 'coming';
+  return list;
+}
+
 // is the sprite in this season's pool: released in it, or brought back by one of its drops
 export const inSeason = (s, key) => s.season === key || (!!s.rotation && s.rotation.toLowerCase().startsWith(key.toLowerCase() + '_'));
 

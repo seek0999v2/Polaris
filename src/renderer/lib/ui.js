@@ -20,6 +20,22 @@ export function rarityKey(item) {
 }
 export const rarityColors = (item) => RARITY[rarityKey(item)];
 export const rarityColor = (item) => { const [fg, bg] = RARITY[rarityKey(item)]; return rarityKey(item) === 'common' ? '#6b7382' : fg; };
+// The in-game locker background for an item: a series uses Epic's own colours for it (item.series.colors), a rarity
+// the locker's (lighter in the middle, dark at the edges)
+const LOCKER = {
+  common: ['#9d9d9d', '#5a5a5f', '#2e2e33'], uncommon: ['#87e339', '#2f8a1a', '#13421a'], rare: ['#37d0ff', '#1673c9', '#0b2d63'],
+  epic: ['#d36bff', '#7a2cc9', '#33125f'], legendary: ['#f7a545', '#c25a17', '#5a1f0b'], mythic: ['#ffe066', '#c99a12', '#5f4507'],
+  // series, for when an item names its series without Epic's colours for it
+  icon: ['#4fe3e8', '#13959c', '#04393f'], marvel: ['#ff5a5a', '#b3171c', '#4a0609'], dc: ['#5f8dff', '#2546b5', '#0c1a52'],
+  starwars: ['#8fa5ff', '#2b3f96', '#0d1440'], gaminglegends: ['#8078ff', '#5328d6', '#28085f'], crew: ['#c7c9d6', '#6a6d80', '#26283a'],
+  dark: ['#ff4fd8', '#8a1a8f', '#2e0638'], frozen: ['#bfe9ff', '#4aa3d6', '#123c5c'], lava: ['#ffb066', '#d1491b', '#4f1206'],
+  shadow: ['#9b9bb0', '#3e3e52', '#14141f'], slurp: ['#5ff2df', '#11a194', '#063d3a'], golden: ['#ffe58a', '#c79a1e', '#5a3f05'],
+};
+export function rarityBg(item) {
+  const sc = item?.series?.colors;
+  const c = sc?.length >= 3 ? [sc[0], sc[1], sc[sc.length - 1]].map((x) => '#' + String(x).slice(0, 6)) : LOCKER[rarityKey(item)] || LOCKER.common;
+  return `radial-gradient(110% 90% at 50% 28%, ${c[0]} 0%, ${c[1]} 48%, ${c[2]} 100%)`;
+}
 export const rarityLabel = (item) => item?.series?.value || item?.rarity?.displayValue || '';
 export function rarityPill(item) {
   const [fg, bg] = RARITY[rarityKey(item)];
@@ -69,7 +85,7 @@ export function remaining(iso, now = Date.now()) {
 
 export function cosmeticCard(item, { wished = false, extra = '', index = 0, owned = false } = {}) {
   const img = item.images?.icon || item.images?.smallIcon || '';
-  return `<a class="item-icon ${owned ? 'owned' : ''}" data-id="${esc(item.id)}" style="--i:${index};--rc:${rarityColor(item)}">
+  return `<a class="item-icon ${owned ? 'owned' : ''}" data-id="${esc(item.id)}" style="--i:${index};--rc:${rarityColor(item)};--rbg:${rarityBg(item)}">
     <div class="item-icon-img">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : ''}${owned ? '<span class="own-mark" title="In your locker"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>' : ''}</div>
     <div class="item-icon-name">${esc(item.name)}</div>
     <button class="wl-btn ${wished ? 'on' : ''}" data-wl="${esc(item.id)}" title="Wishlist">★</button>

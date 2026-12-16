@@ -26,12 +26,19 @@ export async function renderInfinite(root) {
   const m = data.mechanics, buildNo = (data.build || '').replace(/^\+\+Fortnite\+Release-/, '').replace(/-CL-.*/, '');
 
   root.innerHTML = `
-    <div class="page-head"><h1>Infinite<div>Pick the level of the Infinite in your lobby.</div></h1></div>
+    <section class="ix-hero" id="ix-hero">
+      <div class="ix-plate"><svg class="ix-inf" viewBox="0 0 100 50" aria-hidden="true"><path d="M50 25C40 9 18 9 18 25s22 16 32 0 32-16 32 0-22 16-32 0z"/></svg><b id="ix-num"></b><span>Level</span></div>
+      <div class="ix-info" id="ix-info"></div>
+      <div class="ix-loot" id="ix-loot"></div>
+    </section>
     <div class="inf-ladder" id="inf-ladder" role="tablist" aria-label="Infinite level"></div>
     <div class="inf-hero" id="inf-hero"></div>
     <h2 id="inf-odds-h">Where to find them</h2>
     <p class="inf-odds-sub" id="inf-odds-sub"></p>
     <div class="inf-odds" id="inf-odds"></div>
+    <h2>How an Infinite grows</h2>
+    <p class="inf-odds-sub">Every level up to 10, with the one you picked lit up.</p>
+    <div class="ix-charts" id="ix-charts"></div>
     <h2>Every Infinite weapon <span class="count">${data.weapons.length}</span></h2>
     <div class="inf-weapons" id="inf-weapons"></div>
     <h2>The island</h2>
@@ -39,7 +46,7 @@ export async function renderInfinite(root) {
     <h2>How it works</h2>
     <div class="inf-facts" id="inf-facts"></div>
     <h2>Infinite Royale rewards <span class="count">${esc(data.press.rewardsUnit)}</span></h2>
-    <div class="inf-track">${data.press.rewards.map(r => `<div class="inf-step ${r.kind === 'Anchor' ? 'anchor' : 'big'}"><b>${r.at}</b><span>${esc(r.name)}</span></div>`).join('')}</div>
+    <div class="ix-track"><i class="ix-track-line"></i>${data.press.rewards.map((r, i) => `<div class="ix-rw ${r.kind === 'Anchor' ? 'anchor' : 'big'}" style="--x:${((i + 0.5) / data.press.rewards.length) * 100}%"><span class="ix-rw-dot">${r.kind === 'Anchor' ? '∞' : '★'}</span><b>${r.at}</b><em>${esc(r.name)}</em><small>${esc(r.kind)}</small></div>`).join('')}</div>
     <p class="sp-foot">Read from the Fortnite ${esc(buildNo)} game files. Odds are the share of one loot roll.</p>`;
 
   const ladder = root.querySelector('#inf-ladder');
@@ -61,8 +68,19 @@ export async function renderInfinite(root) {
     const news = l.weapons.map(id => W.get(id)).filter(Boolean);
     const earlier = data.levels.filter(x => x.level < level).flatMap(x => x.weapons).map(id => W.get(id)).filter(Boolean);
     const earlierSprites = data.levels.filter(x => x.level < level).flatMap(x => x.sprites);
+    // the hero: the level, huge, and what an Infinite at that level has
+    root.querySelector('#ix-num').textContent = level;
+    root.querySelector('#ix-info').innerHTML = `<span class="ix-k"><i>${esc(data.strings?.invasion || 'Invasion')}</i>${level === 10 ? 'Max level' : 'Level'} ${level} Infinite</span>
+      <h1>${news.map(w => esc(short(w.name))).join(' & ') || 'Infinite'}</h1>
+      <p>${level === 1 ? 'Win a match and you invade the next lobby as one.' : level === 10 ? '9 wins in a row. Level 10 is as high as an Infinite goes.' : `${level - 1} win${level === 2 ? '' : 's'} in a row so far. Win again and the next lobby gets a level ${level + 1}.`}</p>
+      <div class="ix-stats"><span><b>${l.maxShield}</b> shield</span><span><b>+${l.overshield ?? 0}</b> overshield</span><span><b>${l.towersOpen}</b>/${data.counts?.towers ?? '?'} towers open</span><span><b>${l.templesOpen}</b>/${data.counts?.temples ?? '?'} temples open</span><span><b>${trackRadius(level)} m</b> tracking circle</span></div>`;
+    // what this level brings, at the size the game made the art
+    root.querySelector('#ix-loot').innerHTML = [
+      ...news.slice(0, 2).map((w) => `<button class="ix-loot-p" data-w="${esc(w.id)}" title="${esc(short(w.name))}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}<span>${esc(short(w.name))}</span></button>`),
+      ...l.sprites.slice(0, 1).map((sp) => `<div class="ix-loot-p sprite" title="${esc(sp.name)}">${sp.icon ? `<img src="${SPRITE_ICONS}${esc(sp.icon)}.png" alt="">` : ''}<span>${esc(sp.name.replace(/^Infinite /, ''))}</span></div>`),
+    ].join('');
+    paintCharts();
     root.querySelector('#inf-hero').innerHTML = `
-      <div class="inf-pills"><span><b>${l.maxShield}</b> shield</span><span><b>+${l.overshield ?? 0}</b> overshield</span><span><b>${l.towersOpen}</b>/${data.counts?.towers ?? '?'} towers</span><span><b>${l.templesOpen}</b>/${data.counts?.temples ?? '?'} temples</span></div>
       <div class="inf-new">
         <div class="inf-col"><div class="inf-kicker">New at level ${level}</div>${news.map(weaponCard).join('') || '<p class="inf-note">No new weapon.</p>'}</div>
         <div class="inf-col"><div class="inf-kicker">New sprite</div>${l.sprites.map(spriteCard).join('') || '<p class="inf-note">No new sprite.</p>'}</div>
@@ -98,6 +116,23 @@ export async function renderInfinite(root) {
       [`+${m.xpBonus}%`, 'XP while you are an Infinite'],
     ].map(([n, t]) => `<div class="inf-fact"><b>${esc(n)}</b><span>${esc(t)}</span></div>`).join('');
     bindWeaponButtons();
+  }
+
+  // ---- how an Infinite grows: shields per level, and what a temple vault gives per level
+  function paintCharts() {
+    const max = Math.max(...data.levels.map(x => x.maxShield + (x.overshield || 0)));
+    const shield = data.levels.map(x => `<button class="ix-col${x.level === level ? ' on' : ''}" data-lv="${x.level}" title="Level ${x.level}: ${x.maxShield} shield + ${x.overshield} overshield">
+      <span class="ix-bar" style="height:${((x.maxShield + x.overshield) / max) * 100}%"><i class="os" style="flex:${x.overshield}"></i><i class="sh" style="flex:${x.maxShield}"></i></span><em>${x.maxShield + x.overshield}</em><b>${x.level}</b></button>`).join('');
+    const RC = { Rare: '#4da3ff', Epic: '#c05cff', Legendary: '#ffb347', 'Boss item': '#ff6b81' };
+    const vault = data.perLevel.map(p => { const r = p.vaultChest?.rarity || {}; return `<button class="ix-col${p.level === level ? ' on' : ''}" data-lv="${p.level}" title="${esc(`Level ${p.level}: ` + Object.entries(r).map(([k, v]) => `${k} ${v}%`).join(', '))}">
+      <span class="ix-bar full">${['Boss item', 'Legendary', 'Epic', 'Rare'].map(k => r[k] ? `<i style="flex:${r[k]};background:${RC[k]}"></i>` : '').join('')}</span><em>${Math.round((r['Boss item'] || 0) + (r.Legendary || 0))}%</em><b>${p.level}</b></button>`; }).join('');
+    const pv = data.perLevel[level - 1].vaultChest?.rarity || {};
+    root.querySelector('#ix-charts').innerHTML = `
+      <section class="ix-chart"><header><h3>Shield</h3><span><i class="sh"></i>Shield <i class="os"></i>Overshield</span></header><div class="ix-cols">${shield}</div>
+        <p>At level ${level}: <b>${L().maxShield + L().overshield}</b> on top of health, ${level < 10 ? `${data.levels[9].maxShield + data.levels[9].overshield - L().maxShield - L().overshield} short of a level 10` : 'the most an Infinite gets'}.</p></section>
+      <section class="ix-chart"><header><h3>Temple vault loot</h3><span>${Object.entries(RC).map(([k, c]) => `<i style="background:${c}"></i>${k}`).join(' ')}</span></header><div class="ix-cols">${vault}</div>
+        <p>At level ${level}: ${Object.entries(pv).map(([k, v]) => `<b>${v}%</b> ${k.toLowerCase()}`).join(', ')}. The number on each bar is the chance of a Legendary or boss item.</p></section>`;
+    root.querySelectorAll('#ix-charts .ix-col').forEach(b => b.onclick = () => { level = Number(b.dataset.lv); window.fc.store.set('infiniteLevel', level); draw(); });
   }
 
   function bindWeaponButtons() { root.querySelectorAll('[data-w]').forEach(b => b.onclick = () => openWeapon(W.get(b.dataset.w))); }
