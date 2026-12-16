@@ -17,7 +17,7 @@ const GAME = [['', 'Everything'], ['new', 'New this update'], ['instore', 'In th
 const MINE = [['owned', 'I own'], ['notowned', 'I don’t own'], ['fav', 'Favourites'], ['recent', 'Got this month'], ['gift', 'Gifts'], ['unseen', 'Not opened yet']];
 const SORTS = [['added', 'Newest first'], ['set', 'By set'], ['got', 'When I got it'], ['lastseen', 'Longest since in shop'], ['appearances', 'Most shop visits'], ['chapter', 'Oldest season first'], ['name', 'Name A to Z']];
 const PAGE = 96;
-const state = { q: '', type: 'outfit', rarity: '', sort: 'added', special: '' };
+const state = { q: '', type: 'outfit', rarity: '', sort: 'added', special: '', view: '' };
 
 export async function renderCosmetics(root) {
   const jump = await window.fc.store.get('cosmeticsSource', null);
@@ -50,6 +50,7 @@ export async function renderCosmetics(root) {
         : `<div class="cx-own cx-own-out"><span>Sign in with Epic to see which ones you own, your favourites and gifts.</span></div>`}
     </section>
     ${signedIn ? '<section class="vx" id="cx-value" hidden></section>' : ''}
+    ${signedIn ? '<div class="cx-mine" id="cx-mine"></div>' : ''}
     <div class="cx-his" id="cx-his">${'<i class="gh cx-hi-gh"></i>'.repeat(4)}</div>
     <div class="cx-types">${TYPES.map(([v, l]) => `<button class="cx-type${state.type === v ? ' on' : ''}" data-type="${v}">${l}<em>${(v ? typeCount.get(v) || 0 : all.length).toLocaleString()}</em>${signedIn && v ? `<i style="--p:${((ownCount.get(v) || 0) / (typeCount.get(v) || 1)) * 100}%"></i>` : ''}</button>`).join('')}</div>
     <div class="cx-bar">
@@ -70,6 +71,42 @@ export async function renderCosmetics(root) {
     const low = new Map(all.map(c => [c.id.toLowerCase(), c]));
     mountLockerValue(el, v, low); el.hidden = false;
   }).catch(() => {});
+
+  // ---- your locker in one click: the rarest skins you own, what was never sold, oldest, newest, favourites, gifts
+  const VIEWS = [
+    { k: 'rare', label: 'My rarest skins', sub: 'longest out of the shop', type: 'outfit', special: 'myrare', sort: 'lastseen' },
+    { k: 'excl', label: 'Never in the shop', sub: 'passes, events, exclusives', type: 'outfit', special: 'myexcl', sort: 'chapter' },
+    { k: 'old', label: 'My oldest skins', sub: 'earliest season first', type: 'outfit', special: 'owned', sort: 'chapter' },
+    { k: 'new', label: 'Newest in my locker', sub: 'what you got last', type: '', special: 'owned', sort: 'got' },
+    { k: 'fav', label: 'Favourites', sub: 'starred in Fortnite', type: '', special: 'fav', sort: 'got' },
+    { k: 'gift', label: 'Gifts', sub: 'from friends', type: '', special: 'gift', sort: 'got' },
+  ];
+  function paintMine() {
+    const box = root.querySelector('#cx-mine'); if (!box) return;
+    const pick = (v) => {
+      const only = { myrare: (c) => !!c.shopHistory?.length, myexcl: (c) => !c.shopHistory?.length, fav: (c) => !!lm(c)?.[1], gift: (c) => !!lm(c)?.[2] }[v.special];
+      const own = all.filter((c) => isOwned(c) && (!v.type || c.type?.value === v.type) && (!only || only(c)));
+      const by = { lastseen: (a, b) => (ls(b) ?? -1) - (ls(a) ?? -1), chapter: (a, b) => (a.introduction?.backendValue ?? 999) - (b.introduction?.backendValue ?? 999), got: (a, b) => (lm(b)?.[0] || 0) - (lm(a)?.[0] || 0) }[v.sort];
+      return own.sort(by);
+    };
+    const cards = VIEWS.map((v) => ({ v, items: pick(v) })).filter((x) => x.items.length);
+    if (!cards.length) { box.hidden = true; return; }
+    const top = (x) => x.v.k === 'rare' && ls(x.items[0]) != null ? `${esc(x.items[0].name)} · ${Math.round(ls(x.items[0]) / 365 * 10) / 10} yrs` : `${x.items.length.toLocaleString()} item${x.items.length === 1 ? '' : 's'}`;
+    box.innerHTML = `<div class="cx-mine-h"><b>Your locker</b><span>One click to the best of it</span></div>
+      <div class="cx-mine-row">${cards.map((x) => `<button class="cx-view${state.view === x.v.k ? ' on' : ''}" data-view="${x.v.k}"><span class="cx-view-ths">${x.items.slice(0, 2).map((c) => `<i style="background:${rarityBg(c)}"><img src="${esc(c.images?.smallIcon || c.images?.icon || '')}" alt="" loading="lazy"></i>`).join('')}</span><b>${esc(x.v.label)}</b><small>${top(x)}</small><em>${esc(x.v.sub)}</em></button>`).join('')}</div>`;
+    box.onclick = (e) => {
+      const b = e.target.closest('[data-view]'); if (!b) return;
+      const v = VIEWS.find((x) => x.k === b.dataset.view);
+      if (state.view === v.k) { state.view = ''; state.special = ''; state.sort = 'added'; }
+      else { state.view = v.k; state.special = v.special; state.type = v.type; state.sort = v.sort; state.rarity = ''; }
+      root.querySelectorAll('.cx-type').forEach((x) => x.classList.toggle('on', x.dataset.type === state.type));
+      root.querySelector('#sort').value = state.sort; root.querySelector('#rarity').value = state.rarity;
+      box.querySelectorAll('.cx-view').forEach((x) => x.classList.toggle('on', x.dataset.view === state.view));
+      markChips(); compute();
+      root.querySelector('.cx-bar').scrollIntoView({ behavior: 'smooth' });
+    };
+  }
+  paintMine();
 
   // ---- highlights: what's new, what's in the shop, the rarest, the wishlist
   const thumbs = (items) => `<span class="cx-hi-ths">${items.slice(0, 4).map(c => `<span style="background:${rarityBg(c)}"><img src="${esc(c.images?.smallIcon || c.images?.icon || '')}" alt="" loading="lazy"></span>`).join('')}</span>`;
@@ -123,6 +160,8 @@ export async function renderCosmetics(root) {
         case 'unreleased': if (!newIds.has(c.id) || c.shopHistory?.length || shopIds.has(c.id) || isBP(c)) return false; break;
         case 'wishlist': if (!wished.has(c.id)) return false; break;
         case 'owned': if (!isOwned(c)) return false; break;
+        case 'myrare': if (!isOwned(c) || !c.shopHistory?.length) return false; break;
+        case 'myexcl': if (!isOwned(c) || c.shopHistory?.length) return false; break;
         case 'notowned': if (isOwned(c)) return false; break;
         case 'fav': if (!lm(c)?.[1]) return false; break;
         case 'gift': if (!lm(c)?.[2]) return false; break;
@@ -207,8 +246,9 @@ export async function renderCosmetics(root) {
   qEl.addEventListener('input', (e) => { state.q = e.target.value.trim(); clearTimeout(t); t = setTimeout(compute, 150); });
   const slash = (ev) => { if (ev.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '') && root.isConnected) { ev.preventDefault(); qEl.focus(); } };
   document.addEventListener('keydown', slash);
-  root.querySelector('.cx-types').onclick = (e) => { const b = e.target.closest('.cx-type'); if (!b) return; root.querySelectorAll('.cx-type').forEach(x => x.classList.toggle('on', x === b)); state.type = b.dataset.type; compute(); };
-  root.querySelector('#cx-src').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; state.special = state.special === b.dataset.s ? '' : b.dataset.s; markChips(); compute(); };
+  root.querySelector('.cx-types').onclick = (e) => { const b = e.target.closest('.cx-type'); if (!b) return; endView(); root.querySelectorAll('.cx-type').forEach(x => x.classList.toggle('on', x === b)); state.type = b.dataset.type; compute(); };
+  const endView = () => { if (!state.view) return; state.view = ''; root.querySelectorAll('.cx-view.on').forEach((x) => x.classList.remove('on')); };
+  root.querySelector('#cx-src').onclick = (e) => { const b = e.target.closest('[data-s]'); if (!b) return; endView(); state.special = state.special === b.dataset.s ? '' : b.dataset.s; markChips(); compute(); };
   root.querySelector('#cx-his').onclick = (e) => {
     const b = e.target.closest('[data-go]'); if (!b) return;
     const [k, v] = b.dataset.go.split(':');

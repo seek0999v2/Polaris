@@ -1,6 +1,7 @@
 import { llamaScreen, looksOffline, watchConnection } from './lib/llama.js';
 import { ghost } from './lib/ghost.js';
 import { initTips } from './lib/tip.js';
+import { initHScroll } from './lib/hscroll.js';
 import { renderShop } from './pages/shop.js';
 import { renderCosmetics } from './pages/cosmetics.js';
 import { renderStats } from './pages/stats.js';
@@ -107,6 +108,7 @@ new MutationObserver(() => { document.querySelectorAll('img[loading="lazy"]:not(
 
 page.addEventListener('click', (e) => { const b = e.target.closest('.wl-btn'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } });
 initTips();
+initHScroll();
 // a notification can point inside a page: 'updates#recap' opens Updates and plays the recap
 window.fc.onNav((p) => { const [n, arg] = String(p || '').split('#'); window.__navArg = arg || null; navigate(n); });
 window.fc.onRotation(() => {
