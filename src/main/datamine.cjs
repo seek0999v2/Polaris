@@ -23,7 +23,16 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
   const exporterDir = () => process.env.POLARIS_MAPMINE || (app.isPackaged ? path.join(process.resourcesPath, 'mapmine') : path.join(app.getAppPath(), 'tools', 'mapmine', 'publish'));
   const scriptsDir = () => process.env.POLARIS_MM_SCRIPTS || (app.isPackaged ? path.join(process.resourcesPath, 'mapmine', 'scripts') : path.join(app.getAppPath(), 'tools', 'mapmine'));
   const bundled = () => path.join(app.getAppPath(), 'data');
-  const readJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+  // files are parsed once and kept until they change on disk (the status check runs every 20 seconds and reads the
+  // map, sprites, Infinite and updates files: re-parsing ~1.6 MB each time stalled the main process, and every click)
+  const jsonCache = new Map();
+  const readJson = (f) => {
+    try {
+      const st = fs.statSync(f), k = st.mtimeMs + ':' + st.size, c = jsonCache.get(f);
+      if (c && c.k === k) return c.v;
+      const v = JSON.parse(fs.readFileSync(f, 'utf8')); jsonCache.set(f, { k, v }); return v;
+    } catch { return null; }
+  };
   const manifest = () => readJson(path.join(current(), 'manifest.json'));
   const log = (...a) => console.log('[datamine]', ...a);
 
@@ -47,7 +56,8 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
   async function load(kind) {
     const envFile = process.env['POLARIS_' + kind.toUpperCase()] || (kind === 'map' ? process.env.POLARIS_MARKERS : null);
     const r = envFile ? { file: envFile, mined: false, dir: path.dirname(envFile) } : resolve(kind);
-    const j = readJson(r.file); if (!j) return null;
+    const raw = readJson(r.file); if (!raw) return null;
+    const j = { ...raw }; // the cached copy is shared: what's added here goes on a copy
     const iconUrl = (d) => pathToFileURL(path.join(d, 'icons') + path.sep).href;
     if (kind === 'sprites' && r.mined) j.iconBase = iconUrl(r.dir);
     if (kind === 'infinite') { if (r.mined) j.iconBase = iconUrl(r.dir); const s = resolve('sprites'); if (s.mined) j.spriteIconBase = iconUrl(s.dir); }

@@ -11,6 +11,7 @@ import { FAMILY, FAMILY_ORDER, TIER_LABEL, buildCatalog, allPasses, passTitle, c
 const PER_PAGE = 8;
 let view = { family: 'battle', key: null, item: null, q: '' };
 let offKeys = () => {}; // the open pass's arrow-key paging; only one at a time
+let offSlash = () => {}; // the list's "/" shortcut; removed when the list or the page goes away
 
 export async function renderPasses(root) {
   view.key = null; // each visit starts at the list; the pass type you picked stays
@@ -115,8 +116,8 @@ export async function renderPasses(root) {
     }
     const run = () => { view.q = qEl.value.trim(); if (view.q.length >= 2) search(view.q); else grid(); };
     let tq = 0; qEl.oninput = () => { clearTimeout(tq); tq = setTimeout(run, 120); };
-    const slash = (ev) => { if (!root.isConnected || view.key) { document.removeEventListener('keydown', slash); return; } if (ev.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { ev.preventDefault(); qEl.focus(); } };
-    document.addEventListener('keydown', slash);
+    const slash = (ev) => { if (!root.isConnected || view.key) { offSlash(); return; } if (ev.key === '/' && !/input|textarea|select/i.test(document.activeElement?.tagName || '')) { ev.preventDefault(); qEl.focus(); } };
+    offSlash(); document.addEventListener('keydown', slash); offSlash = () => { document.removeEventListener('keydown', slash); offSlash = () => {}; };
     run();
   }
 
@@ -232,4 +233,6 @@ export async function renderPasses(root) {
   }
 
   list();
+  // leaving the page lets go of everything it hooked to the document (otherwise the old page stays in memory)
+  return () => { offSlash(); offKeys(); offKeys = () => {}; };
 }

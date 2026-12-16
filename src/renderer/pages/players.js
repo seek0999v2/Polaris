@@ -167,7 +167,7 @@ function lineChart(box, pts, series, opts = {}) {
   box.innerHTML = `<div class="pl-y">${ticks.map((v) => `<span style="top:${(Y(v) / H) * 100}%">${short(v)}</span>`).join('')}</div>
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><defs>${grad('plg-' + first.cls, first.color || '#ffd23f')}</defs>
       <g class="g">${ticks.map((v) => `<line x1="0" x2="${W}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>
-      ${gh.length > 1 ? `<path class="ghost" d="${smooth(gh.map((g) => [X(g[0]), Y(g[1])]))}"/>` : ''}
+      ${gh.length > 1 ? `<path class="yday" d="${smooth(gh.map((g) => [X(g[0]), Y(g[1])]))}"/>` : ''}
       <g class="${opts.animate ? 'reveal' : ''}"><path class="area" fill="url(#plg-${first.cls})" d="${area(first.k)}"/>${active.map((s) => `<path class="ln ${s.cls}" d="${path(s.k)}"/>`).join('')}</g></svg>
     ${opts.live ? active.map((s) => { const p = [...pts].reverse().find((q) => q[s.k] != null); return p ? `<i class="pl-now ${s.cls}" style="left:${(X(p[0]) / W) * 100}%;top:${(Y(p[s.k]) / H) * 100}%"></i>` : ''; }).join('') : ''}
     <div class="pl-x">${Array.from({ length: xn }, (_, i) => `<span style="left:${(i / (xn - 1)) * 100}%">${esc(opts.daily ? new Date((t0 + (span * i) / (xn - 1)) * 60000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : timeLabel(t0 + (span * i) / (xn - 1), span))}</span>`).join('')}</div>
@@ -359,7 +359,7 @@ export async function renderPlayers(root) {
     let win = [0, Math.max(0, pts.length - 1)];
     let firstDraw = freshLine;
     const draw = () => { lineChart(box, pts.slice(win[0], win[1] + 1), series.map((s) => ({ ...s, on: !!shown[s.k] })), { daily: all, animate: firstDraw, live: win[1] === pts.length - 1 && (d.range === '1h' || d.range === '24h'), ghost: d.range === '24h' ? (box.__ghost || ghostPts) : null }); firstDraw = false; };
-    legend.innerHTML = series.map((s) => `<button class="${s.cls}${shown[s.k] ? ' on' : ''}" data-k="${s.k}"><i></i>${s.name}</button>`).join('') + (d.range === '24h' ? '<span class="pl-colkey"><i class="ghost"></i>Yesterday, in a match</span>' : '');
+    legend.innerHTML = series.map((s) => `<button class="${s.cls}${shown[s.k] ? ' on' : ''}" data-k="${s.k}"><i></i>${s.name}</button>`).join('') + (d.range === '24h' ? '<span class="pl-colkey"><i class="yday"></i>Yesterday, in a match</span>' : '');
     legend.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; const k = +b.dataset.k; if (Object.values(shown).filter(Boolean).length === 1 && shown[k]) return; shown[k] = !shown[k]; b.classList.toggle('on', shown[k]); draw(); };
     if (pts.length < 3) { ov.innerHTML = ''; draw(); return; }
     // the overview: the whole range small, with a window you can drag, stretch or click to move

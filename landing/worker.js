@@ -41,11 +41,58 @@ async function newest(req) {
   return new Response(req.method === 'HEAD' ? null : JSON.stringify({ version: m[1] }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff', 'Strict-Transport-Security': 'max-age=31536000' } });
 }
 
+// /l/<id>: a shared locker or sprite collection. Link previews (X, Discord, iMessage, WhatsApp, Telegram, Slack, Reddit, Facebook and
+// Instagram DMs) read the tags in this page, so it is made per link here: the owner's name if they showed it, what's
+// in the locker, and the card the app drew. People who open it go straight on to the locker on fortnite.polaris.fm.
+const attr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const n = (x) => Number(x || 0).toLocaleString('en-US');
+const ago = (d) => d >= 730 ? `${Math.floor(d / 365)} years` : d >= 365 ? 'over a year' : d >= 60 ? `${Math.floor(d / 30)} months` : `${d} days`;
+export function sharePage(id, s) {
+  const site = `https://fortnite.polaris.fm/#${s?.kind === 'sprites' ? 'sp' : 'l'}/${id}`, self = `https://polaris.fm/l/${id}`, img = `https://api.polaris.fm/v1/share/${id}.jpg`;
+  let title, desc, alt;
+  if (s?.kind === 'sprites') {
+    const m = s.summary || {};
+    title = s.name ? `${s.name}’s Fortnite sprites` : 'A Fortnite sprite collection';
+    desc = `${n(m.owned)} of ${n(m.total)} sprite variants, ${n(m.mastered)} mastered.` + (m.complete ? ` ${n(m.complete)} sprite${m.complete === 1 ? '' : 's'} complete.` : '');
+    alt = `${title}: ${n(m.owned)} variants`;
+  } else if (s) {
+    const who = s.name ? `${s.name}’s` : 'A';
+    title = `${who} Fortnite locker`;
+    const r = s.summary?.rarest;
+    desc = `${n(s.summary?.total)} cosmetics and ${n(s.summary?.outfits)} outfits.` + (r && r.days >= 30 ? ` Rarest skin: ${r.name}, not in the shop for ${ago(r.days)}.` : '');
+    alt = `${title}: ${n(s.summary?.total)} cosmetics`;
+  } else { title = 'This link was removed'; desc = 'Its owner deleted it, or it ran out after a year. Polaris shows the Fortnite shop, your locker, the map and more.'; alt = 'Polaris'; }
+  const tags = [
+    ['name', 'description', desc], ['property', 'og:type', 'website'], ['property', 'og:site_name', 'Polaris'], ['property', 'og:title', title], ['property', 'og:description', desc],
+    ['property', 'og:url', self], ...(s ? [['property', 'og:image', img], ['property', 'og:image:secure_url', img], ['property', 'og:image:type', 'image/jpeg'], ['property', 'og:image:width', '1200'], ['property', 'og:image:height', '630'], ['property', 'og:image:alt', alt]] : []),
+    ['name', 'twitter:card', s ? 'summary_large_image' : 'summary'], ['name', 'twitter:title', title], ['name', 'twitter:description', desc], ...(s ? [['name', 'twitter:image', img], ['name', 'twitter:image:alt', alt]] : []),
+    ['name', 'theme-color', '#ffd23f'],
+  ].map(([k, a, v]) => `<meta ${k}="${a}" content="${attr(v)}">`).join('\n');
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${attr(title)}</title>
+${tags}
+<meta name="robots" content="noindex">
+<link rel="canonical" href="${self}">
+${s ? `<meta http-equiv="refresh" content="0; url=${site}">` : ''}
+<style>html{background:#0b0e17;color:#eef0fb;font:17px/1.5 system-ui,sans-serif}body{display:grid;place-items:center;min-height:100vh;margin:0}a{color:#ffd23f}</style>
+</head><body><p>${s ? `Opening <a href="${site}">${attr(title)}</a>…` : `${attr(title)}. <a href="https://fortnite.polaris.fm/">Open Polaris</a>`}</p></body></html>`;
+}
+async function shared(req, id) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  let s = null;
+  try { const r = await fetch(`https://api.polaris.fm/v1/share/${id}`, { cf: { cacheEverything: true, cacheTtl: 60 } }); if (r.ok) s = await r.json(); } catch { /* shown as removed */ }
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=60', ...SECURITY, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+  return new Response(req.method === 'HEAD' ? null : sharePage(id, s), { status: s ? 200 : 404, headers });
+}
+
 export default {
   fetch(req, env) {
     const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
     if (path === '/download') return installer(req, null);
     if (path === '/latest') return newest(req);
+    const l = /^\/l\/([A-Za-z0-9]{8})$/.exec(path);
+    if (l) return shared(req, l[1]);
     const m = /^\/download\/(v\d+\.\d+\.\d+)$/.exec(path);
     if (m) return installer(req, m[1]);
     const f = FILES[new URL(req.url).pathname];

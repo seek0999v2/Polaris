@@ -37,12 +37,15 @@ function enhance(el) {
   });
   el.addEventListener('pointermove', (e) => {
     if (!drag) return;
+    // the button was let go somewhere else (outside the row or the window): the drag is over, never stuck
+    if (e.buttons === 0) { drag = null; el.classList.remove('hs-drag'); return; }
     const dx = e.clientX - drag.x;
     if (!drag.moved && Math.abs(dx) > 6) { drag.moved = true; try { el.setPointerCapture(drag.id); } catch { /* fine */ } el.classList.add('hs-drag'); }
     if (drag.moved) el.scrollLeft = drag.left - dx;
   });
   const end = () => { if (drag?.moved) { const stop = (e) => { e.stopPropagation(); e.preventDefault(); }; el.addEventListener('click', stop, { capture: true, once: true }); setTimeout(() => el.removeEventListener('click', stop, { capture: true }), 0); } drag = null; el.classList.remove('hs-drag'); };
-  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
+  el.addEventListener('pointerleave', () => { if (drag && !drag.moved) drag = null; });
   el.addEventListener('scroll', update, { passive: true });
   new ResizeObserver(update).observe(el);
   // keep the selected item in view, now and whenever the selection moves

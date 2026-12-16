@@ -60,8 +60,8 @@ export async function renderSettings(root) {
     root.querySelector('#dm-text').textContent = `${STEP[p.step] || p.step}: ${p.text || ''}${p.sub ? ` · ${Math.round(p.sub * 100)}%` : ''}`;
   }
   window.fc.datamine.status().then(paintDm);
-  window.fc.datamine.onProgress((p) => { if (!root.isConnected) return; if (p.running) { if (!dm?.running) window.fc.datamine.status().then(paintDm); else { root.querySelector('#dm-prog').hidden = false; paintProg(p); } } else window.fc.datamine.status().then((st) => { paintDm(st); toast(st.last?.ok ? 'Game data refreshed from your Fortnite install' : st.last?.cancelled ? 'Update cancelled' : 'Update failed: ' + (st.last?.error || 'unknown')); }); });
-  window.fc.datamine.onLog((l) => { const el = root.querySelector('#dm-log'); if (!el) return; el.textContent = (el.textContent + '\n' + l).split('\n').slice(-40).join('\n'); el.scrollTop = el.scrollHeight; });
+  const offProg = window.fc.datamine.onProgress((p) => { if (!root.isConnected) return; if (p.running) { if (!dm?.running) window.fc.datamine.status().then(paintDm); else { root.querySelector('#dm-prog').hidden = false; paintProg(p); } } else window.fc.datamine.status().then((st) => { paintDm(st); toast(st.last?.ok ? 'Game data refreshed from your Fortnite install' : st.last?.cancelled ? 'Update cancelled' : 'Update failed: ' + (st.last?.error || 'unknown')); }); });
+  const offLog = window.fc.datamine.onLog((l) => { const el = root.querySelector('#dm-log'); if (!el) return; el.textContent = (el.textContent + '\n' + l).split('\n').slice(-40).join('\n'); el.scrollTop = el.scrollHeight; });
   root.querySelector('#dm-run').onclick = async () => { if (dm?.running) paintDm(await window.fc.datamine.cancel()); else { try { const st = await window.fc.datamine.start({ reason: 'manual' }); paintDm(st); toast(st.running?.gentle ? 'Reading your game files at the lowest priority while Fortnite is open. Best from the lobby, not mid-match.' : 'Reading your game files. Takes about 5 minutes and runs at low priority.'); } catch (e) { const m = e.message; toast(/GAME_NOT_FOUND/.test(m) ? 'Pick your Fortnite folder first' : /EXPORTER_MISSING/.test(m) ? 'This copy of Polaris cannot read game files. Reinstall it.' : /LOW_DISK/.test(m) ? 'Not enough free space on this drive. Polaris needs about 2 GB to read the game files.' : 'Could not start: ' + m.replace(/^.*Error: /, '')); } } };
   root.querySelector('#dm-auto').onchange = async (e) => { paintDm(await window.fc.datamine.setAuto(e.target.checked)); toast(e.target.checked ? 'Polaris will re-read the game files when Fortnite updates' : 'Automatic updates off'); };
   root.querySelector('#dm-browse').onclick = async () => { const r = await window.fc.datamine.browseGame(); if (!r) return; if (r.error) { toast('That folder does not contain Fortnite. Pick the one with FortniteGame inside.'); return; } paintDm(r); toast('Fortnite folder saved'); };
@@ -148,5 +148,5 @@ export async function renderSettings(root) {
     card.querySelector('#wipe-yes').onclick = () => { card.querySelector('#wipe-yes').disabled = true; window.fc.deleteUserData(); };
     card.querySelector('#wipe-no').onclick = closeModal;
   };
-  return () => { offAlerts?.(); if (typeof offRel === 'function') offRel(); if (typeof offEpic === 'function') offEpic(); };
+  return () => { offAlerts?.(); offProg?.(); offLog?.(); if (typeof offRel === 'function') offRel(); if (typeof offEpic === 'function') offEpic(); };
 }

@@ -36,6 +36,11 @@ export function rarityBg(item) {
   const c = sc?.length >= 3 ? [sc[0], sc[1], sc[sc.length - 1]].map((x) => '#' + String(x).slice(0, 6)) : LOCKER[rarityKey(item)] || LOCKER.common;
   return `radial-gradient(110% 90% at 50% 28%, ${c[0]} 0%, ${c[1]} 48%, ${c[2]} 100%)`;
 }
+// the same three colours, for drawing on a canvas (share cards)
+export function rarityStops(item) {
+  const sc = item?.series?.colors;
+  return sc?.length >= 3 ? [sc[0], sc[1], sc[sc.length - 1]].map((x) => '#' + String(x).slice(0, 6)) : LOCKER[rarityKey(item)] || LOCKER.common;
+}
 export const rarityLabel = (item) => item?.series?.value || item?.rarity?.displayValue || '';
 export function rarityPill(item) {
   const [fg, bg] = RARITY[rarityKey(item)];

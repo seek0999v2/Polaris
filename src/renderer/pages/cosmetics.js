@@ -2,7 +2,7 @@
 // filters (new in this update, in the shop today, never sold, the rarest, your locker), sorting, and a view that puts
 // each set together. Signed in, it also shows how much of the game you own.
 import { loadCosmetics, api } from '../lib/api.js';
-import { esc, scroller, setShare } from '../app.js';
+import { esc, scroller, setShare, navigate, toast } from '../app.js';
 import { cosmeticCard, rarityColor, rarityBg } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { showCosmetic } from '../lib/detail.js';
@@ -10,6 +10,7 @@ import { daysSinceSeen } from '../lib/shop.js';
 import { openShare } from '../lib/share.js';
 import { showcaseChoices } from '../lib/showcase.js';
 import { mountLockerValue } from '../lib/locker-value.js';
+import { openLockerLink, loadShared, years, linkFor, keepInAddress, sharedDate } from '../lib/links.js';
 
 const TYPES = [['', 'All'], ['outfit', 'Outfits'], ['emote', 'Emotes'], ['pickaxe', 'Pickaxes'], ['backpack', 'Back Blings'], ['glider', 'Gliders'], ['sidekick', 'Sidekicks'], ['shoe', 'Kicks'], ['wrap', 'Wraps'], ['loadingscreen', 'Loadings'], ['music', 'Music'], ['contrail', 'Contrails'], ['spray', 'Sprays'], ['emoji', 'Emoticons'], ['toy', 'Toys'], ['pet', 'Pets'], ['aura', 'Auras'], ['banner', 'Banners']];
 const RARITIES = [['', 'Any rarity'], ['common', 'Common'], ['uncommon', 'Uncommon'], ['rare', 'Rare'], ['epic', 'Epic'], ['legendary', 'Legendary'], ['mythic', 'Mythic'], ['icon', 'Icon Series'], ['marvel', 'Marvel'], ['dc', 'DC'], ['starwars', 'Star Wars'], ['gaminglegends', 'Gaming Legends'], ['crew', 'Crew'], ['dark', 'Dark'], ['frozen', 'Frozen'], ['lava', 'Lava'], ['shadow', 'Shadow'], ['slurp', 'Slurp']];
@@ -22,9 +23,18 @@ const state = { q: '', type: 'outfit', rarity: '', sort: 'added', special: '', v
 export async function renderCosmetics(root) {
   const jump = await window.fc.store.get('cosmeticsSource', null);
   if (jump) { state.special = jump; state.type = ''; state.sort = 'got'; window.fc.store.set('cosmeticsSource', null); }
-  const [all, wished, locker] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids)), window.fc.epic.locker().catch(() => null)]);
+  // someone's locker link (polaris.fm/l/<id>): their cosmetics take the place of yours, with "their" wording
+  const viewId = linkFor('cosmetics');
+  const [all, wished, myLocker, shared] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids)), window.fc.epic.locker().catch(() => null), viewId ? loadShared(viewId) : null]);
+  const viewing = shared?.kind === 'locker' ? { id: viewId, ...shared } : null;
+  const locker = viewing ? { ids: viewing.ids, meta: Object.fromEntries((viewing.favs || []).map((id) => [id, [0, 1, 0, 1, 0]])) } : myLocker;
+  if (viewing) { state.type = 'outfit'; state.special = 'owned'; state.sort = 'lastseen'; state.rarity = ''; state.view = ''; state.q = ''; }
+  if (viewId && !viewing) setTimeout(() => toast('That locker link was deleted, or it ran out after a year.'), 300);
   const owned = new Set((locker?.ids || []).map(x => String(x).toLowerCase()));
   const signedIn = owned.size > 0;
+  const whose = viewing ? (viewing.name ? `${viewing.name}’s` : 'their') : 'your';
+  const mineOwned = new Set((myLocker?.ids || []).map(x => String(x).toLowerCase()));
+  if (viewing) keepInAddress('cosmetics', viewing.id);
   const isOwned = (c) => owned.has(String(c.id).toLowerCase());
   const lm = (c) => locker?.meta?.[String(c.id).toLowerCase()] || null; // [acquired ms, favourite, gift, opened, archived]
   const recentCut = Date.now() - 30 * 864e5;
@@ -33,6 +43,8 @@ export async function renderCosmetics(root) {
   const lastSeen = new Map();
   const ls = (c) => { if (!lastSeen.has(c.id)) lastSeen.set(c.id, daysSinceSeen(c.shopHistory, now)); return lastSeen.get(c.id); };
   if (!signedIn && MINE.some(([k]) => k === state.special)) state.special = '';
+  // a shared locker has no dates, gifts or "opened": only what's in it and the favourites
+  const MINE_NOW = viewing ? [['owned', 'In this locker'], ['notowned', 'Not in it'], ['fav', 'Favourites']] : MINE;
   // what's new this update and what's in today's shop: fetched once, in the background, for the highlights and filters
   let newIds = null, shopIds = null;
   const extras = Promise.all([
@@ -43,21 +55,23 @@ export async function renderCosmetics(root) {
   const ownCount = new Map(); if (signedIn) for (const c of all) if (isOwned(c)) ownCount.set(c.type?.value, (ownCount.get(c.type?.value) || 0) + 1);
   const ownedAll = signedIn ? all.filter(isOwned).length : 0;
 
+  const both = viewing && mineOwned.size ? all.filter(c => owned.has(c.id.toLowerCase()) && mineOwned.has(c.id.toLowerCase())).length : 0;
   root.innerHTML = `
+    ${viewing ? `<section class="lk-banner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg><span>Shared with a Polaris link on ${sharedDate(viewing.created)}${mineOwned.size ? ` · you have ${both.toLocaleString()} of the same items` : ''}</span><button class="button-grey" id="lk-close">See all cosmetics</button></section>` : ''}
     <section class="cx-hero">
-      <div class="cx-hero-l"><h1>Cosmetics</h1><p id="cs-sub">${all.length.toLocaleString()} in the game</p></div>
-      ${signedIn ? `<div class="cx-own"><div class="cx-ring" style="--p:${(ownedAll / all.length) * 100}"><b>${Math.round((ownedAll / all.length) * 1000) / 10}%</b></div><div><b>${ownedAll.toLocaleString()}</b><span>of ${all.length.toLocaleString()} in your locker</span><small>${['outfit', 'emote', 'pickaxe'].map(t => `${(ownCount.get(t) || 0).toLocaleString()} ${TYPES.find(x => x[0] === t)[1].toLowerCase()}`).join(' · ')}</small></div></div>`
+      <div class="cx-hero-l"><h1>${viewing ? (viewing.name ? esc(viewing.name) + '’s locker' : 'A shared locker') : 'Cosmetics'}</h1><p id="cs-sub">${all.length.toLocaleString()} in the game</p></div>
+      ${signedIn ? `<div class="cx-own"><div class="cx-ring" style="--p:${(ownedAll / all.length) * 100}"><b>${Math.round((ownedAll / all.length) * 1000) / 10}%</b></div><div><b>${ownedAll.toLocaleString()}</b><span>of ${all.length.toLocaleString()} in ${whose} locker</span><small>${['outfit', 'emote', 'pickaxe'].map(t => `${(ownCount.get(t) || 0).toLocaleString()} ${TYPES.find(x => x[0] === t)[1].toLowerCase()}`).join(' · ')}</small></div></div>`
         : `<div class="cx-own cx-own-out"><span>Sign in with Epic to see which ones you own, your favourites and gifts.</span></div>`}
     </section>
-    ${signedIn ? '<section class="vx" id="cx-value" hidden></section>' : ''}
+    ${signedIn && !viewing ? '<section class="vx" id="cx-value" hidden></section>' : ''}
     ${signedIn ? '<div class="cx-mine" id="cx-mine"></div>' : ''}
     <div class="cx-his" id="cx-his">${'<i class="gh cx-hi-gh"></i>'.repeat(4)}</div>
     <div class="cx-types">${TYPES.map(([v, l]) => `<button class="cx-type${state.type === v ? ' on' : ''}" data-type="${v}">${l}<em>${(v ? typeCount.get(v) || 0 : all.length).toLocaleString()}</em>${signedIn && v ? `<i style="--p:${((ownCount.get(v) || 0) / (typeCount.get(v) || 1)) * 100}%"></i>` : ''}</button>`).join('')}</div>
     <div class="cx-bar">
       <label class="sx-search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg><input id="q" placeholder="Search names, sets, descriptions" value="${esc(state.q)}" autocomplete="off"><kbd>/</kbd></label>
-      <div class="cx-chips" id="cx-src">${GAME.map(([k, l]) => `<button data-s="${k}">${l}</button>`).join('')}${signedIn ? `<span class="cx-sep"></span>${MINE.map(([k, l]) => `<button data-s="${k}" class="mine">${l}</button>`).join('')}` : ''}</div>
+      <div class="cx-chips" id="cx-src">${GAME.map(([k, l]) => `<button data-s="${k}">${l}</button>`).join('')}${signedIn ? `<span class="cx-sep"></span>${MINE_NOW.map(([k, l]) => `<button data-s="${k}" class="mine">${l}</button>`).join('')}` : ''}</div>
       <select class="sx-sort" id="rarity">${RARITIES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
-      <select class="sx-sort" id="sort">${SORTS.filter(([k]) => k !== 'got' || signedIn).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
+      <select class="sx-sort" id="sort">${SORTS.filter(([k]) => k !== 'got' || (signedIn && !viewing)).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select>
     </div>
     <div id="cx-list"></div><div class="more" id="more"></div>`;
   root.querySelector('#rarity').value = state.rarity; root.querySelector('#sort').value = state.sort;
@@ -66,14 +80,19 @@ export async function renderCosmetics(root) {
   markChips();
 
   // ---- what the locker cost, from Epic's purchase record (Windows app only; worked out on each sync)
-  if (signedIn) window.fc.epic.value?.().then((v) => {
+  if (signedIn && !viewing) window.fc.epic.value?.().then((v) => {
     const el = root.querySelector('#cx-value'); if (!el || !v?.vbucks) return;
     const low = new Map(all.map(c => [c.id.toLowerCase(), c]));
     mountLockerValue(el, v, low); el.hidden = false;
   }).catch(() => {});
 
   // ---- your locker in one click: the rarest skins you own, what was never sold, oldest, newest, favourites, gifts
-  const VIEWS = [
+  const VIEWS = viewing ? [
+    { k: 'rare', label: 'Rarest skins', sub: 'longest out of the shop', type: 'outfit', special: 'myrare', sort: 'lastseen' },
+    { k: 'excl', label: 'Never in the shop', sub: 'passes, events, exclusives', type: 'outfit', special: 'myexcl', sort: 'chapter' },
+    { k: 'old', label: 'Oldest skins', sub: 'earliest season first', type: 'outfit', special: 'owned', sort: 'chapter' },
+    { k: 'fav', label: 'Favourites', sub: 'starred in Fortnite', type: '', special: 'fav', sort: 'lastseen' },
+  ] : [
     { k: 'rare', label: 'My rarest skins', sub: 'longest out of the shop', type: 'outfit', special: 'myrare', sort: 'lastseen' },
     { k: 'excl', label: 'Never in the shop', sub: 'passes, events, exclusives', type: 'outfit', special: 'myexcl', sort: 'chapter' },
     { k: 'old', label: 'My oldest skins', sub: 'earliest season first', type: 'outfit', special: 'owned', sort: 'chapter' },
@@ -91,10 +110,16 @@ export async function renderCosmetics(root) {
     };
     const cards = VIEWS.map((v) => ({ v, items: pick(v) })).filter((x) => x.items.length);
     if (!cards.length) { box.hidden = true; return; }
-    const top = (x) => x.v.k === 'rare' && ls(x.items[0]) != null ? `${esc(x.items[0].name)} · ${Math.round(ls(x.items[0]) / 365 * 10) / 10} yrs` : `${x.items.length.toLocaleString()} item${x.items.length === 1 ? '' : 's'}`;
-    box.innerHTML = `<div class="cx-mine-h"><b>Your locker</b><span>One click to the best of it</span></div>
+    const top = (x) => x.v.k === 'rare' && ls(x.items[0]) != null ? `${esc(x.items[0].name)} · ${years(ls(x.items[0]))}` : `${x.items.length.toLocaleString()} item${x.items.length === 1 ? '' : 's'}`;
+    box.innerHTML = `<div class="cx-mine-h"><b>${viewing ? 'In this locker' : 'Your locker'}</b><span>One click to the best of it</span>${viewing ? '' : `<button class="cx-link" id="cx-link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>Get a link</button>`}</div>
       <div class="cx-mine-row">${cards.map((x) => `<button class="cx-view${state.view === x.v.k ? ' on' : ''}" data-view="${x.v.k}"><span class="cx-view-ths">${x.items.slice(0, 2).map((c) => `<i style="background:${rarityBg(c)}"><img src="${esc(c.images?.smallIcon || c.images?.icon || '')}" alt="" loading="lazy"></i>`).join('')}</span><b>${esc(x.v.label)}</b><small>${top(x)}</small><em>${esc(x.v.sub)}</em></button>`).join('')}</div>`;
-    box.onclick = (e) => {
+    box.onclick = async (e) => {
+      if (e.target.closest('#cx-link')) {
+        const who = (await window.fc.epic.state().catch(() => null))?.account?.displayName || '';
+        const favs = new Set(Object.entries(locker?.meta || {}).filter(([, m]) => m?.[1]).map(([id]) => id));
+        openLockerLink({ all, owned, favs, who });
+        return;
+      }
       const b = e.target.closest('[data-view]'); if (!b) return;
       const v = VIEWS.find((x) => x.k === b.dataset.view);
       if (state.view === v.k) { state.view = ''; state.special = ''; state.sort = 'added'; }
@@ -142,7 +167,7 @@ export async function renderCosmetics(root) {
     } };
     openShare({ title: 'Share your locker', who, choices: [view, ...showcaseChoices({ all, locker, who })] });
   };
-  const syncShare = () => setShare(signedIn && list.some(isOwned) ? shareMine : null);
+  const syncShare = () => setShare(signedIn && !viewing && list.some(isOwned) ? shareMine : null);
 
   // leaked = added in the latest build, never sold, not in today's shop, not a pass or quest reward
   const isBP = (c) => (c.gameplayTags || []).some(t => /BattlePass|Battlepass|Source\.Season|Quest|Reward|Granted/i.test(t));
@@ -185,7 +210,7 @@ export async function renderCosmetics(root) {
     };
     list.sort(sorters[state.sort] || sorters.added);
     const shownOwned = signedIn ? list.filter(isOwned).length : 0;
-    sub.innerHTML = list.length === all.length ? `${all.length.toLocaleString()} in the game` : `<b>${list.length.toLocaleString()}</b> of ${all.length.toLocaleString()}${signedIn ? ` · you own ${shownOwned.toLocaleString()} of these` : ''}`;
+    sub.innerHTML = list.length === all.length ? `${all.length.toLocaleString()} in the game` : `<b>${list.length.toLocaleString()}</b> of ${all.length.toLocaleString()}${signedIn ? ` · ${viewing ? `${shownOwned.toLocaleString()} in this locker` : `you own ${shownOwned.toLocaleString()} of these`}` : ''}`;
     if (root.isConnected) syncShare();
     list$.innerHTML = ''; shown = 0;
     if (state.sort === 'set') { groups = groupBySet(list); } else groups = null;
@@ -261,6 +286,11 @@ export async function renderCosmetics(root) {
     // a set is outfits, back blings, pickaxes and the rest together: "By set" shows every type
     if (id === 'sort' && state.sort === 'set' && state.type) { state.type = ''; root.querySelectorAll('.cx-type').forEach(x => x.classList.toggle('on', x.dataset.type === '')); }
     compute();
+  });
+  root.querySelector('#lk-close')?.addEventListener('click', () => {
+    state.special = ''; state.sort = 'added';
+    if (window.__web) history.pushState(null, '', '#cosmetics');
+    navigate('cosmetics');
   });
   await compute();
   return () => { scroller.removeEventListener('scroll', onScroll); document.removeEventListener('keydown', slash); };

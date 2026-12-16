@@ -115,7 +115,7 @@ function show(title, body, navTo, { silent = false } = {}) {
 }
 const alerts = require('./alerts.cjs').createAlerts({ get, set, show,
   // what would hold an alert back right now: a match in progress (a replay being written) or Fortnite being open
-  held: async (mode) => { if (mode === 'match') return datamine.inMatch?.() ? 'match' : null; if (mode === 'game') return (await require('./game.cjs').gameRunning()) ? 'game' : null; return null; } });
+  held: async (mode) => { if (mode === 'match') return datamine.inMatch?.() ? 'match' : null; if (mode === 'game') return (await gameRunningCached()) ? 'game' : null; return null; } });
 // the modules that notify on their own (release, Epic) map onto alert kinds by where the click goes
 function notify(title, body, navTo) { return alerts.send(navTo === 'winterfest' ? 'app.winterfest' : navTo === 'patchnotes' || navTo === 'settings' ? 'app.updates' : 'game.build', title, body, navTo); }
 
@@ -530,6 +530,32 @@ ipcMain.handle('replays:review', async (e, req) => {
     return r;
   } catch { return { error: 'offline' }; }
 });
+// Share links (server/src/share.ts): your locker or sprites as a polaris.fm/l/ link. Made only when you press the button, with the
+// same weekly pass Ask uses; the delete key stays on this PC so you can take a link down again.
+ipcMain.handle('share:link', async (_e, req) => {
+  let install = get('installId', null);
+  if (!install) { install = require('node:crypto').randomUUID(); set('installId', install); }
+  const kind = req?.kind === 'sprites' ? 'sprites' : 'locker';
+  const body = { kind, data: req?.data, image: req?.image };
+  try {
+    let p = await aiPass(install);
+    if (!p.pass) return { error: p.error || 'epic_sign_in', why: p.why };
+    let r = await aiPost('/v1/share', { install, pass: p.pass, ...body });
+    if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { error: p.error || 'epic_sign_in' }; r = await aiPost('/v1/share', { install, pass: p.pass, ...body }); }
+    if (!r.id) return { error: r.error || 'offline' };
+    const link = { id: r.id, url: r.url, del: r.del, kind, at: new Date().toISOString(), total: (kind === 'sprites' ? req?.data?.owned?.length : req?.data?.summary?.total) || 0 };
+    set('shareLinks', [link, ...(get('shareLinks', []) || [])].slice(0, 50));
+    return { id: link.id, url: link.url };
+  } catch { return { error: 'offline' }; }
+});
+ipcMain.handle('share:links', () => (get('shareLinks', []) || []).map(({ del, ...l }) => l));
+ipcMain.handle('share:unlink', async (_e, id) => {
+  const all = get('shareLinks', []) || [], l = all.find((x) => x.id === id); if (!l) return { ok: true };
+  try { const r = await aiPost('/v1/share/delete', { install: get('installId', ''), id: l.id, del: l.del }); if (!r.ok && r.status !== 403) return { error: 'offline' }; }
+  catch { return { error: 'offline' }; }
+  set('shareLinks', all.filter((x) => x.id !== id));
+  return { ok: true };
+});
 // Ask reading the game files (off unless the person turns it on in the Ask panel; only with Fortnite closed)
 const gameFiles = require('./gamefiles.cjs')({
   app, log: (...a) => console.log(...a),
@@ -677,7 +703,10 @@ ipcMain.handle('epic:questNames', async () => { try { return JSON.parse(await fs
 // Play: hands Fortnite to the Epic Games Launcher (its own launch link); Polaris never starts the game itself
 const PLAY_URI = 'com.epicgames.launcher://apps/fn%3A4fe75bbc5a674f4f9b356b5c90567da5%3AFortnite?action=launch&silent=true';
 ipcMain.handle('game:play', async () => { await shell.openExternal(PLAY_URI); return true; });
-ipcMain.handle('game:running', () => require('./game.cjs').gameRunning());
+// "is Fortnite running" is asked by the header and the data bar every 20 s: one tasklist answers both, for 10 s
+let runningCache = { at: 0, p: null };
+const gameRunningCached = () => { if (runningCache.p && Date.now() - runningCache.at < 10_000) return runningCache.p; runningCache = { at: Date.now(), p: require('./game.cjs').gameRunning() }; return runningCache.p; };
+ipcMain.handle('game:running', () => gameRunningCached());
 
 // Share images: a card rendered in an offscreen window at 2x, captured to PNG. One render at a time.
 let shareBusy = null;

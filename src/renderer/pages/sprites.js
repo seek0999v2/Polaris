@@ -1,5 +1,6 @@
 import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
+import { openSpritesLink, loadShared, linkFor, keepInAddress, sharedDate } from '../lib/links.js';
 import { spriteStatus, inSeason, DROP_TIME, lootNow, seasonDrops } from '../lib/sprites.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
@@ -47,14 +48,20 @@ const howLine = (l) => `<div class="sp-how${l.hot ? ' hot' : ''}${l.out ? ' out'
 const howShort = (s, v) => howToGet(s, v).map((l) => `${l.where}: ${l.what}`).join('; ');
 
 export async function renderSprites(root) {
-  const [data, coll0, epic0] = await Promise.all([loadData(), window.fc.store.get('sprites', null), window.fc.epic.state().catch(() => null)]);
+  // someone's sprites link (polaris.fm/l/<id>, #sp/<id> on the website): their collection, read-only, in place of yours
+  const viewId = linkFor('sprites');
+  const [data, coll0, epic0, shared] = await Promise.all([loadData(), window.fc.store.get('sprites', null), window.fc.epic.state().catch(() => null), viewId ? loadShared(viewId) : null]);
+  const viewing = shared?.kind === 'sprites' ? { id: viewId, ...shared } : null;
+  if (viewId && !viewing) setTimeout(() => toast('That sprites link was deleted, or it ran out after a year.'), 300);
+  if (viewing) keepInAddress('sprites', viewing.id);
   if (!data) { root.innerHTML = '<div class="page-head"><h1>Sprites</h1></div><p class="empty">Sprite data is missing. Pick your Fortnite folder in Settings and run Update now, or reinstall Polaris.</p>'; return; }
-  const coll = { owned: {}, want: [], ...(coll0 || {}) };
-  const save = () => window.fc.store.set('sprites', coll);
+  const mineColl = { owned: {}, want: [], ...(coll0 || {}) };
+  const coll = viewing ? { owned: Object.fromEntries(viewing.owned.map((id) => [id, viewing.mastered.includes(id) ? { m: 1 } : {}])), want: viewing.want || [] } : mineColl;
+  const save = () => { if (!viewing) window.fc.store.set('sprites', coll); };
   // variants the Epic account reports join the collection (they stay if the account is disconnected later)
   let epic = epic0;
   const mergeEpic = (st) => {
-    epic = st; const got = st?.account?.sprites?.owned; if (!st?.connected || !got) return false;
+    epic = st; const got = st?.account?.sprites?.owned; if (viewing || !st?.connected || !got) return false;
     let added = 0; for (const [id, info] of Object.entries(got)) { const o = coll.owned[id]; if (!o) { coll.owned[id] = { at: (info.at || '').slice(0, 10), src: 'epic', m: 1 }; added++; } else if (!o.m || !o.src) { o.m = 1; o.src = o.src || 'epic'; added++; } }
     if (added) save(); return added > 0;
   };
@@ -76,14 +83,17 @@ export async function renderSprites(root) {
   const liveVariants = liveSprites.flatMap(s => s.variants);
 
   const currentSeason = data.seasons[data.seasons.length - 1]?.key;
-  let view = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false, ...((await window.fc.store.get('spritesView', null)) || {}) };
+  const viewDefaults = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false };
+  let view = viewing ? { ...viewDefaults, status: 'owned' } : { ...viewDefaults, ...((await window.fc.store.get('spritesView', null)) || {}) };
   if (view.status === 'live' || view.status === 'coming') { view.avail = view.status; view.status = 'all'; }
   if (view.tab) { view.status = { live: 'live', coming: 'coming', mine: 'owned', want: 'want' }[view.tab] || 'all'; delete view.tab; delete view.owned; }
-  const saveView = () => window.fc.store.set('spritesView', view);
+  const saveView = () => { if (!viewing) window.fc.store.set('spritesView', view); };
+  const whoseName = viewing ? (viewing.name ? esc(viewing.name) + '’s sprites' : 'A shared sprite list') : 'Sprites';
   const kinds = [...new Set(allVariants.map(v => v.kind))].sort((x, y) => allVariants.filter(v => v.kind === y).length - allVariants.filter(v => v.kind === x).length);
 
   root.innerHTML = `
-    <div class="page-head"><h1>Sprites<div id="sp-sub"></div></h1></div>
+    ${viewing ? `<section class="lk-banner"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1"/><path d="M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg><span>Shared with a Polaris link on ${sharedDate(viewing.created)}</span><button class="button-grey" id="lk-close">See your own sprites</button></section>` : ''}
+    <div class="page-head"><h1>${whoseName}<div id="sp-sub"></div></h1></div>
     <div class="sp-hero" id="sp-hero"></div>
     <div class="sp-pills" id="sp-seasons">
       <button class="pill" data-season="all">All seasons</button>
@@ -125,9 +135,11 @@ export async function renderSprites(root) {
       <div class="sp-hstat"><div class="v">${n}<span>/${data.counts.variants}</span></div><div class="k">variants owned</div><div class="bar"><i style="width:${pct(n, data.counts.variants)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${mastered}<span>/${data.counts.variants}</span></div><div class="k">variants mastered</div><div class="bar mastered"><i style="width:${pct(mastered, data.counts.variants)}%"></i></div></div>
       <div class="sp-hstat"><div class="v">${live}<span>/${liveVariants.length}</span></div><div class="k">obtainable now</div><div class="bar"><i style="width:${pct(live, liveVariants.length)}%"></i></div></div>
-      <div class="sp-hstat"><div class="v">${coll.want.length}</div><div class="k">on your wishlist</div></div>
-      <div class="sp-hacts">${epicLine()}<button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`;
+      <div class="sp-hstat"><div class="v">${coll.want.length}</div><div class="k">on ${viewing ? 'their' : 'your'} wishlist</div></div>
+      ${viewing ? '' : `<div class="sp-hacts">${epicLine()}${ownedCount() ? '<button class="button-grey btn-sm sp-link" id="sp-link" title="A link anyone can open to see your sprites">Get a link</button>' : ''}<button class="button-grey btn-sm" id="sp-export" title="Save your collection as a JSON file you can import again">Export</button><button class="button-grey btn-sm" id="sp-import">Import</button></div>`}`;
+    if (viewing) return;
     sel('#sp-export').onclick = exportColl; sel('#sp-import').onclick = importColl;
+    const sl = sel('#sp-link'); if (sl) sl.onclick = () => openSpritesLink({ data, coll, who: epic?.connected ? epic.account?.displayName || '' : '', colors: RARITY });
     const es = sel('#sp-epic-sync'); if (es) es.onclick = async () => { es.disabled = true; es.textContent = 'Syncing…'; try { await window.fc.epic.sync(); } catch (e) { toast('Could not sync with Epic right now.'); } es.disabled = false; es.textContent = 'Sync'; };
     const ec = sel('#sp-epic-connect'); if (ec) ec.onclick = () => (window.__webSignIn ? window.__webSignIn().catch(() => {}) : navigate('settings'));
     const flags = Object.entries(data.rotations).sort((a, b) => a[1].order - b[1].order);
@@ -151,8 +163,8 @@ export async function renderSprites(root) {
     return `<span class="sp-epic" title="${esc(a.displayName || '')}: ${n} mastered variants synced from your account. Click any other variant you have to add it${unk ? `. ${unk} older-season sprite${unk === 1 ? '' : 's'} on your account ${unk === 1 ? 'is' : 'are'} no longer in the game files, so ${unk === 1 ? 'it' : 'they'} cannot be shown` : ''}"><i></i>${n} mastered on Epic · ${a.lastSync ? timeAgoShort(a.lastSync) : 'not synced'}</span><button class="button-grey btn-sm" id="sp-epic-sync">Sync</button>`;
   }
   const timeAgoShort = (iso) => { const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
-  setShare(shareSprites);
-  const offEpic = window.fc.epic.onState((st) => { if (!root.querySelector('#sp-hero')) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });
+  if (!viewing) setShare(shareSprites);
+  const offEpic = window.fc.epic.onState((st) => { if (viewing || !root.querySelector('#sp-hero')) return; const changed = mergeEpic(st); if (changed) { renderHead(); renderGrid(); } else renderHead(); });
 
   function shareSprites() {
     const who = epic?.account?.displayName;
@@ -253,6 +265,7 @@ export async function renderSprites(root) {
     grid.querySelectorAll('[data-open]').forEach(c => c.onclick = () => openSprite(data.sprites.find(s => s.id === c.dataset.open)));
     grid.querySelectorAll('[data-own]').forEach(b => b.onclick = (e) => {
       e.stopPropagation();
+      if (viewing) return openSprite(data.sprites.find(x => x.variants.some(v => v.id === b.dataset.own))); // someone else's list: read-only
       const id = b.dataset.own, had = owns(id), wasM = masters(id);
       if (!had) coll.owned[id] = { at: today }; else if (!wasM) coll.owned[id] = { ...coll.owned[id], m: 1 }; else delete coll.owned[id];
       b.classList.toggle('on', !!coll.owned[id]); b.classList.toggle('mastered', !!coll.owned[id]?.m);
@@ -295,6 +308,7 @@ export async function renderSprites(root) {
       <div class="id-line">Odds are the share of the sprites each source drops, as they are now: Epic's hotfixes change them after the game files ship, and Polaris reads both. Summon = the Sprite Dust it costs at the Megadex.</div>
       <div class="fn-detail actions sp-acts"><button class="button-grey btn-sm" id="sp-all">Mark all owned</button><button class="button-grey btn-sm" id="sp-none">Clear</button></div>
     </div>`);
+    if (viewing) { card.querySelectorAll('input, [data-want]').forEach(i => { i.disabled = true; }); card.querySelector('.sp-acts').remove(); return; }
     const refresh = () => { save(); renderHead(); renderGrid(); };
     const syncRow = (id) => { const tr = card.querySelector(`[data-own="${CSS.escape(id)}"]`).closest('tr'); tr.querySelector('[data-own]').checked = owns(id); tr.querySelector('[data-mast]').checked = masters(id); tr.classList.toggle('owned', owns(id)); };
     card.querySelectorAll('[data-own]').forEach(i => i.onchange = () => { const id = i.dataset.own; if (i.checked) coll.owned[id] = coll.owned[id] || { at: today }; else delete coll.owned[id]; syncRow(id); refresh(); });
@@ -320,6 +334,7 @@ export async function renderSprites(root) {
     inp.onchange = async () => { try { const j = JSON.parse(await inp.files[0].text()); if (!j.owned || typeof j.owned !== 'object') throw new Error('not a Polaris sprites file'); Object.assign(coll.owned, j.owned); for (const id of j.want || []) if (!coll.want.includes(id)) coll.want.push(id); await save(); renderHead(); renderGrid(); toast(`Imported ${Object.keys(j.owned).length} owned variants`); } catch (e) { toast('Import failed: ' + e.message); } };
     inp.click();
   }
+  sel('#lk-close')?.addEventListener('click', () => { if (window.__web) history.pushState(null, '', '#sprites'); navigate('sprites'); });
   renderHead(); renderGrid();
   return () => { closeModal(); if (typeof offEpic === 'function') offEpic(); };
 }

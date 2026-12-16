@@ -178,6 +178,16 @@ export async function renderShop(root) {
     return `<span class="sx-tag left${h < 24 ? ' soon' : ''}" title="Leaves the shop ${esc(fmtShopDate(e.outDate))}">${text}</span>`;
   }
 
+  // Epic's pictures are square (a few are a little wider); a wide tile (2-4 slots) is far wider than that. Cropping one
+  // picture to fill it zooms into a strip of it, so a wide tile shows its pictures whole, side by side (bundles have one
+  // per item), standing on the tile's own background, like the game does.
+  function art(e, img, w, tracks) {
+    if (!img) return '';
+    if (tracks || w === 1) return `<img class="sx-art" loading="lazy" decoding="async" src="${esc(img)}" alt="">`;
+    const renders = [...new Set((e.newDisplayAsset?.renderImages || []).map((r) => r.image).filter(Boolean))].slice(0, w);
+    const pics = renders.length ? renders : [img];
+    return `<span class="sx-arts n${pics.length}">${pics.map((u) => `<img loading="lazy" decoding="async" src="${esc(u)}" alt="">`).join('')}</span>`;
+  }
   function tile(e, i, tracks) {
     const first = e.brItems?.[0];
     const badges = badgeOf.get(e.offerId);
@@ -189,7 +199,7 @@ export async function renderShop(root) {
     const sub = e.tracks?.[0]?.artist || (items > 1 ? `${items} items` : first?.type?.displayValue || '');
     const tint = hex(e.colors?.textBackgroundColor, 0.92) || 'rgba(10,12,24,.9)';
     return `<article class="sx-tile w${w}${owned ? ' owned' : ''}" data-offer="${esc(e.offerId)}" tabindex="0" style="--w:${w};--i:${Math.min(i, 30)};--rc:${first ? rarityColor(first) : '#5b6b9a'};--tint:${tint};background:${tileBg(e)}" aria-label="${esc(entryName(e))}">
-      ${img ? `<img class="sx-art" loading="lazy" decoding="async" src="${esc(img)}" alt="">` : ''}
+      ${art(e, img, w, tracks)}
       <span class="sx-shine" aria-hidden="true"></span>
       <div class="sx-tags">${tag(badges.filter(b => b !== 'LAST DAY'))}${tracks ? '' : leaves(e, badges)}${owned ? '<span class="sx-tag owned">✓ Owned</span>' : ''}</div>
       ${first ? `<button class="wl-btn sx-wl ${wished.has(first.id) ? 'on' : ''}" data-wl="${esc(first.id)}" title="Wishlist">★</button>` : ''}

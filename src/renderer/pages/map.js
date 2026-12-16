@@ -75,8 +75,8 @@ export async function renderMap(root) {
             <button class="pchip" data-preset="npcs" title="Bosses and NPCs">NPCs</button>
             <button class="pchip" data-preset="infinite" title="Towers, temples, vault chests and Infinite chests">Infinite</button>
             <span class="grow"></span>
-            <button class="pchip ghost" id="all-on" title="Show every layer">All</button>
-            <button class="pchip ghost" data-preset="none" title="Hide every layer">None</button>
+            <button class="pchip flat" id="all-on" title="Show every layer">All</button>
+            <button class="pchip flat" data-preset="none" title="Hide every layer">None</button>
           </div>
         </div>
         <div id="sel"></div>

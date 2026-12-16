@@ -188,7 +188,30 @@
         } catch { return { status: 0, error: 'offline' }; }
       },
     },
-    share: { render: nope, ready: noop, onPayload: noop, save: nope, saveAll: nope, copy: nope, reveal: nope },
+    share: {
+      render: nope, ready: noop, onPayload: noop, save: nope, saveAll: nope, copy: nope, reveal: nope,
+      // share links: the pass from the Epic sign-in; the delete key is kept in this browser
+      link: async (req) => {
+        const p = ls.get('aiPass') || {};
+        if (!ls.get('epic') || !p.pass || Date.parse(p.expires) < Date.now() || p.install !== installId()) return { error: p.why ? 'not_eligible' : 'epic_sign_in', why: p.why };
+        try {
+          const kind = req?.kind === 'sprites' ? 'sprites' : 'locker';
+          const r = await post('/v1/share', { pass: p.pass, kind, data: req?.data, image: req?.image });
+          const j = await r.json().catch(() => ({}));
+          if (r.status === 401) { ls.del('aiPass'); return { error: 'epic_sign_in' }; }
+          if (!j.id) return { error: j.error || 'offline' };
+          ls.set('shareLinks', [{ id: j.id, url: j.url, del: j.del, kind, at: new Date().toISOString(), total: (kind === 'sprites' ? req?.data?.owned?.length : req?.data?.summary?.total) || 0 }, ...(ls.get('shareLinks') || [])].slice(0, 50));
+          return { id: j.id, url: j.url };
+        } catch { return { error: 'offline' }; }
+      },
+      links: async () => (ls.get('shareLinks') || []).map(({ del, ...l }) => l),
+      unlink: async (id) => {
+        const all = ls.get('shareLinks') || [], l = all.find((x) => x.id === id); if (!l) return { ok: true };
+        try { const r = await post('/v1/share/delete', { id: l.id, del: l.del }); if (!r.ok && r.status !== 403) return { error: 'offline' }; } catch { return { error: 'offline' }; }
+        ls.set('shareLinks', all.filter((x) => x.id !== id)); return { ok: true };
+      },
+      get: (id) => fetch(AI + '/v1/share/' + encodeURIComponent(id)).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    },
     open: (url) => { try { const u = new URL(url); if (u.protocol === 'https:') window.open(u.href, '_blank', 'noopener'); } catch { /* ignore */ } return Promise.resolve(true); },
     onNav: noop, onRotation: noop, onDataChanged: noop,
     checkWishlist: () => Promise.resolve(), notify: () => Promise.resolve(), refreshStatus: () => Promise.resolve({}), refreshNow: nope,

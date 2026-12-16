@@ -23,6 +23,7 @@ import * as gw from './giveaway.ts';
 import { readMatch, reviewMatch } from './review.ts';
 import * as pc from './players.ts';
 import * as of from './official.ts';
+import * as share from './share.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
@@ -51,7 +52,7 @@ async function cacheKey(page: string | undefined, q: string): Promise<Request> {
   return new Request(`https://cache.polaris.fm/ask/${h}`);
 }
 
-const ROUTES = new Set(['/v1/ask', '/v1/review', '/v1/auth', '/v1/web/login', '/v1/web/poll']);
+const ROUTES = new Set(['/v1/ask', '/v1/review', '/v1/auth', '/v1/web/login', '/v1/web/poll', '/v1/share', '/v1/share/delete']);
 const MAX_TURNS = 12, MAX_CHARS = 1500, MAX_TOTAL = 9000;
 const PAGES = new Set(['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinite', 'updates', 'account', 'wishlist', 'stats', 'settings']);
 
@@ -63,7 +64,7 @@ function cors(req: Request, env: Env): Record<string, string> {
 const json = (body: unknown, status: number, h: Record<string, string>) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...h } });
 
-type Incoming = { install?: unknown; match?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown; files?: unknown; resume?: unknown };
+type Incoming = { kind?: unknown; data?: unknown; image?: unknown; id?: unknown; del?: unknown; install?: unknown; match?: unknown; page?: unknown; messages?: unknown; pass?: unknown; code?: unknown; device?: unknown; stream?: unknown; windows?: unknown; files?: unknown; resume?: unknown };
 
 // A paused answer (it asked the app to read the game files) travels to the app and back: gzipped, signed and bound to
 // this install, account and question, and valid for ten minutes, so it can't be edited, replayed elsewhere or kept.
@@ -186,13 +187,22 @@ export default {
       if (cache) await cache.put(key, new Response(body, { headers: { 'Cache-Control': `public, max-age=${keep}` } }));
       return new Response(body, { status: 200, headers });
     }
+    // a shared locker and its preview card: public, the same for everyone (share.ts); cached a minute (an hour for the
+    // card), so a deleted link is gone quickly
+    const sm = /^\/v1\/share\/([A-Za-z0-9]{8})(\.jpg)?$/.exec(url.pathname);
+    if (sm && (req.method === 'GET' || req.method === 'HEAD')) {
+      const pub = { ...h, 'Access-Control-Allow-Origin': '*', 'X-Content-Type-Options': 'nosniff' };
+      if (sm[2]) { const b = await share.card(env.LIMITS, sm[1]); return b ? new Response(b, { headers: { ...pub, 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' } }) : new Response('Not found', { status: 404, headers: pub }); }
+      const d = await share.read(env.LIMITS, sm[1]);
+      return d ? new Response(JSON.stringify(d), { headers: { ...pub, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' } }) : json({ error: 'gone' }, 404, pub);
+    }
     if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
     if (!ROUTES.has(url.pathname) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);
     const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
     // starting a sign-in is rare; polling one runs every few seconds while the player approves it
     const limiter = url.pathname === '/v1/auth' || url.pathname === '/v1/web/login' ? env.RL_AUTH : env.RL_ASK;
     if (limiter && !(await limiter.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
-    if (Number(req.headers.get('Content-Length') || 0) > (url.pathname === '/v1/ask' ? 600_000 : 32_000)) return json({ error: 'too_big' }, 413, h); // a resumed answer carries its game-file results
+    if (Number(req.headers.get('Content-Length') || 0) > (url.pathname === '/v1/ask' ? 600_000 : url.pathname === '/v1/share' ? 2_600_000 : 32_000)) return json({ error: 'too_big' }, 413, h); // a resumed answer carries its game-file results
 
     let body: Incoming;
     try { body = await req.json(); } catch { return json({ error: 'bad_json' }, 400, h); }
@@ -200,6 +210,9 @@ export default {
     const now = new Date();
     const installH = await hash(env.SIGNING_SECRET, 'install:' + body.install);
     const netH = await hash(env.SIGNING_SECRET + now.toISOString().slice(0, 10), ip);
+
+    // ---- deleting a share link: the delete key that came with it is all it takes
+    if (url.pathname === '/v1/share/delete') return (await share.remove(env.LIMITS, body.id, body.del)) ? json({ ok: true }, 200, h) : json({ error: 'not_yours' }, 403, h);
 
     // ---- the website's Epic sign-in (weblogin.ts): only from the website itself
     if (url.pathname === '/v1/web/login' || url.pathname === '/v1/web/poll') {
@@ -244,6 +257,13 @@ export default {
     // ---- a question: only with a pass
     const who = await readPass(env.SIGNING_SECRET, body.pass, installH, now.getTime());
     if (!who) return json({ error: 'sign_in' }, 401, h);
+
+    // ---- making a share link (share.ts): only with a pass, so only from an established Epic account
+    if (url.pathname === '/v1/share') {
+      const r = await share.create(env.LIMITS, who.account, body.kind, body.data, body.image);
+      if ('error' in r) return json(r, r.error === 'too_many' ? 429 : 400, h);
+      return json({ id: r.id, url: `https://polaris.fm/l/${r.id}`, del: r.del }, 200, h);
+    }
 
     // ---- a match review: numbers from a replay, reviewed by the coach; one Ask question from the same daily allowance
     if (url.pathname === '/v1/review') {

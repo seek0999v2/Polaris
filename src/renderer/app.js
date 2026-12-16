@@ -293,7 +293,10 @@ wishlist.onChange(updateWishlistCount);
 async function updateWishlistCount() { const n = (await wishlist.all()).length; document.getElementById('wl-count').textContent = n ? String(n) : ''; moveNavIndicator(); }
 updateWishlistCount();
 
-navigate('shop');
+// a share link opens on the website as #l/<id> (a locker, shown in Cosmetics) or #sp/<id> (sprites); polaris.fm/l/<id>
+// sends people here (lib/links.js)
+const linked = () => { const m = /^#(l|sp)\/([A-Za-z0-9]{8})$/.exec(location.hash); if (!m) return false; closeModal(); const page = m[1] === 'l' ? 'cosmetics' : 'sprites'; window.__viewLink = { page, id: m[2] }; navigate(page); return true; };
+if (!linked()) navigate('shop');
 watchConnection(() => { if (page.querySelector('.ll-offline')) navigate(current); });
 
 // first run: a short tour, once

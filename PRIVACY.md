@@ -1,6 +1,6 @@
 # Privacy
 
-Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`, except a giveaway entry, which is kept on Polaris's server only while that giveaway runs (see Giveaways below). Its one server, `api.polaris.fm`, exists for Ask (the assistant), for signing in with Epic on the website, and for giveaways. The app talks to it only when you send a question or enter a giveaway.
+Polaris has no account system, no analytics and no ads. Everything it knows about you stays on your PC, in `%APPDATA%\polaris-fortnite`, except a giveaway entry, which is kept on Polaris's server only while that giveaway runs (see Giveaways below), and a share link to your locker or sprites, kept only until you delete it (see Share links below). Its one server, `api.polaris.fm`, exists for Ask (the assistant), for signing in with Epic on the website, for giveaways and for share links. The app talks to it only when you send a question, enter a giveaway or make or delete a share link.
 
 ## What it reads on your PC
 
@@ -65,6 +65,17 @@ Polaris sometimes runs giveaways. Entering is optional and happens in the app on
 ## Share images
 
 Share images are made on your PC and saved in `%APPDATA%\polaris-fortnite\shares`. They are deleted after 7 days. Polaris never uploads them: they go wherever you paste or save them.
+
+## Share links
+
+**Get a link** in Cosmetics (your locker) or Sprites (your sprite collection) makes a `polaris.fm/l/…` link that opens on fortnite.polaris.fm. Nothing is sent until you press **Create link**.
+
+- **What a locker link holds:** the cosmetics you own, the ones you starred as favourites, a few totals (how many items and outfits, your rarest and oldest outfit), the preview picture shown in the dialog, and your Epic display name only if you leave **Show my Epic name** ticked.
+- **What a sprites link holds:** the sprite variants you have, the ones you mastered, your sprite wishlist, a few totals, the preview picture, and your Epic display name only if you leave it ticked.
+- **Neither holds:** your account ID, V-Bucks, purchases, stats or anything else from your account.
+- **Who can see it:** anyone with the link. Link pages tell search engines not to list them. Sites where you paste it (X, Discord and others) fetch the preview picture and keep their own copy, as they do with any link.
+- **Who can make one:** signed-in Fortnite players with an established account, checked the same way as Ask. To stop spam, the server keeps a one-way code made from your account for two days to count links made per day (30 at most); it can't be turned back into your account.
+- **Deleting it:** the dialog lists the links you made, each with **Delete**. Only the PC or browser that made a link can delete it: it keeps the link's delete key. A deleted link stops working within a minute; links you don't delete are removed after a year.
 
 ## The website
 
