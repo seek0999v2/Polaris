@@ -5,8 +5,9 @@ import { api } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
 import { groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
+import { tileFx } from '../lib/tilefx.js';
 import { openShare } from '../lib/share.js';
-import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, rarityPill, rarityColor } from '../lib/ui.js';
+import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, rarityPill, rarityColor, rarityStops } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
 import { lockerIds, ownsId } from '../lib/locker.js';
 import { showCosmetic, historyCard } from '../lib/detail.js';
@@ -102,7 +103,8 @@ export async function renderShop(root) {
   // ---- sections, tiles
   const open = new Set(); // sections opened past their first rows
   const box = root.querySelector('#sections'), nav = root.querySelector('#sx-nav');
-  let spy = null, perRow = 8;
+  const fxOn = await window.fc.store.get('shopFx', true); // Settings: Animated shop backgrounds
+  let spy = null, fxStop = null, perRow = 8;
   const unitsFor = (w) => (w >= 1500 ? 8 : w >= 1150 ? 7 : w >= 900 ? 6 : w >= 640 ? 4 : 3);
 
   function draw() {
@@ -148,6 +150,7 @@ export async function renderShop(root) {
       if (top) mark(top[0]);
     }, { root: scroller, rootMargin: '-120px 0px -55% 0px' });
     box.querySelectorAll('.sx-sec').forEach(s => spy.observe(s));
+    if (fxStop) fxStop.sync(); else if (fxOn) fxStop = tileFx(box, scroller);
   }
   nav.onclick = (e) => {
     const b = e.target.closest('[data-to]'); if (!b) return;
@@ -188,6 +191,24 @@ export async function renderShop(root) {
     const pics = renders.length ? renders : [img];
     return `<span class="sx-arts n${pics.length}">${pics.map((u) => `<img loading="lazy" decoding="async" src="${esc(u)}" alt="">`).join('')}</span>`;
   }
+  // the moving background behind the picture (lib/tilefx.js): one look per series (Icon beat, Marvel halftone, Star
+  // Wars stars...), otherwise light rays by rarity, stronger the rarer. Drawn from the tile's own colours.
+  const FX = { CreatorCollabSeries: 'icon', MarvelSeries: 'marvel', DCUSeries: 'dc', ColumbusSeries: 'stars', PlatformSeries: 'gaming', CrewSeries: 'gold', GoldenSeries: 'gold', FrozenSeries: 'frozen', CUBESeries: 'dark', ShadowSeries: 'dark', SlurpSeries: 'slurp', LavaSeries: 'lava' };
+  const fxOf = (first, tracks) => {
+    if (tracks) return ['rays', 2];
+    // the rarity sets how rich the look is (series items too: a legendary Lava item glows more than a rare one)
+    const tier = { uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5, exotic: 5, transcendent: 5 }[String(first?.rarity?.backendValue || first?.rarity?.value || '').replace('EFortRarity::', '').toLowerCase()];
+    const k = FX[first?.series?.backendValue]; if (k) return [k, tier || 3];
+    return tier ? ['rays', tier] : ['plain', 0];
+  };
+  // the tile's three gradient colours as numbers, for the shader; the same colours tileBg draws
+  const rgbOf = (v) => { const x = String(v || '').slice(0, 6); if (!/^[0-9a-f]{6}$/i.test(x)) return null; const n = parseInt(x, 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
+  function tileRGB(e, first) {
+    const c = e.colors || {}; let a = rgbOf(c.color1), b = rgbOf(c.color2), d = rgbOf(c.color3);
+    if (!a || !d) { const st = rarityStops(first || {}); [a, b, d] = st.map((h) => rgbOf(h.slice(1))); }
+    if (!b || b === '0,0,0') b = d;
+    return `${a};${b};${d}`;
+  }
   function tile(e, i, tracks) {
     const first = e.brItems?.[0];
     const badges = badgeOf.get(e.offerId);
@@ -198,7 +219,8 @@ export async function renderShop(root) {
     const items = allItems(e).length;
     const sub = e.tracks?.[0]?.artist || (items > 1 ? `${items} items` : first?.type?.displayValue || '');
     const tint = hex(e.colors?.textBackgroundColor, 0.92) || 'rgba(10,12,24,.9)';
-    return `<article class="sx-tile w${w}${owned ? ' owned' : ''}" data-offer="${esc(e.offerId)}" tabindex="0" style="--w:${w};--i:${Math.min(i, 30)};--rc:${first ? rarityColor(first) : '#5b6b9a'};--tint:${tint};background:${tileBg(e)}" aria-label="${esc(entryName(e))}">
+    const [fx, tier] = fxOf(first, tracks);
+    return `<article class="sx-tile w${w}${owned ? ' owned' : ''}" data-offer="${esc(e.offerId)}" data-fx="${fx}" data-tier="${tier}" data-c="${tileRGB(e, first)}" tabindex="0" style="--w:${w};--i:${Math.min(i, 30)};--rc:${first ? rarityColor(first) : '#5b6b9a'};--tint:${tint};background:${tileBg(e)}" aria-label="${esc(entryName(e))}">
       ${art(e, img, w, tracks)}
       <span class="sx-shine" aria-hidden="true"></span>
       <div class="sx-tags">${tag(badges.filter(b => b !== 'LAST DAY'))}${tracks ? '' : leaves(e, badges)}${owned ? '<span class="sx-tag owned">✓ Owned</span>' : ''}</div>
@@ -289,7 +311,7 @@ export async function renderShop(root) {
     openShare({ title: 'Share the item shop', choices });
   }
 
-  return () => { clearInterval(timer); spy?.disconnect(); ro.disconnect(); document.removeEventListener('keydown', slash); if (waitCleanup) waitCleanup(); };
+  return () => { clearInterval(timer); spy?.disconnect(); fxStop?.(); ro.disconnect(); document.removeEventListener('keydown', slash); if (waitCleanup) waitCleanup(); };
 }
 
 // Between the reset and the moment Epic serves the new shop: a skeleton that breathes, never yesterday's shop.

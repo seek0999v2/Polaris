@@ -255,7 +255,7 @@ function paintAccount(st) {
 window.fc.epic.state().then(paintAccount).catch(() => {});
 window.fc.epic.onState(paintAccount);
 playBtn.onclick = play;
-async function paintPlay() { try { const r = await window.fc.game.running(); playBtn.classList.toggle('ingame', r); playBtn.querySelector('span').textContent = r ? 'In game' : 'Play'; playBtn.disabled = r; } catch { /* keep */ } }
+async function paintPlay() { try { const r = await window.fc.game.running(); playBtn.classList.toggle('ingame', r); document.documentElement.classList.toggle('game-on', r); playBtn.querySelector('span').textContent = r ? 'In game' : 'Play'; playBtn.disabled = r; } catch { /* keep */ } }
 paintPlay(); setInterval(() => { if (!document.hidden) paintPlay(); }, 20000);
 
 // modal

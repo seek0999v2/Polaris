@@ -3,6 +3,7 @@ import { timeAgo } from '../lib/ui.js';
 import { alertsPanel } from '../lib/alerts-panel.js';
 
 export async function renderSettings(root) {
+  const shopFx = await window.fc.store.get('shopFx', true);
   const [apiKey, closeToTray, notifyBuilds, notifyNew, version, status, startWithWindows] = await Promise.all([
     window.fc.store.get('apiKey', ''), window.fc.store.get('closeToTray', true), window.fc.store.get('notifyBuilds', true), window.fc.store.get('notifyNew', true), window.fc.version(), window.fc.refreshStatus(), window.fc.store.get('startWithWindows', true),
   ]);
@@ -21,6 +22,7 @@ export async function renderSettings(root) {
       <div class="setting"><div class="setting-l"><label for="key">Fortnite-API key</label><div class="hint">Free, only for player stats: <a href="https://dashboard.fortnite-api.com">dashboard.fortnite-api.com</a>.</div></div>
         <div class="setting-r"><input type="password" class="input plain" id="key" value="${esc(apiKey)}" placeholder="Paste your key"><button class="button" id="save">Save</button><button class="button-grey" id="show">Show</button></div></div>
       <div class="setting"><div class="setting-l"><label for="startup">Start with Windows</label><div class="hint">Opens quietly in the tray when you sign in, so shop and build alerts arrive without opening it.</div></div><div class="setting-r">${toggle('startup', startWithWindows)}</div></div>
+      <div class="setting"><div class="setting-l"><label for="shopfx">Shop backgrounds</label><div class="hint">Light, smoke, stars and more behind each item, richer the rarer it is. The one you point at comes alive. Drawn by the graphics card; nothing moves while Fortnite is running.</div></div><div class="setting-r">${toggle('shopfx', shopFx)}</div></div>
       <div class="setting"><div class="setting-l"><label for="tray">Keep running in the tray</label><div class="hint">Closing the window hides it, so alerts keep working.</div></div><div class="setting-r">${toggle('tray', closeToTray)}</div></div>
       <div class="setting"><div class="setting-l"><label>Background refresh</label><div class="hint" id="rs">${statusText(status)}</div></div><div class="setting-r"><button class="button-grey" id="refresh">Check now</button></div></div>
       <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button></div></div>
@@ -132,6 +134,7 @@ export async function renderSettings(root) {
   root.querySelector('#save').onclick = async () => { await window.fc.store.set('apiKey', root.querySelector('#key').value.trim()); toast('API key saved'); };
   root.querySelector('#show').onclick = (e) => { const i = root.querySelector('#key'); i.type = i.type === 'password' ? 'text' : 'password'; e.target.textContent = i.type === 'password' ? 'Show' : 'Hide'; };
   root.querySelector('#startup').onchange = async (e) => { await window.fc.store.set('startWithWindows', e.target.checked); toast(e.target.checked ? 'Polaris will start in the tray with Windows' : 'Polaris will not start with Windows'); };
+  root.querySelector('#shopfx').onchange = async (e) => { await window.fc.store.set('shopFx', e.target.checked); toast(e.target.checked ? 'Shop backgrounds on' : 'Shop backgrounds off'); };
   root.querySelector('#tray').onchange = async (e) => { await window.fc.store.set('closeToTray', e.target.checked); toast(e.target.checked ? 'Polaris will keep running in the tray' : 'Polaris will quit when you close the window'); };
   root.querySelector('#refresh').onclick = async (e) => {
     e.target.disabled = true; e.target.textContent = 'Checking…';
