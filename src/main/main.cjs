@@ -7,6 +7,19 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const { execFile } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
+// A main-process error while starting used to leave Electron's error box on screen, and that stuck, hidden copy kept the
+// update's files locked, so the next update ran the same broken files again (0.7.0). Until a window has loaded, an
+// error is written to %TEMP%\polaris-crash.log and the app quits; the version that started the update then says the
+// update didn't finish and offers to try again. POLARIS_SMOKE=1 (the release build's start check) quits on any error,
+// and exits 0 once the first page has drawn.
+let startedOk = false;
+process.on('uncaughtException', (e) => {
+  try { fs.appendFileSync(path.join(require('node:os').tmpdir(), 'polaris-crash.log'), `${new Date().toISOString()} ${process.execPath}\n${e && e.stack || e}\n\n`); } catch { /* nowhere to write */ }
+  if (!startedOk || process.env.POLARIS_SMOKE === '1') { console.error(e); app.exit(1); return; }
+  try { dialog.showErrorBox('Polaris hit an error', String(e && e.stack || e).slice(0, 1500)); } catch { /* no dialog */ }
+});
+app.on('browser-window-created', (_e, w) => w.webContents.once('did-finish-load', () => { startedOk = true; }));
+if (process.env.POLARIS_SMOKE === '1') setTimeout(() => { console.error('smoke: no page within 120 s'); app.exit(2); }, 120000).unref();
 
 // ---------- security guards ----------
 // Every IPC handler only answers Polaris's own pages (the files in src/renderer), so a page that is not ours can never
@@ -381,7 +394,7 @@ function createTray() {
 // ---------- IPC ----------
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
 ipcMain.on('boot:shown', (_e, what) => boot(String(what).slice(0, 40)));
-ipcMain.on('boot:done', () => boot('launch done'));
+ipcMain.on('boot:done', () => { boot('launch done'); if (process.env.POLARIS_SMOKE === '1') { console.log('smoke: first page drawn'); app.exit(0); } });
 const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
@@ -871,6 +884,8 @@ if (SETUP_MODE) {
       datamine.schedule();
       release.schedule();
       epic.schedule();
+      // each version unpacks its installer to %TEMP%\polaris-setup-<version>; old ones (~170 MB each) are removed once this copy runs
+      if (process.platform === 'win32' && app.isPackaged && !SETUP_MODE) setTimeout(() => { try { const tmp = require('node:os').tmpdir(); for (const d of fs.readdirSync(tmp)) if (/^polaris-setup(-[\d.]+)?$/i.test(d) && !process.execPath.toLowerCase().startsWith(path.join(tmp, d).toLowerCase())) fs.rm(path.join(tmp, d), { recursive: true, force: true }, () => {}); } catch { /* temp unreadable */ } }, 60000);
       if (process.platform === 'win32' && app.isPackaged) setTimeout(() => require('./winfix.cjs').repair({ shell, exe: process.execPath, version: app.getVersion(), startMenuDir: path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs') }).then(d => { if (d.length) console.log('[winfix]', d.join(', ')); }).catch(e => console.error('[winfix]', e.message)), 8000);
     });
     app.on('window-all-closed', (e) => { /* keep alive in tray */ });

@@ -75,8 +75,20 @@ jobs:
 
       - run: npm test
 
+      # each version unpacks to its own %TEMP%\polaris-setup-<version>: a crashed or stuck older copy can never be the one
+      # a newer installer runs (0.7.0 -> 0.7.1 did exactly that); the app removes old ones once it starts
       - name: Build the installer
-        run: npx electron-builder --win portable --publish never
+        shell: bash
+        run: npx electron-builder --win portable --publish never "-c.portable.unpackDirName=polaris-setup-$(node -p "require('./package.json').version")"
+
+      # the packaged app must start and draw its first page before anything is released (0.7.0 shipped a file that
+      # did not parse and crashed on start)
+      - name: Start the packaged app
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/smoke" && echo '{"welcomed":true,"mineAuto":false,"autoDownload":false}' > "$RUNNER_TEMP/smoke/store.json"
+          POLARIS_SMOKE=1 POLARIS_DATA_DIR="$RUNNER_TEMP/smoke" timeout 150 dist/win-unpacked/Polaris.exe --hidden
+          echo "the packaged app started and drew its first page"
 
       - name: Checksums
         shell: bash
