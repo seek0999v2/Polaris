@@ -54,7 +54,11 @@ export function applyLive(data, live) {
     if (f) { matched++; rotations[k] = { ...r, since: f.since, untilAt: f.until, from: f.since.slice(0, 10), until: f.until ? f.until.slice(0, 10) : null, live: true }; }
     else rotations[k] = { ...r, notScheduled: true };
   }
-  return matched ? { ...data, rotations, liveAt: live.at } : data;
+  if (!matched) return data;
+  // each upcoming drop's "coming soon" flag (Ch8S1_Sprites_Drop03_CS) ends the moment that drop goes live: its date
+  const drops = {}; for (const [k, d] of Object.entries(data.drops || {})) { const f = flags[k]; drops[k] = f?.until ? { ...d, date: f.until.slice(0, 10), at: f.until } : d; }
+  for (const [k, f] of Object.entries(flags)) if (/_Drop\d+_CS$/.test(k) && !drops[k] && f.until) drops[k] = { label: `Drop ${+k.match(/_Drop(\d+)_CS$/)[1]}`, date: f.until.slice(0, 10), at: f.until, flag: k, sprites: [], newSprites: 0, newVariants: 0, versions: [] };
+  return { ...data, rotations, drops, liveAt: live.at };
 }
 export async function withLive(data) { return applyLive(data, await liveFlags()); }
 

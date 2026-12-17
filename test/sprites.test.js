@@ -133,4 +133,6 @@ test("Epic's live calendar decides: a drop is obtainable from the moment Epic tu
   assert.ok(frozen.some(([v, s]) => variantLive(v, s, later.rotations, at('2026-12-24T15:00:00Z'))), 'once Epic schedules them they turn on');
   assert.equal(applyLive(data, { at: 'x', flags: { SomethingElse: { since: '2026-12-01T00:00:00Z', until: null } } }), data, 'no matching flag: the typed dates stay');
   assert.equal(applyLive(data, null), data);
+  const dated = applyLive(data, { at: live.at, flags: { ...live.flags, Ch8S1_Sprites_Drop05_CS: { since: '2026-12-05T20:00:00.000Z', until: '2027-01-14T15:00:00.000Z' } } });
+  assert.equal(dated.drops.Ch8S1_Sprites_Drop05_CS.date, '2027-01-14', 'a drop\'s date comes from when its coming-soon flag ends');
 });
