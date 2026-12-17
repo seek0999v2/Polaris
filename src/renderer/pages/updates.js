@@ -1,7 +1,7 @@
 import { esc, setShare, navigate } from '../app.js';
 import { openShare } from '../lib/share.js';
 import { rarityBg } from '../lib/ui.js';
-import { spriteStatus, reached, DROP_TIME, seasonDrops } from '../lib/sprites.js';
+import { spriteStatus, reached, DROP_TIME, seasonDrops, withLive } from '../lib/sprites.js';
 import { recapFor, recapHtml } from '../lib/recap.js';
 
 // Updates: every patch and hotfix, down to the numbers (data/updates/updates.json, built by tools/mapmine/build-updates.cjs
@@ -288,7 +288,7 @@ function countUp(root) {
 
 export async function renderUpdates(root) {
   const data = await loadData();
-  try { SP = await window.fc.spritesData(); SPICONS = SP?.iconBase || '../../data/sprites/icons/'; } catch { SP = null; }
+  try { SP = await withLive(await window.fc.spritesData()); SPICONS = SP?.iconBase || '../../data/sprites/icons/'; } catch { SP = null; }
   // weapon art from this season's Infinite data (the same weapon families), for the weapon cards
   try { const inf = await window.fc.infiniteData(); ARTBASE = inf?.iconBase || '../../data/infinite/icons/'; ART = new Map((inf?.weapons || []).flatMap(w => [[w.baseName.toLowerCase(), w.icon], [w.name.replace(/^Infinite /, '').toLowerCase(), w.icon]]).filter(x => x[1])); } catch { /* cards without art */ }
   if (!data?.entries?.length) { root.innerHTML = '<div class="page-head"><h1>Updates</h1></div><p class="empty">No update data in this build.</p>'; return; }

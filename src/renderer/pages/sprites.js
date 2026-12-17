@@ -1,7 +1,7 @@
 import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
 import { openSpritesLink, loadShared, linkFor, keepInAddress, sharedDate } from '../lib/links.js';
-import { spriteStatus, variantLive, inSeason, DROP_TIME, lootNow, seasonDrops } from '../lib/sprites.js';
+import { spriteStatus, variantLive, withLive, inSeason, DROP_TIME, lootNow, seasonDrops } from '../lib/sprites.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -16,7 +16,7 @@ let cacheData = null;
 let NOW = new Map(); // odds after hotfixes, per variant (lib/sprites.js, lootNow)
 async function loadData() {
   if (!cacheData) {
-    const [d, u] = await Promise.all([window.fc.spritesData(), window.fc.updatesData?.().catch(() => null)]);
+    const [d, u] = await Promise.all([window.fc.spritesData().then(withLive), window.fc.updatesData?.().catch(() => null)]);
     cacheData = d; ICONS = cacheData?.iconBase || '../../data/sprites/icons/';
     NOW = d ? lootNow(d, u) : new Map();
   }

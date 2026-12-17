@@ -45,6 +45,19 @@ const DROPS = {
   Ch8S1_Sprites_Drop07_CS: { label: 'Drop 7', date: null }, Ch8S1_Sprites_Drop08_CS: { label: 'Drop 8', date: null },
   Ch8S1_Sprites_Drop09_CS: { label: 'Drop 9', date: null },
 };
+// Every rotation the game files use, not only the ones typed above: a new season or event (Winterfest's Seasonal00 came
+// with v44.10) gets an entry named from its key, with no dates. Polaris takes the real on/off times from Epic's live
+// calendar (server live.ts, lib/sprites.js applyLive), so a new rotation needs no code change to show up right.
+function autoLabel(k) {
+  const m = /_Sprites_([A-Za-z]+?)(\d+)$/.exec(k); if (!m) return k.replace(/_/g, ' ');
+  const n = +m[2] + 1, kind = m[1];
+  return kind === 'Rotating' ? `Unvault drop ${n}` : kind === 'Seasonal' ? `Seasonal event ${n}` : `${kind.replace(/([a-z])([A-Z])/g, '$1 $2')} ${n}`;
+}
+function allRotations() {
+  const out = { ...ROTATIONS }; let order = Math.max(0, ...Object.values(ROTATIONS).map((r) => r.order || 0));
+  for (const sp of sprites) for (const k of [sp.rotation, ...(sp.variants || []).map((v) => v.rotation)]) if (k && !out[k]) out[k] = { label: autoLabel(k), from: null, until: null, order: ++order };
+  return out;
+}
 // calendar rows -> { flag: { label, date, update, sprites: [mapping ids of known sprites], newSprites, newVariants, versions } }
 function calendarDrops(rows) {
   const out = {};
@@ -161,7 +174,7 @@ sprites.sort((a, b) => (a.enabled === b.enabled ? 0 : a.enabled ? -1 : 1) || (RO
 const out = {
   build, extracted: new Date().toISOString(),
   source: 'Extractable definitions, registries, variant weights, backend costs, spawn tables and the mapping activation calendar read from the installed game files.',
-  seasons: Object.values(SEASONS), rotations: ROTATIONS, drops: calendarDrops(releaseRows), roamingTiers: tierW, levelXp, lootLists: Object.fromEntries(Object.entries(lootLists).map(([k, v]) => [k, v.length])), perkScaling: perks,
+  seasons: Object.values(SEASONS), rotations: allRotations(), drops: calendarDrops(releaseRows), roamingTiers: tierW, levelXp, lootLists: Object.fromEntries(Object.entries(lootLists).map(([k, v]) => [k, v.length])), perkScaling: perks,
   counts: { sprites: sprites.length, variants: sprites.reduce((n, s) => n + s.variants.length, 0), live: sprites.filter(s => s.enabled).length },
   sprites,
 };

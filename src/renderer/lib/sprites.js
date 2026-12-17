@@ -9,12 +9,19 @@ export const DROP_TIME = 'T14:00:00Z';
 // has this calendar day's drop moment passed
 export const reached = (day, now = Date.now()) => !!day && +now >= Date.parse(day + DROP_TIME);
 
+// A rotation's start and end as moments: Epic's own times when the live calendar gave them (applyLive), else 14:00 UTC
+// on the typed calendar day
+const startOf = (r) => (r.since ? Date.parse(r.since) : r.from ? Date.parse(r.from + DROP_TIME) : null);
+const endOf = (r) => (r.untilAt ? Date.parse(r.untilAt) : r.until ? Date.parse(r.until + DROP_TIME) : null);
+
 // 'live', 'coming' or 'vaulted' for a sprite, from its drop
 export function spriteStatus(s, rotations, now = Date.now()) {
   const r = s.rotation && rotations[s.rotation];
   if (!r) return 'vaulted';
-  if (r.until && reached(r.until, now)) return 'vaulted';
-  return s.enabled && (!r.from || reached(r.from, now)) ? 'live' : 'coming';
+  const end = endOf(r); if (end != null && +now >= end) return 'vaulted';
+  if (r.notScheduled) return 'coming';
+  const start = startOf(r);
+  return s.enabled && (start == null || +now >= start) ? 'live' : 'coming';
 }
 
 // Can this variant drop right now? Its sprite must be live, and a variant on a rotation of its own (Winterfest's Frozen
@@ -22,9 +29,35 @@ export function spriteStatus(s, rotations, now = Date.now()) {
 export function variantLive(v, s, rotations, now = Date.now()) {
   if (v.enabled === false || spriteStatus(s, rotations, now) !== 'live') return false;
   if (!v.rotation || v.rotation === s.rotation) return true;
-  const r = rotations[v.rotation];
-  return !!(r && r.from && reached(r.from, now) && !(r.until && reached(r.until, now)));
+  const r = rotations[v.rotation]; if (!r || r.notScheduled) return false;
+  const start = startOf(r), end = endOf(r);
+  return start != null && +now >= start && !(end != null && +now >= end);
 }
+
+// Epic's calendar, live: which sprite rotations are switched on and their exact times, read by api.polaris.fm from the
+// timeline the game itself reads (server live.ts). It replaces the dates typed into the data, so a drop counts as
+// obtainable the moment Epic turns it on, ends when Epic ends it, and a new patch needs no app update for it.
+let liveCache = null;
+export async function liveFlags() {
+  if (liveCache && Date.now() - liveCache.t < 5 * 60e3) return liveCache.v;
+  try { const r = await fetch('https://api.polaris.fm/v1/live/sprites', { cache: 'no-store' }); const v = r.ok ? await r.json() : null; liveCache = { t: Date.now(), v }; return v; }
+  catch { return liveCache?.v || null; }
+}
+// the sprite data with Epic's windows on its rotations. A rotation Epic hasn't scheduled isn't on (its typed end stays,
+// so a finished one still reads as vaulted). If no flag name lines up with the data, the typed dates stay as they are.
+export function applyLive(data, live) {
+  const flags = live?.flags; if (!data?.rotations || !flags) return data;
+  const names = Object.keys(flags), find = (k) => flags[k] || flags[names.find((n) => n.endsWith(k))];
+  const rotations = {}; let matched = 0;
+  for (const [k, r] of Object.entries(data.rotations)) {
+    const f = find(k);
+    if (f) { matched++; rotations[k] = { ...r, since: f.since, untilAt: f.until, from: f.since.slice(0, 10), until: f.until ? f.until.slice(0, 10) : null, live: true }; }
+    else rotations[k] = { ...r, notScheduled: true };
+  }
+  return matched ? { ...data, rotations, liveAt: live.at } : data;
+}
+export async function withLive(data) { return applyLive(data, await liveFlags()); }
+
 // The season's drops in order, from the in-game Sprite Release Calendar: each with its date (null when Epic hasn't set
 // one), the update it ships with, the known sprites it brings back (their "coming soon" flag) and how many brand-new
 // sprites and variants it adds (the calendar holds placeholders for those until their update names them).

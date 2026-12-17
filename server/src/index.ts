@@ -24,6 +24,7 @@ import { readMatch, reviewMatch } from './review.ts';
 import * as pc from './players.ts';
 import * as of from './official.ts';
 import * as share from './share.ts';
+import * as live from './live.ts';
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
@@ -146,6 +147,8 @@ export default {
     // hourly: giveaways; every few minutes: player counts (which read only at random 8-16 minute gaps, players.ts)
     if (e.cron === '23 * * * *') ctx.waitUntil(gw.tick(gwDeps(env)).then((r) => { if (r !== 'none' && r !== 'nothing') console.log('giveaway', r); }));
     else ctx.waitUntil(pc.tick(env).then((r) => { if (r && r !== 'wait' && r !== 'no_bot') console.log('players', r); }).catch((err) => console.log('players failed', err instanceof Error ? err.message : err)));
+    // what Epic has switched on for sprites (live.ts), every 10 minutes
+    if (e.cron !== '23 * * * *' && env.EPIC_BOT) ctx.waitUntil(live.refresh(env).catch((err) => console.log('live flags failed', err instanceof Error ? err.message : err)));
   },
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const h = cors(req, env);
@@ -195,6 +198,11 @@ export default {
       if (sm[2]) { const b = await share.card(env.LIMITS, sm[1]); return b ? new Response(b, { headers: { ...pub, 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=3600' } }) : new Response('Not found', { status: 404, headers: pub }); }
       const d = await share.read(env.LIMITS, sm[1]);
       return d ? new Response(JSON.stringify(d), { headers: { ...pub, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' } }) : json({ error: 'gone' }, 404, pub);
+    }
+    // the sprite rotations Epic has switched on, with their exact times (live.ts): public, the same for everyone
+    if (url.pathname === '/v1/live/sprites' && req.method === 'GET') {
+      const d = await live.read(env);
+      return d ? new Response(JSON.stringify(d), { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' } }) : json({ error: 'not_yet' }, 503, h);
     }
     if (url.pathname === '/v1/status' && req.method === 'GET') return json({ ok: true, daily: Number(env.DAILY_LIMIT), signIn: 'epic' }, 200, h);
     if (!ROUTES.has(url.pathname) || req.method !== 'POST') return json({ error: 'not_found' }, 404, h);

@@ -68,11 +68,11 @@ function spriteEvents(data, coll = {}, s = DEFAULTS) {
   const owned = coll.owned || {}, want = new Set(coll.want || []);
   const days = new Map(); // day -> { known: [sprite], fresh: n, variants: n, update }
   const day = (d) => { if (!days.has(d)) days.set(d, { known: [], fresh: 0, variants: 0, update: null }); return days.get(d); };
-  for (const sp of data.sprites) { const r = data.rotations?.[sp.rotation]; if (r?.from && sp.soon && sp.soon !== 'None') day(r.from).known.push(sp); }
+  for (const sp of data.sprites) { const r = data.rotations?.[sp.rotation]; if (r?.from && sp.soon && sp.soon !== 'None') { const x = day(r.from); x.known.push(sp); if (r.since) x.since = Date.parse(r.since); } }
   for (const d of Object.values(data.drops || {})) if (d.date && (d.newSprites || d.newVariants)) { const x = day(d.date); x.fresh += d.newSprites || 0; x.variants += d.newVariants || 0; x.update = x.update || d.update || null; }
   const out = [];
   for (const [d, x] of days) {
-    const at = dropAt(d), wanted = x.known.filter((sp) => sp.variants?.some((v) => want.has(v.id)));
+    const at = x.since || dropAt(d), wanted = x.known.filter((sp) => sp.variants?.some((v) => want.has(v.id)));
     const what = [x.known.length ? names(x.known) : '', x.fresh ? plural(x.fresh, 'new sprite') : '', x.variants ? plural(x.variants, 'new variant') : ''].filter(Boolean).join(' + ');
     const via = x.update ? ` with v${x.update}` : '';
     if (wanted.length) out.push({ id: `sprites.wanted:${d}`, kind: 'sprites.wanted', at, nav: 'sprites', soon: `${names(wanted, 2)} back (on your wishlist)`, title: `${names(wanted, 2)} ${wanted.length === 1 ? 'is' : 'are'} back`, body: `On your sprite wishlist, in the loot pool from now. Also in this drop: ${what}.` });
@@ -175,4 +175,18 @@ function createAlerts(deps) {
   return { send, flush, spriteTick, shopChanged, settings: cfg, setSettings: (v) => { set('alertQueue', get('alertQueue', [])); set('alerts', settings(v)); return cfg(); }, history: () => get('alertLog', []), upcoming: (data, coll) => spriteEvents(data, coll, cfg()).filter((e) => e.at > Date.now() && enabled(cfg(), e.kind)).slice(0, 6).map((e) => ({ ...e, title: e.soon || e.title })) };
 }
 
-module.exports = { DEFAULTS, settings, enabled, inQuiet, spriteEvents, due, shopReturns, shopSummary, ago, createAlerts };
+// Epic's live windows on the rotations (the same as lib/sprites.js applyLive): exact on/off times from the calendar the
+// game reads, via api.polaris.fm; a rotation Epic hasn't scheduled isn't on. Unchanged when no flag lines up.
+function applyLive(data, live) {
+  const flags = live?.flags; if (!data?.rotations || !flags) return data;
+  const names = Object.keys(flags), find = (k) => flags[k] || flags[names.find((n) => n.endsWith(k))];
+  const rotations = {}; let matched = 0;
+  for (const [k, r] of Object.entries(data.rotations)) {
+    const f = find(k);
+    if (f) { matched++; rotations[k] = { ...r, since: f.since, untilAt: f.until, from: f.since.slice(0, 10), until: f.until ? f.until.slice(0, 10) : null, live: true }; }
+    else rotations[k] = { ...r, notScheduled: true };
+  }
+  return matched ? { ...data, rotations, liveAt: live.at } : data;
+}
+
+module.exports = { applyLive, DEFAULTS, settings, enabled, inQuiet, spriteEvents, due, shopReturns, shopSummary, ago, createAlerts };

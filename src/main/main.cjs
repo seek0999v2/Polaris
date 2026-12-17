@@ -284,9 +284,16 @@ function scheduleChecks() {
   arm();
 }
 
+// which sprite rotations Epic has switched on, with exact times (server live.ts), at most every 5 minutes
+let liveCache = { t: 0, v: null };
+async function liveSprites() {
+  if (Date.now() - liveCache.t < 5 * 60e3) return liveCache.v;
+  try { const r = await fetch('https://api.polaris.fm/v1/live/sprites', { signal: AbortSignal.timeout(10000) }); liveCache = { t: Date.now(), v: r.ok ? await r.json() : liveCache.v }; } catch { liveCache.t = Date.now(); }
+  return liveCache.v;
+}
 async function alertTick() {
   try {
-    const data = await datamine.load('sprites');
+    const data = require('./alerts.cjs').applyLive(await datamine.load('sprites'), await liveSprites());
     if (data) { await alerts.spriteTick(data, get('sprites', null) || {}); seeSprites(data); }
     await alerts.flush();
   } catch (e) { console.error('alerts', e.message); }

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spriteStatus, variantLive, inSeason, reached, seasonDrops } from '../src/renderer/lib/sprites.js';
+import { spriteStatus, variantLive, inSeason, reached, seasonDrops, applyLive } from '../src/renderer/lib/sprites.js';
 
 const data = JSON.parse(readFileSync(new URL('../data/sprites/sprites.json', import.meta.url)));
 const current = data.seasons[data.seasons.length - 1].key;
@@ -114,4 +114,23 @@ test('Winterfest: the new sprites arrive with drop 2, the Frozen variants wait f
   const frozen = data.sprites.flatMap((s) => s.variants.filter((v) => v.kind === 'Frozen').map((v) => [v, s]));
   assert.ok(frozen.length >= 10);
   assert.ok(frozen.every(([v, s]) => !variantLive(v, s, data.rotations, at('2026-12-20T15:00:00Z'))), 'no Frozen variant is obtainable before its rotation has a date');
+});
+
+test("Epic's live calendar decides: a drop is obtainable from the moment Epic turns it on, unscheduled ones are not", () => {
+  const live = { at: '2026-12-17T10:00:00Z', flags: {
+    Ch8S1_Sprites_SeasonStartEnd: { since: '2026-11-29T08:00:00.000Z', until: null },
+    Ch8S1_Sprites_Rotating00: { since: '2026-12-05T14:00:00.000Z', until: '2027-01-08T14:00:00.000Z' },
+    Ch8S1_Sprites_Rotating01: { since: '2026-12-12T14:00:00.000Z', until: '2027-01-08T14:00:00.000Z' },
+    Ch8S1_Sprites_Seasonal00: { since: '2026-12-17T09:30:00.000Z', until: '2027-01-08T14:00:00.000Z' },
+  } };
+  const d = applyLive(data, live), winter = d.sprites.filter((s) => s.rotation === 'Ch8S1_Sprites_Seasonal00');
+  assert.ok(winter.length === 4 && winter.every((s) => spriteStatus(s, d.rotations, at('2026-12-17T10:00:00Z')) === 'live'), 'live at 10:00, not 14:00');
+  assert.ok(winter.every((s) => spriteStatus(s, d.rotations, at('2026-12-17T09:00:00Z')) === 'coming'));
+  assert.ok(winter.every((s) => spriteStatus(s, d.rotations, at('2027-01-08T15:00:00Z')) === 'vaulted'), 'ends when Epic ends it');
+  const frozen = d.sprites.flatMap((s) => s.variants.filter((v) => v.kind === 'Frozen').map((v) => [v, s]));
+  assert.ok(frozen.every(([v, s]) => !variantLive(v, s, d.rotations, at('2026-12-20T15:00:00Z'))), 'Seasonal01 isn\'t scheduled: no Frozen variant is out');
+  const later = applyLive(data, { at: live.at, flags: { ...live.flags, Ch8S1_Sprites_Seasonal01: { since: '2026-12-24T14:00:00.000Z', until: null } } });
+  assert.ok(frozen.some(([v, s]) => variantLive(v, s, later.rotations, at('2026-12-24T15:00:00Z'))), 'once Epic schedules them they turn on');
+  assert.equal(applyLive(data, { at: 'x', flags: { SomethingElse: { since: '2026-12-01T00:00:00Z', until: null } } }), data, 'no matching flag: the typed dates stay');
+  assert.equal(applyLive(data, null), data);
 });
