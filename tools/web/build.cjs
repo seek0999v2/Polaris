@@ -37,7 +37,7 @@ patch(path.join(APP, 'app.js'), [
   [/^(import \{ wishlist \} from '\.\/lib\/wishlist\.js';)$/m, "$1\nimport { webOnly, webSettings, webDownload, webDoc } from './web.js';"],
   [/^(const pages = \{[^\n]*\};)$/m, "$1\nif (window.__web) Object.assign(pages, { settings: webSettings, stats: webOnly('stats'), download: webDownload, 'download-safety': webDownload, privacy: webDoc('privacy'), license: webDoc('license') });"],
   ['  current = name;\n', "  current = name;\n  if (window.__web && !(window.__viewLink && window.__viewLink.page === name) && location.hash.slice(1) !== (name === 'shop' ? '' : name)) history.pushState(null, '', name === 'shop' ? location.pathname : '#' + name);\n"],
-  [/^if \(!linked\(\)\) navigate\('shop'\);$/m, "if (!linked()) navigate(window.__web ? (location.hash.slice(1) || 'shop') : 'shop');\nif (window.__web) window.addEventListener('popstate', () => { if (!linked()) navigate(location.hash.slice(1) || 'shop'); });"],
+  [/^if \(!linked\(\) && !itemLinked\(\)\) navigate\('shop'\);$/m, "if (!linked() && !itemLinked()) navigate(window.__web ? (location.hash.slice(1) || 'shop') : 'shop');\nif (window.__web) window.addEventListener('popstate', () => { if (!linked() && !itemLinked()) navigate(location.hash.slice(1) || 'shop'); });"],
 ]);
 fs.copyFileSync(path.join(WEB, 'web.js'), path.join(APP, 'web.js'));
 fs.copyFileSync(path.join(WEB, 'web.css'), path.join(APP, 'web.css'));

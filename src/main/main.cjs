@@ -599,9 +599,12 @@ ipcMain.handle('share:link', async (_e, req) => {
     let r = await aiPost('/v1/share', { install, pass: p.pass, ...body });
     if (r.status === 401) { p = await aiPass(install, true); if (!p.pass) return { error: p.error || 'epic_sign_in' }; r = await aiPost('/v1/share', { install, pass: p.pass, ...body }); }
     if (!r.id) return { error: r.error || 'offline' };
-    const link = { id: r.id, url: r.url, del: r.del, kind, at: new Date().toISOString(), total: (kind === 'sprites' ? req?.data?.owned?.length : req?.data?.summary?.total) || 0 };
-    set('shareLinks', [link, ...(get('shareLinks', []) || [])].slice(0, 50));
-    return { id: link.id, url: link.url };
+    // the same thing shared before comes back as its existing link (server share.ts): listed once, its delete key kept;
+    // one someone else made (no delete key for us) is used but not listed as ours
+    const list = get('shareLinks', []) || [], had = list.find((x) => x.id === r.id);
+    const link = { id: r.id, url: r.url, del: r.del || had?.del || null, kind, at: had?.at || new Date().toISOString(), total: (kind === 'sprites' ? req?.data?.owned?.length : req?.data?.summary?.total) || 0 };
+    if (link.del) set('shareLinks', [link, ...list.filter((x) => x.id !== r.id)].slice(0, 50));
+    return { id: link.id, url: link.url, reused: !!r.reused };
   } catch { return { error: 'offline' }; }
 });
 ipcMain.handle('share:links', () => (get('shareLinks', []) || []).map(({ del, ...l }) => l));

@@ -262,7 +262,7 @@ export default {
     if (url.pathname === '/v1/share') {
       const r = await share.create(env.LIMITS, who.account, body.kind, body.data, body.image);
       if ('error' in r) return json(r, r.error === 'too_many' ? 429 : 400, h);
-      return json({ id: r.id, url: `https://polaris.fm/l/${r.id}`, del: r.del }, 200, h);
+      return json({ id: r.id, url: `https://polaris.fm/l/${r.id}`, del: r.del, reused: !!r.reused }, 200, h);
     }
 
     // ---- a match review: numbers from a replay, reviewed by the coach; one Ask question from the same daily allowance

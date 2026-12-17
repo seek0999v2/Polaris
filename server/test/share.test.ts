@@ -34,8 +34,23 @@ test('a link is made, read without its delete key, capped per account a day, and
   assert.equal(await sh.remove(kv, r.id, 'x'.repeat(24)), false);
   assert.equal(await sh.remove(kv, r.id, r.del), true);
   assert.equal(await sh.read(kv, r.id), null);
-  for (let i = 0; i < 30; i++) await sh.create(kv, 'busy', 'locker', data, png());
-  assert.deepEqual(await sh.create(kv, 'busy', 'locker', data, png()), { error: 'too_many' });
+  for (let i = 0; i < 30; i++) await sh.create(kv, 'busy', 'locker', { ...data, ids: [...data.ids, `cid_${i}_x`] }, png());
+  assert.deepEqual(await sh.create(kv, 'busy', 'locker', { ...data, ids: [...data.ids, 'cid_new_x'] }, png()), { error: 'too_many' });
+});
+test('sharing the same thing again gives back the link it already has, its delete key only to whoever made it', async () => {
+  const kv = new FakeKV();
+  const a = await sh.create(kv, 'acct', 'locker', data, png()) as any;
+  const again = await sh.create(kv, 'acct', 'locker', data, png()) as any;
+  assert.equal(again.id, a.id); assert.equal(again.del, a.del); assert.equal(again.reused, true);
+  const other = await sh.create(kv, 'someone', 'locker', data, png()) as any;
+  assert.equal(other.id, a.id, 'the same locker is one link'); assert.equal(other.del, null, 'but only its maker can delete it');
+  const changed = await sh.create(kv, 'acct', 'locker', { ...data, ids: [...data.ids, 'cid_999_new'] }, png()) as any;
+  assert.notEqual(changed.id, a.id, 'a changed locker is a new link');
+  for (let i = 0; i < 40; i++) await sh.create(kv, 'acct2', 'sprites', { owned: ['Nox_Variant_Base'] }, png());
+  assert.ok(!('error' in (await sh.create(kv, 'acct2', 'sprites', { owned: ['Nox_Variant_Base'] }, png()) as any)), 'reusing a link does not count against the daily cap');
+  assert.equal(await sh.remove(kv, a.id, a.del), true);
+  const after = await sh.create(kv, 'acct', 'locker', data, png()) as any;
+  assert.notEqual(after.id, a.id, 'after deleting, sharing it again makes a fresh link');
 });
 
 test('a sprite list keeps owned, mastered (only if owned) and the wishlist, counts from the list itself', async () => {

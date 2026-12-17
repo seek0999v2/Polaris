@@ -5,7 +5,7 @@ import { api } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
 import { groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
-import { tileFx } from '../lib/tilefx.js';
+import { tileFx, lookOf, colorsOf } from '../lib/tilefx.js';
 import { openShare } from '../lib/share.js';
 import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, rarityPill, rarityColor, rarityStops } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
@@ -193,22 +193,9 @@ export async function renderShop(root) {
   }
   // the moving background behind the picture (lib/tilefx.js): one look per series (Icon beat, Marvel halftone, Star
   // Wars stars...), otherwise light rays by rarity, stronger the rarer. Drawn from the tile's own colours.
-  const FX = { CreatorCollabSeries: 'icon', MarvelSeries: 'marvel', DCUSeries: 'dc', ColumbusSeries: 'stars', PlatformSeries: 'gaming', CrewSeries: 'gold', GoldenSeries: 'gold', FrozenSeries: 'frozen', CUBESeries: 'dark', ShadowSeries: 'dark', SlurpSeries: 'slurp', LavaSeries: 'lava' };
-  const fxOf = (first, tracks) => {
-    if (tracks) return ['rays', 2];
-    // the rarity sets how rich the look is (series items too: a legendary Lava item glows more than a rare one)
-    const tier = { uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5, exotic: 5, transcendent: 5 }[String(first?.rarity?.backendValue || first?.rarity?.value || '').replace('EFortRarity::', '').toLowerCase()];
-    const k = FX[first?.series?.backendValue]; if (k) return [k, tier || 3];
-    return tier ? ['rays', tier] : ['plain', 0];
-  };
+  const fxOf = (first, tracks) => lookOf(first, tracks);
   // the tile's three gradient colours as numbers, for the shader; the same colours tileBg draws
-  const rgbOf = (v) => { const x = String(v || '').slice(0, 6); if (!/^[0-9a-f]{6}$/i.test(x)) return null; const n = parseInt(x, 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
-  function tileRGB(e, first) {
-    const c = e.colors || {}; let a = rgbOf(c.color1), b = rgbOf(c.color2), d = rgbOf(c.color3);
-    if (!a || !d) { const st = rarityStops(first || {}); [a, b, d] = st.map((h) => rgbOf(h.slice(1))); }
-    if (!b || b === '0,0,0') b = d;
-    return `${a};${b};${d}`;
-  }
+  const tileRGB = (e, first) => colorsOf(e, rarityStops(first || {}));
   function tile(e, i, tracks) {
     const first = e.brItems?.[0];
     const badges = badgeOf.get(e.offerId);

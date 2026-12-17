@@ -121,7 +121,7 @@ function linkDialog({ kind, heading, note, who, nameTitle, plainTitle, card: car
     <div class="lk-prev"><img id="lk-img" alt="The preview people see when you post the link"><i class="lk-wait"></i></div>
     ${who ? `<label class="lk-check"><input type="checkbox" id="lk-name" checked> Show my Epic name, ${esc(who)}</label>` : ''}
     <div class="lk-out" id="lk-out" hidden><input id="lk-url" readonly><button class="button" id="lk-copy">Copy</button></div>
-    <div class="lk-acts"><button class="button" id="lk-make">Create link</button></div>
+    <div class="lk-acts"><button class="button" id="lk-make">Copy link</button></div>
     <div class="lk-mine" id="lk-mine"></div>
   </div>`);
   const $ = (s) => card.querySelector(s);
@@ -134,15 +134,15 @@ function linkDialog({ kind, heading, note, who, nameTitle, plainTitle, card: car
   };
   paint();
   $('#lk-name')?.addEventListener('change', (e) => { showName = e.target.checked; paint(); });
-  const copy = async (u) => { try { await navigator.clipboard.writeText(u); toast('Link copied'); } catch { $('#lk-url')?.select(); } };
+  const copy = async (u, msg = 'Link copied') => { try { await navigator.clipboard.writeText(u); toast(msg); } catch { $('#lk-url')?.select(); } };
   $('#lk-make').onclick = async () => {
-    const b = $('#lk-make'); b.disabled = true; b.textContent = 'Creating…';
+    const b = $('#lk-make'); b.disabled = true; b.textContent = 'Copying…';
     let image; try { image = await cache[title()]; } catch { image = null; }
     const r = await window.fc.share.link({ kind, data: { ...dataFor(), name: showName ? who : null }, image });
     if (!card.isConnected) return;
-    if (!r?.url) { b.disabled = false; b.textContent = 'Create link'; toast(ERR[r?.error] || 'Couldn’t reach Polaris. Try again.'); return; }
+    if (!r?.url) { b.disabled = false; b.textContent = 'Copy link'; toast(ERR[r?.error] || 'Couldn’t reach Polaris. Try again.'); return; }
     $('#lk-out').hidden = false; $('#lk-url').value = r.url; $('.lk-acts').hidden = true; $('#lk-name')?.closest('label')?.setAttribute('hidden', '');
-    copy(r.url); mine();
+    copy(r.url, r.reused ? 'Link copied. It’s the same link as before, nothing changed since.' : 'Link copied'); mine();
   };
   $('#lk-copy').onclick = () => copy($('#lk-url').value);
   $('#lk-url').onclick = (e) => e.target.select();

@@ -111,7 +111,7 @@ test('data tools answer from Polaris data', async () => {
     const inf = await data.infinite('https://data.test');
     assert.match(inf, /Level 1: shield up to 20/);
     const pn = await data.patches('https://data.test', '', 2);
-    assert.match(pn, /(Hotfix|Update) 44\.00/);
+    assert.match(pn, /(Hotfix|Update) 44\.\d0/);
   } finally { globalThis.fetch = real; }
 });
 

@@ -3793,3 +3793,62 @@ body.fx-hold .sx-fxl .fl { animation-play-state: paused !important; }
 .ib-empty svg { width: 30px; height: 30px; margin-bottom: 4px; fill: none; stroke: var(--surface-3); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ib-empty b { font-size: 15px; }
 .ib-empty span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+
+/* ---------- item popout (lib/detail.js): the item on a live stage, everything worth knowing beside it ---------- */
+.dx-stage { isolation: isolate; }
+.dx-stage > .sx-fxc, .dx-stage > .sx-fxl { border-radius: 0; }
+.dx-stage.vis .sx-fxl .fl { animation-play-state: running; }
+.dx-stage .sx-fxl::after { animation: fl-sweep-once 1.5s .35s cubic-bezier(.45, 0, .25, 1) both; }
+.dx-stage::after { content: ""; position: absolute; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(85% 60% at 50% 46%, transparent 55%, rgba(4, 6, 12, .38) 100%), linear-gradient(to left, rgba(10, 13, 22, .45), transparent 22%); }
+.dx-rays { position: absolute; z-index: 1; left: 50%; top: 46%; width: 210%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: repeating-conic-gradient(from 0deg, rgba(255, 255, 255, .55) 0deg 4.5deg, transparent 4.5deg 15deg); -webkit-mask: radial-gradient(closest-side, #000 8%, rgba(0, 0, 0, .6) 34%, transparent 70%); mask: radial-gradient(closest-side, #000 8%, rgba(0, 0, 0, .6) 34%, transparent 70%); opacity: calc(.16 + var(--t, 0) * .055); mix-blend-mode: overlay; pointer-events: none; animation: dx-turn 150s linear infinite; }
+@keyframes dx-turn { to { transform: translate(-50%, -50%) rotate(360deg); } }
+body.fx-hold .dx-rays { animation-play-state: paused; }
+.dx-spot { position: absolute; z-index: 1; left: 50%; top: 46%; width: 120%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 255, 255, .22), color-mix(in srgb, var(--ac) 22%, transparent) 45%, transparent 72%); mix-blend-mode: screen; pointer-events: none; }
+.dx-floor { position: absolute; z-index: 1; left: 18%; right: 18%; bottom: 7%; height: 9%; border-radius: 50%; background: radial-gradient(closest-side, rgba(0, 0, 0, .5), transparent); filter: blur(4px); pointer-events: none; }
+.dx-stage .dx-art { position: relative; z-index: 2; filter: drop-shadow(0 18px 28px rgba(0, 0, 0, .45)); animation: dx-pop .55s cubic-bezier(.2, .8, .2, 1) both; }
+.dx-stage .no-img { position: relative; z-index: 2; }
+@keyframes dx-pop { from { opacity: 0; transform: translateY(14px) scale(.95); } to { opacity: 1; transform: none; } }
+
+.modal-r.dx { background: radial-gradient(120% 40% at 0% 0%, color-mix(in srgb, var(--ac) 14%, transparent), transparent 70%), var(--surface); }
+.dx .fn-detail > div { padding: 30px 32px 26px; }
+.dx-kind { padding-right: 44px; color: color-mix(in srgb, var(--rc) 75%, #fff); font: 15px fn, sans-serif; letter-spacing: .4px; text-shadow: 0 0 18px color-mix(in srgb, var(--rc) 45%, transparent); }
+.dx-name { margin: 4px 0 0; padding-right: 30px; font: 42px fn-title, sans-serif; line-height: .98; letter-spacing: .3px; text-transform: uppercase; text-wrap: balance; }
+.dx-desc { margin: 10px 0 0; max-width: 46ch; color: #b9bfd6; font-size: 15px; line-height: 1.5; }
+.dx-mine { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 14px; font-size: 13px; color: var(--muted); }
+.dx-mine b { color: #4ade80; font-weight: 600; }
+
+.dx-status { margin-top: 18px; }
+.dx-st-h { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--muted); font-size: 13.5px; }
+.dx-st-h b { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
+.dx-status.in .dx-st-h { color: #8ef0dc; }
+.dx-status.in .dx-st-h span { color: var(--muted); }
+.dx-dot { width: 8px; height: 8px; border-radius: 50%; background: #3fe3c5; box-shadow: 0 0 0 0 rgba(63, 227, 197, .6); animation: dx-live 2s ease-out infinite; }
+@keyframes dx-live { 70% { box-shadow: 0 0 0 7px rgba(63, 227, 197, 0); } 100% { box-shadow: 0 0 0 0 rgba(63, 227, 197, 0); } }
+.dx-price { display: flex; align-items: center; gap: 10px; margin-top: 4px; font: 34px fn, sans-serif; letter-spacing: .3px; }
+.dx-price img { width: 28px; height: 28px; }
+.dx-price s { color: var(--muted); font-size: 18px; }
+.dx-price em { color: var(--amber); font: 16px fn, sans-serif; font-style: normal; }
+.dx-big { margin-top: 2px; font: 24px fn, sans-serif; letter-spacing: .3px; }
+.dx-sub { margin-top: 2px; max-width: 52ch; color: var(--muted); font-size: 13.5px; }
+.dx-bundles { list-style: none; margin: 6px 0 0; padding: 0; color: var(--muted); font-size: 13.5px; line-height: 1.7; }
+.dx-bundles b { color: var(--text); font-weight: 600; }
+.dx-bundles img { width: 13px; height: 13px; vertical-align: -1px; }
+.dx-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; margin: 20px 0 18px; }
+.dx-act { display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; border: 0; background: none; color: #cfd5ea; font: 600 14px fn-normal, sans-serif; cursor: pointer; transition: color .15s; }
+.dx-act svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.dx-act:hover, .dx-act:focus-visible { color: color-mix(in srgb, var(--ac) 55%, #fff); }
+.dx-feats { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; margin: 0 0 16px; padding: 0; color: #dfe3f2; font-size: 13.5px; }
+.dx-feats li { display: inline-flex; align-items: center; gap: 7px; }
+.dx-feats li::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ac); box-shadow: 0 0 8px var(--ac); }
+.dx-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 24px; margin: 4px 0 0; }
+.dx-facts > div { min-width: 0; }
+.dx-facts dt { color: var(--muted); font-size: 12px; }
+.dx-facts dd { margin: 2px 0 0; font-size: 14px; overflow-wrap: anywhere; }
+.dx-facts .dx-id, .dx-facts .dx-wide { grid-column: 1 / -1; }
+.dx-id button { padding: 0; border: 0; background: none; color: var(--text); font: 13px ui-monospace, Consolas, monospace; cursor: copy; }
+.dx-id button:hover { color: var(--accent-2); }
+.dx .styles { margin-top: 18px; }
+.dx .hc { margin-top: 22px; padding: 0; background: none; box-shadow: none; border-radius: 0; }
+
+/* the Wrapped hint never sits on top of an open popout */
+body:has(#modal:not(.hidden)) #wr-pop { display: none; }

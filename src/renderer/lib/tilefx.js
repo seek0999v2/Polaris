@@ -126,13 +126,13 @@ function buildLayers(t, w, h, seed) {
   const fx = t.dataset.fx || 'plain', tier = +t.dataset.tier || 0;
   const [r, g, b] = (t.dataset.c || '').split(';')[0].split(',').map(Number);
   const light = .299 * r + .587 * g + .114 * b > 140;
-  const k = h / 240, cx = w / 2, cy = h * .38;
+  const k = h / 240, cx = w / 2, cy = h * (+t.dataset.cy || .38); // the item's centre (the item popout sets its own)
   const box = document.createElement('div'); box.className = 'sx-fxl'; box.setAttribute('aria-hidden', 'true');
   if (light) box.classList.add('lt');
   for (const L of layersFor(fx, tier, light)) {
     const el = document.createElement('i'); el.className = 'fl fl-' + L.type;
     const st = el.style; let host = box;
-    st.setProperty('--o', L.o); st.setProperty('--d', L.d + 's');
+    st.setProperty('--o', Math.min(.6, L.o * (+t.dataset.boost || 1))); st.setProperty('--d', L.d + 's'); // a big stage (the item popout) carries its look more strongly
     st.setProperty('--dl', -((seed * 7.31 + (L.dl || 0) / L.d) % 1) * L.d + 's'); // each tile at its own point in the loop
     if (L.dir === -1) st.animationDirection = 'reverse';
     if (L.type === 'spin' || L.type === 'breathe' || L.type === 'ripple' || L.type === 'flicker') {
@@ -215,5 +215,38 @@ export function tileFx(box, scroller) {
   const stop = () => { resets.delete(reset); near.disconnect(); vis.disconnect(); ro.disconnect(); for (const t of watched) detach(t); watched.clear(); };
   stop.sync = sync;
   stop.loseContext = () => send({ op: { lose: true } }); // for tests: the graphics card dropping the context
+  return stop;
+}
+
+// ---- the look an item gets, shared by the Shop's tiles and the item popout
+// series -> look; the rarity sets how rich it is (series items too: a legendary Lava item glows more than a rare one)
+const SERIES_FX = { CreatorCollabSeries: 'icon', MarvelSeries: 'marvel', DCUSeries: 'dc', ColumbusSeries: 'stars', PlatformSeries: 'gaming', CrewSeries: 'gold', GoldenSeries: 'gold', FrozenSeries: 'frozen', CUBESeries: 'dark', ShadowSeries: 'dark', SlurpSeries: 'slurp', LavaSeries: 'lava' };
+export function lookOf(item, tracks = false) {
+  if (tracks) return ['rays', 2];
+  const tier = { uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5, exotic: 5, transcendent: 5 }[String(item?.rarity?.backendValue || item?.rarity?.value || '').replace('EFortRarity::', '').toLowerCase()];
+  const k = SERIES_FX[item?.series?.backendValue]; if (k) return [k, tier || 3];
+  return tier ? ['rays', tier] : ['plain', 0];
+}
+// three gradient colours as "r,g,b;r,g,b;r,g,b": an offer's own shop colours when it has them, else the item's
+// series or rarity stops ("#rrggbb" x3, from lib/ui.js rarityStops)
+const rgbOf = (v) => { const x = String(v || '').replace('#', '').slice(0, 6); if (!/^[0-9a-f]{6}$/i.test(x)) return null; const n = parseInt(x, 16); return `${n >> 16},${(n >> 8) & 255},${n & 255}`; };
+export function colorsOf(entry, stops) {
+  const c = entry?.colors || {}; let a = rgbOf(c.color1), b = rgbOf(c.color2), d = rgbOf(c.color3);
+  if (!a || !d) [a, b, d] = (stops || []).map(rgbOf);
+  if (!a || !d) return '40,50,80;30,36,60;20,24,40';
+  if (!b || b === '0,0,0') b = d;
+  return `${a};${b};${d}`;
+}
+
+// One big stage (the item popout's picture side) with the same base and moving layers as a Shop tile. The element
+// carries data-fx, data-tier, data-c and optionally data-cy. Returns a stop function; it also lets go by itself once the
+// element leaves the page (the popout closing).
+export function fxStage(el) {
+  start();
+  if (failed) return () => {};
+  attach(el); el.classList.add('vis');
+  const ro = new ResizeObserver(() => resize(el, el.offsetWidth, el.offsetHeight)); ro.observe(el);
+  const iv = setInterval(() => { if (!el.isConnected) stop(); }, 1500);
+  function stop() { clearInterval(iv); ro.disconnect(); detach(el); }
   return stop;
 }

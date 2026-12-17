@@ -275,7 +275,7 @@ export function openModal(html) {
   modal.scrollTop = 0;
   return modalCard;
 }
-export function closeModal() { modal.classList.add('hidden'); modalCard.innerHTML = ''; }
+export function closeModal() { modal.classList.add('hidden'); modalCard.innerHTML = ''; if (window.__web && /^#i\//.test(location.hash)) { history.replaceState(null, '', location.pathname + location.search + (window.__hashBeforeItem || '')); window.__hashBeforeItem = ''; } }
 modal.addEventListener('click', (e) => { if (e.target === modal || e.target === modalCard) closeModal(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
 
@@ -303,8 +303,20 @@ updateWishlistCount();
 
 // a share link opens on the website as #l/<id> (a locker, shown in Cosmetics) or #sp/<id> (sprites); polaris.fm/l/<id>
 // sends people here (lib/links.js)
+// an item link (polaris.fm/i/<id> -> #i/<id>) opens the shop with that item's popout on top
+const itemLinked = () => {
+  const m = /^#i\/([A-Za-z0-9_\-.%]{2,120})$/.exec(location.hash); if (!m) return false;
+  let id = ''; try { id = decodeURIComponent(m[1]).toLowerCase(); } catch { return false; }
+  navigate('shop');
+  Promise.all([import('./lib/api.js'), import('./lib/detail.js')]).then(async ([{ loadCosmetics }, { showCosmetic }]) => {
+    const it = (await loadCosmetics()).find((c) => String(c.id).toLowerCase() === id);
+    if (it) showCosmetic(it); else toast('That item isn’t in Fortnite’s cosmetics list.');
+  }).catch(() => {});
+  return true;
+};
 const linked = () => { const m = /^#(l|sp)\/([A-Za-z0-9]{8})$/.exec(location.hash); if (!m) return false; closeModal(); const page = m[1] === 'l' ? 'cosmetics' : 'sprites'; window.__viewLink = { page, id: m[2] }; navigate(page); return true; };
-if (!linked()) navigate('shop');
+if (!linked() && !itemLinked()) navigate('shop');
+window.addEventListener('hashchange', () => { linked() || itemLinked(); });
 watchConnection(() => { if (page.querySelector('.ll-offline')) navigate(current); });
 
 // first run: a short tour, once

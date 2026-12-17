@@ -91,9 +91,17 @@ export function readCard(image: unknown): Uint8Array | string {
   return 'bad_image';
 }
 
-export async function create(kv: KV, owner: string, kind: unknown, data: unknown, image: unknown, now = Date.now()): Promise<{ id: string; del: string } | { error: string }> {
+export async function create(kv: KV, owner: string, kind: unknown, data: unknown, image: unknown, now = Date.now()): Promise<{ id: string; del: string | null; reused?: boolean } | { error: string }> {
   const share = readShare(kind, data); if (typeof share === 'string') return { error: share };
   const card = readCard(image); if (typeof card === 'string') return { error: card };
+  // the same thing shared again (same items, same name shown) gets the link it already has, not a new one: links don't pile
+  // up, and the one already pasted around stays the one people see. Only the account that made it gets its delete key.
+  const { created: _c, ...content } = share as any;
+  const ckey = 'shc:' + await sha(JSON.stringify(content));
+  const prev = await kv.get(ckey);
+  if (prev) {
+    try { const p = JSON.parse(prev); if (ID.test(p.id) && await kv.get('sh:' + p.id)) return { id: p.id, del: p.owner === await sha(owner) ? p.del : null, reused: true }; } catch { /* make a new one */ }
+  }
   const day = new Date(now).toISOString().slice(0, 10), ck = `shn:${owner}:${day}`;
   const n = Number(await kv.get(ck)) || 0;
   if (n >= DAILY) return { error: 'too_many' };
@@ -103,6 +111,7 @@ export async function create(kv: KV, owner: string, kind: unknown, data: unknown
   await kv.put('sh:' + id, JSON.stringify({ ...share, del: await sha(del) }), { expirationTtl: TTL });
   await kv.put('shi:' + id, card, { expirationTtl: TTL });
   await kv.put(ck, String(n + 1), { expirationTtl: 2 * 86400 });
+  await kv.put(ckey, JSON.stringify({ id, del, owner: await sha(owner) }), { expirationTtl: TTL });
   return { id, del };
 }
 export async function read(kv: KV, id: string): Promise<LockerShare | SpritesShare | null> {
@@ -115,6 +124,7 @@ export async function remove(kv: KV, id: unknown, del: unknown): Promise<boolean
   if (typeof id !== 'string' || !ID.test(id) || typeof del !== 'string' || del.length !== 24) return false;
   const raw = await kv.get('sh:' + id); if (!raw) return true; // already gone
   if (JSON.parse(raw).del !== await sha(del)) return false;
-  await kv.delete('sh:' + id); await kv.delete('shi:' + id);
+  const { del: _d, created: _c, ...content } = JSON.parse(raw);
+  await kv.delete('sh:' + id); await kv.delete('shi:' + id); await kv.delete('shc:' + await sha(JSON.stringify(content)));
   return true;
 }

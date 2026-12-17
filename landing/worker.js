@@ -86,6 +86,45 @@ async function shared(req, id) {
   return new Response(req.method === 'HEAD' ? null : sharePage(id, s), { status: s ? 200 : 404, headers });
 }
 
+// /i/<cosmetic id>: one link per item, the same for everyone (nothing is stored per share). The preview shows the item, its
+// rarity, type and set and when it was last in the Item Shop; people who open it land on fortnite.polaris.fm with the item
+// open. Item data comes from fortnite-api.com, cached a few hours.
+const cap = (t) => String(t || '').toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+export function itemPage(id, c) {
+  const site = `https://fortnite.polaris.fm/#i/${encodeURIComponent(id)}`, self = `https://polaris.fm/i/${encodeURIComponent(id)}`;
+  let title, desc, img = null;
+  if (c) {
+    const kind = [cap(c.series?.value || c.rarity?.displayValue), c.type?.displayValue].filter(Boolean).join(' ');
+    const hist = (c.shopHistory || []).map((d) => String(d).slice(0, 10)).sort();
+    const last = hist.at(-1), today = new Date().toISOString().slice(0, 10);
+    const shop = !hist.length ? 'Never in the Item Shop.' : last === today ? 'In the Item Shop today.' : `Last in the Item Shop ${new Date(last + 'T12:00:00Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, ${n(new Set(hist).size)} day${hist.length === 1 ? '' : 's'} in all.`;
+    title = `${c.name} · ${kind}`;
+    desc = [c.set?.value ? `From the ${c.set.value} set.` : '', c.introduction?.chapter ? `Chapter ${c.introduction.chapter}, Season ${c.introduction.season}.` : '', shop].filter(Boolean).join(' ');
+    img = c.images?.featured || c.images?.icon || c.images?.smallIcon || null;
+  } else { title = 'Fortnite item not found'; desc = 'Polaris shows the Fortnite shop, every cosmetic, your locker, the map and more.'; }
+  const tags = [
+    ['name', 'description', desc], ['property', 'og:type', 'website'], ['property', 'og:site_name', 'Polaris'], ['property', 'og:title', title], ['property', 'og:description', desc], ['property', 'og:url', self],
+    ...(img ? [['property', 'og:image', img], ['property', 'og:image:secure_url', img], ['property', 'og:image:alt', c.name]] : []),
+    ['name', 'twitter:card', 'summary'], ['name', 'twitter:title', title], ['name', 'twitter:description', desc], ...(img ? [['name', 'twitter:image', img], ['name', 'twitter:image:alt', c.name]] : []),
+    ['name', 'theme-color', '#' + String(c?.series?.colors?.[0] || 'ffd23f').slice(0, 6)],
+  ].map(([k, a, v]) => `<meta ${k}="${a}" content="${attr(v)}">`).join('\n');
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${attr(title)}</title>
+${tags}
+<link rel="canonical" href="${self}">
+${c ? `<meta http-equiv="refresh" content="0; url=${attr(site)}">` : ''}
+<style>html{background:#0b0e17;color:#eef0fb;font:17px/1.5 system-ui,sans-serif}body{display:grid;place-items:center;min-height:100vh;margin:0}a{color:#ffd23f}</style>
+</head><body><p>${c ? `Opening <a href="${attr(site)}">${attr(c.name)}</a>…` : `${attr(title)}. <a href="https://fortnite.polaris.fm/">Open Polaris</a>`}</p></body></html>`;
+}
+async function item(req, id) {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } });
+  let c = null;
+  try { const r = await fetch(`https://fortnite-api.com/v2/cosmetics/br/${encodeURIComponent(id)}?responseFlags=7`, { cf: { cacheEverything: true, cacheTtl: 21600 } }); if (r.ok) c = (await r.json()).data || null; } catch { /* shown as not found */ }
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=3600', ...SECURITY, 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'strict-origin-when-cross-origin' };
+  return new Response(req.method === 'HEAD' ? null : itemPage(id, c), { status: c ? 200 : 404, headers });
+}
+
 export default {
   fetch(req, env) {
     const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/';
@@ -93,6 +132,8 @@ export default {
     if (path === '/latest') return newest(req);
     const l = /^\/l\/([A-Za-z0-9]{8})$/.exec(path);
     if (l) return shared(req, l[1]);
+    const it = /^\/i\/([A-Za-z0-9_\-.]{2,96})$/i.exec(decodeURIComponent(path));
+    if (it) return item(req, it[1].toLowerCase());
     const m = /^\/download\/(v\d+\.\d+\.\d+)$/.exec(path);
     if (m) return installer(req, m[1]);
     const f = FILES[new URL(req.url).pathname];
