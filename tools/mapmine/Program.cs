@@ -71,6 +71,13 @@ try { provider.PostMount(); } catch (Exception e) { Console.Error.WriteLine("pos
 Console.Error.WriteLine($"mounted: {provider.MountedVfs.Count}  unloaded(encrypted/unknown key): {provider.UnloadedVfs.Count}  in {startedAt.ElapsedMilliseconds} ms");
 foreach (var u in provider.UnloadedVfs) Console.Error.WriteLine($"  unloaded: {u.Name}  guid={u.EncryptionKeyGuid}  files={u.FileCount}");
 Console.Error.WriteLine($"files: {provider.Files.Count}");
+if (Environment.GetEnvironmentVariable("MM_MEMSTAT") == "1") {
+    var me = Process.GetCurrentProcess(); var before = me.PrivateMemorySize64;
+    GC.Collect(2, GCCollectionMode.Aggressive, true, true); GC.WaitForPendingFinalizers(); me.Refresh();
+    Console.Error.WriteLine($"memstat: private {before / 1048576} MB -> {me.PrivateMemorySize64 / 1048576} MB after GC, managed heap {GC.GetTotalMemory(false) / 1048576} MB, ws {me.WorkingSet64 / 1048576} MB");
+    foreach (var g in provider.MountedVfs.OrderByDescending(v => v.FileCount).Take(12)) Console.Error.WriteLine($"memstat: {g.FileCount,9} files  {g.Name}");
+    Console.Error.WriteLine($"memstat: {provider.MountedVfs.Count} containers, ondemand={provider.MountedVfs.Count(v => v.Name.Contains("ondemand", StringComparison.OrdinalIgnoreCase))}");
+}
 // MM_THREADS caps the threads (Polaris's Ask uses 2, so a running game keeps the CPU)
 var par = new ParallelOptions { MaxDegreeOfParallelism = int.TryParse(Environment.GetEnvironmentVariable("MM_THREADS"), out var mmt) && mmt > 0 ? mmt : Math.Max(2, Environment.ProcessorCount - 1) };
 
@@ -270,31 +277,53 @@ int RunMode(string[] a, TextWriter o) {
     int done = 0, actors = 0, noloc = 0; var classHist = new Dictionary<string, int>();
     var wlock = new object();
     var jsonOpts = new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+    // MM_CELL_CACHE: a file of what each cell held last time, keyed by a hash of the cell's raw bytes (plus MM_CELL_SALT:
+    // the mappings and exporter version). A patch changes a few hundred of the ~3,400 cells; only those are parsed again.
+    // Hashing the stored bytes costs a fraction of parsing them, so an unchanged island reads in seconds.
+    var cachePath = Environment.GetEnvironmentVariable("MM_CELL_CACHE"); var salt = Environment.GetEnvironmentVariable("MM_CELL_SALT") ?? "";
+    var cache = new Dictionary<string, CellResult>(StringComparer.Ordinal);
+    if (!string.IsNullOrEmpty(cachePath) && File.Exists(cachePath))
+        foreach (var cl in File.ReadLines(cachePath)) { try { var c = JsonSerializer.Deserialize<CellResult>(cl); if (c?.p != null) cache[c.p] = c; } catch { } }
+    var fresh = new System.Collections.Concurrent.ConcurrentBag<CellResult>(); int reused = 0;
     // cells load in parallel; each cell's lines are written together so the file stays grouped per map
     Parallel.ForEach(targets, par, kv => {
         var (path, file) = (kv.Key, kv.Value);
         var lines = new List<string>(); var hist = new Dictionary<string, int>(); int myActors = 0, myNoloc = 0;
-        try {
+        string? key = null;
+        if (cachePath != null) { try { key = salt + "|" + Convert.ToHexString(System.Security.Cryptography.SHA1.HashData(file.Read())); } catch { } }
+        if (key != null && cache.TryGetValue(path, out var hit) && hit.k == key) {
+            lines = hit.lines; hist = hit.hist; myActors = hit.a; myNoloc = hit.nl; Interlocked.Increment(ref reused);
+        } else try {
+            // Only what Polaris uses: the actors on the level and their components. The export map says what each object
+            // is without reading it, so island geometry (HLOD meshes, foliage, landscape: most of a cell's bytes, and the
+            // part a new build is most likely to change in ways the reader misunderstands) is never parsed at all.
             var pkg = provider.LoadPackage(file);
-            var exports = pkg.GetExports().ToList();
-            var byOuter = new Dictionary<string, List<UObject>>();
-            foreach (var e in exports) { var on = e.Outer?.Name.Text; if (on == null) continue; if (!byOuter.TryGetValue(on, out var l)) byOuter[on] = l = new List<UObject>(); l.Add(e); }
-            foreach (var exp in exports) {
-                if (exp.Outer?.Name.Text != "PersistentLevel") continue;
-                if (exp.ExportType is "Level" or "Model" or "FortWorldSettings" or "WorldPartitionMiniMap" or "WorldDataLayers" or "LevelInstanceEditorInstanceActor") continue;
+            var lazy = pkg.ExportsLazy; var n = lazy.Length;
+            var names = new string?[n]; var outers = new string?[n]; var classes = new string?[n];
+            for (var i = 0; i < n; i++) { try { var r = pkg.ResolvePackageIndex(new FPackageIndex(pkg, i + 1)); names[i] = r?.Name.Text; outers[i] = r?.Outer?.Name.Text; classes[i] = r?.Class?.Name.Text; } catch { } }
+            UObject? Get(int i) { try { return lazy[i]?.Value; } catch { return null; } }
+            var byOuter = new Dictionary<string, List<int>>();
+            // an actor's components only: actors also own the meshes generated for them, which are never needed here
+            for (var i = 0; i < n; i++) { var on = outers[i]; if (on == null || on == "PersistentLevel" || classes[i]?.EndsWith("Component") != true) continue; if (!byOuter.TryGetValue(on, out var l)) byOuter[on] = l = new List<int>(); l.Add(i); }
+            for (var ai = 0; ai < n; ai++) {
+                if (outers[ai] != "PersistentLevel") continue;
+                var ec = classes[ai] ?? "";
+                if (ec is "Level" or "Model" or "FortWorldSettings" or "WorldPartitionMiniMap" or "WorldDataLayers" or "LevelInstanceEditorInstanceActor" or "InstancedFoliageActor" or "MeshPartition" || ec.Contains("HLOD") || ec.StartsWith("Landscape")) continue;
+                var exp = Get(ai); if (exp == null) continue;
                 FVector? loc = null; string how = "root";
                 UObject? rootObj = null; try { rootObj = exp.GetOrDefault<FPackageIndex?>("RootComponent")?.Load(); } catch { }
                 if (rootObj != null) loc = rootObj.GetOrDefault<FVector?>("RelativeLocation");
-                byOuter.TryGetValue(exp.Name, out var comps);
+                byOuter.TryGetValue(names[ai] ?? exp.Name, out var compIdx);
+                var comps = compIdx?.Select(Get).Where(c => c != null).Cast<UObject>().ToList();
                 if (loc == null && comps != null) foreach (var c in comps) { var l = c.GetOrDefault<FVector?>("RelativeLocation"); if (l != null) { loc = l; how = "comp:" + c.Name; break; } }
                 FVector? end = null; string? label = null; string? tags = null; Dictionary<string, double[]>? vecs = null;
                 foreach (var pr in exp.Properties) {
-                    var n = pr.Name.Text;
+                    var pn = pr.Name.Text;
                     if (pr.Tag is TextProperty tp) { label ??= tp.Value?.Text; }
                     else if (pr.Tag is StructProperty sp) {
                         if (sp.Value?.StructType is FGameplayTagContainer gtc) tags = string.Join(",", gtc.GameplayTags.Select(t => t.TagName.Text));
-                        else if (sp.Value?.StructType is FVector v) { if (n.EndsWith("EndLocation") && n.StartsWith("Initial")) end = v; else if (loc == null && n.Contains("Location")) { loc = v; how = "prop:" + n; }
-                            if (n.Contains("Location")) { vecs ??= new Dictionary<string, double[]>(); vecs[n] = new double[] { v.X, v.Y, v.Z }; } }
+                        else if (sp.Value?.StructType is FVector v) { if (pn.EndsWith("EndLocation") && pn.StartsWith("Initial")) end = v; else if (loc == null && pn.Contains("Location")) { loc = v; how = "prop:" + pn; }
+                            if (pn.Contains("Location")) { vecs ??= new Dictionary<string, double[]>(); vecs[pn] = new double[] { v.X, v.Y, v.Z }; } }
                     }
                 }
                 if (comps != null) foreach (var c in comps) { if (label != null) break; foreach (var pr in c.Properties) if (pr.Tag is TextProperty tp2 && pr.Name.Text == "PlayerFacingName") { label = tp2.Value?.Text; break; } }
@@ -304,7 +333,9 @@ int RunMode(string[] a, TextWriter o) {
                 lines.Add(JsonSerializer.Serialize(new { cls, name = exp.Name, path, x = loc?.X, y = loc?.Y, z = loc?.Z, how, ex = end?.X, ey = end?.Y, ez = end?.Z, label, tags, vecs }, jsonOpts));
                 myActors++;
             }
-        } catch (Exception e) { lock (wlock) Console.Error.WriteLine($"skip {path}: {e.Message.Split('\n')[0]}"); }
+            if (key != null) fresh.Add(new CellResult { p = path, k = key, lines = lines, hist = hist, a = myActors, nl = myNoloc });
+        } catch (Exception e) { lock (wlock) Console.Error.WriteLine(Environment.GetEnvironmentVariable("MM_TRACE") == "1" ? $"skip {path}: {e}" : $"skip {path}: {e.Message.Split('\n')[0]}"); }
+        if (key != null && cache.TryGetValue(path, out var kept) && kept.k == key) fresh.Add(kept);
         lock (wlock) {
             foreach (var l in lines) w.WriteLine(l);
             foreach (var kv2 in hist) classHist[kv2.Key] = classHist.GetValueOrDefault(kv2.Key) + kv2.Value;
@@ -312,7 +343,14 @@ int RunMode(string[] a, TextWriter o) {
             if (++done % 200 == 0) Console.Error.WriteLine($"{done}/{targets.Count} maps, {actors} actors ({noloc} without location)");
         }
     });
-    Console.Error.WriteLine($"done: {done} maps, {actors} actors ({noloc} without location)");
+    Console.Error.WriteLine($"done: {done} maps, {actors} actors ({noloc} without location), {reused} cells unchanged since the last read");
+    if (!string.IsNullOrEmpty(cachePath)) {
+        using (var cw = new StreamWriter(cachePath + ".tmp", false, new UTF8Encoding(false))) foreach (var c in fresh) cw.WriteLine(JsonSerializer.Serialize(c));
+        File.Move(cachePath + ".tmp", cachePath, true);
+    }
     foreach (var kv in classHist.OrderByDescending(k => k.Value).Take(150)) o.WriteLine($"{kv.Value,7}  {kv.Key}");
     return 0;
 }
+
+// one cell of the island as the extract step left it (MM_CELL_CACHE)
+class CellResult { public string? p { get; set; } public string? k { get; set; } public List<string> lines { get; set; } = new(); public Dictionary<string, int> hist { get; set; } = new(); public int a { get; set; } public int nl { get; set; } }

@@ -161,6 +161,7 @@ async function uninstall(win, opts) {
   await reg(['delete', KEY, '/f']);
   if (!TEST) {
     await reg(['delete', 'HKCU\\Software\\Classes\\polaris', '/f']); try { app.removeAsDefaultProtocolClient('polaris'); } catch { /* fine */ }
+    await reg(['delete', 'HKCU\\Software\\Classes\\polaris-fortnite', '/f']); // the notification links (main.cjs registerLink)
     await reg(['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', '/v', 'Polaris', '/f']);
     await reg(['delete', 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run', '/v', 'Polaris', '/f']);
   }

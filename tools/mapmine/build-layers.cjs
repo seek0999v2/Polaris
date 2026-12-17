@@ -87,7 +87,8 @@ const CATS = [
 // Things the game places in files that have no public key, so no layer can be built for them.
 const MISSING = ['Off-road tires'];
 
-const build = fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '';
+// the installed build (the pipeline knows it); the keys' build can lag a patch by hours
+const build = process.env.POLARIS_BUILD || (fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '');
 const byCls = new Map(), byTag = new Map();
 for (const c of CATS.flatMap(g => g[2])) { for (const k of c.cls || []) byCls.set(k, c); if (c.tag) byTag.set(c.tag, c); }
 const pts = new Map(CATS.flatMap(g => g[2]).map(c => [c.key, []]));

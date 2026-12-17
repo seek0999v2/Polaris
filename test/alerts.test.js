@@ -85,3 +85,15 @@ test('leaving alerts do not claim missing variants for someone who never tracked
   const ev = A.spriteEvents(data, {}).find((e) => e.kind === 'sprites.leaving');
   assert.ok(ev); assert.doesNotMatch(ev.body, /missing/); assert.match(ev.body, /back in the vault in 24 hours/);
 });
+
+test('every alert reaches the inbox, and held ones summarise into it', async () => {
+  const { createAlerts } = require('../src/main/alerts.cjs');
+  const store = { alerts: { hold: 'game' } }, shown = [], logged = [];
+  const a = createAlerts({ get: (k, d) => (k in store ? store[k] : d), set: (k, v) => { store[k] = v; }, show: (t, b, nav) => shown.push({ t, nav }), held: async () => 'game', onLog: (x) => logged.push(x) });
+  for (let i = 0; i < 3; i++) await a.send('game.build', `t${i}`, 'b', 'updates');
+  assert.equal(shown.length, 0); assert.equal(a.history().length, 3); assert.equal(logged.length, 3);
+  store.alerts = { hold: 'never' };
+  await a.flush();
+  assert.equal(shown.length, 1); assert.equal(shown[0].nav, 'inbox');
+  assert.ok(a.history().every((x) => !x.held && x.late));
+});

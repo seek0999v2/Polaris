@@ -5,7 +5,8 @@
 // sprite-tables.json = Ch8S1 DT_ExtractionPoints, GameData, ScalablePerks.   Icons come from tools/mapmine/icons-raw/sprites (mapmine tex mode).
 const fs = require('fs'), path = require('path');
 const [,, esdFile, seasonFile, boonFile, tableFile, aesPath = 'tools/mapmine/aes.json'] = process.argv;
-const build = fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '';
+// the installed build (the pipeline knows it); the keys' build can lag a patch by hours
+const build = process.env.POLARIS_BUILD || (fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '');
 const sections = (f) => fs.readFileSync(f, 'utf8').split(/^## /m).slice(1).map(s => { const h = s.split('\n')[0].trim(); let j = null; try { j = JSON.parse(s.slice(s.indexOf('\n') + 1)); } catch { } return { path: h, name: h.split('/').pop().replace('.uasset', ''), j }; }).filter(s => s.j);
 const rowsOf = (sec) => (sec.j.find(e => e.Rows) || {}).Rows || {};
 const txt = (t) => t ? (t.SourceString || t.LocalizedString || t.CultureInvariantString || '') : '';
@@ -23,6 +24,10 @@ const ROTATIONS = {
   Ch8S1_Sprites_SeasonStartEnd: { label: 'All season', from: '2026-11-29', until: null, order: 0 },
   Ch8S1_Sprites_Rotating00: { label: 'Unvault drop 1', from: '2026-12-05', until: '2027-01-08', order: 1 },
   Ch8S1_Sprites_Rotating01: { label: 'Unvault drop 2', from: '2026-12-12', until: '2027-01-08', order: 2 },
+  // Winterfest's seasonal sprites (Pepp, Chiri, Snowbud, Glitch), new in v44.10 with drop 2; the end date isn't announced
+  Ch8S1_Sprites_Seasonal00: { label: 'Winterfest', from: '2026-12-17', until: null, order: 2.5 },
+  // the Frozen variants of the Chapter 8 sprites: a Winterfest rotation of their own, no date yet (not obtainable until it has one)
+  Ch8S1_Sprites_Seasonal01: { label: 'Frozen variants', from: null, until: null, order: 2.6 },
   Ch8S1_Sprites_Rotating02: { label: 'Unvault drop 3', from: '2027-01-08', until: null, order: 3 },
   Ch8S1_Sprites_Rotating03: { label: 'Unvault drop 4', from: null, until: null, order: 4 },
   Ch8S1_Sprites_Rotating04: { label: 'Unvault drop 5', from: null, until: null, order: 5 },

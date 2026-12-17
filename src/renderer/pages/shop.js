@@ -282,6 +282,8 @@ export async function renderShop(root) {
   let lastUnits = 0; const ro = new ResizeObserver(() => { const u = unitsFor(box.clientWidth); if (u !== lastUnits) { lastUnits = u; draw(); } }); ro.observe(box);
   lastUnits = unitsFor(box.clientWidth || 1200);
   draw();
+  // a notification about the shop opens on its filter: 'wl' (your wishlist is in) or 'back' (long-lost returns)
+  if (window.__navArg && test[window.__navArg]) { const f = window.__navArg; window.__navArg = null; setFilter(f); requestAnimationFrame(() => root.querySelector('#sx-bar')?.scrollIntoView({ block: 'start' })); }
 
   function openShareShop() {
     const badges = (e) => badgeOf.get(e.offerId) || [];

@@ -10,12 +10,16 @@ const { spawn } = require('node:child_process');
 const AES_URL = 'https://fortnite-api.com/v2/aes';
 // Type mappings for the installed build, tried in order. Each source answers [{url, fileName, version, uploaded}].
 const MAPPINGS_SOURCES = [
-  async () => (await fetchJson('https://fortnitecentral.com/api/v1/mappings', 8000)).map(m => ({ url: m.url, fileName: m.fileName, version: m.meta?.version || '', uploaded: m.uploaded })),
+  async () => (await fetchJson('https://fortnitecentral.com/api/v1/mappings', 4000)).map(m => ({ url: m.url, fileName: m.fileName, version: m.meta?.version || '', uploaded: m.uploaded })),
 ];
 // Floors below which a step's output is not believed: a half-mounted game or a changed asset layout must not replace good data
 const SANITY = { map: (m) => m.groups.reduce((n, g) => n + g.cats.reduce((k, c) => k + c.count, 0), 0) >= 800 && m.groups.reduce((n, g) => n + g.cats.length, 0) >= 15, sprites: (s) => s.counts.sprites >= 30 && s.counts.variants >= 60, infinite: (i) => (i.weapons || []).length >= 5 && (i.levels || []).length >= 5, updates: (u) => Array.isArray(u.entries) };
 const UA = 'PolarisFortnite/0.2';
-const IAS_HOST = process.env.POLARIS_IAS || 'https://download.epicgames.com'; // older seasons' sprite tables live in on-demand containers; 'off' skips them (fast, incomplete)
+// Epic's on-demand containers (IAS): each one lists the same files as its local twin, so mounting them doubles the reader's
+// file index (3.4M entries, 2.3 GB, instead of 1.7M and 1.2 GB) and costs a ~500 MB download the first time. On v44.10
+// every output is identical without them, so a run reads the local files only and falls back to on-demand for the steps
+// that fail (a later update may move something Polaris needs to on-demand only). POLARIS_IAS=<url>|off forces one way.
+const IAS_URL = 'https://download.epicgames.com';
 // one search over the game files feeds every builder; the hits are sorted into groups below
 const FIND_RE = '(/ESD_[^/]+\\.uasset$|DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|DT_SpriteReleaseCalendar|/LET_Sprites_|SpriteLibrary_LootPackages|DT_ExtractionPoints|DT_SpriteBoons_ScalablePerks_GameData|SpriteLibrary_GameData_|/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates|SpriteChest_Variants/.*StreamingObject_|DT_UI_BrightCalm|DT_BrightCalm_|BrightCalmGameData|BrightCalmChampionRewards|TacOvershieldGameData_BrightCalm|BrightCalmUIGameData|LegendaryPOIGameData|LegendaryPOITagsTable|InfinitePOITags_Staggered_Table|ST_UI_BrightCalm_Gameplay|StrTable_BrightCalm_InfiniteWeapons|MapLegendEntries_WorldModifiers|TurtlePecanRangedWeapons|/Athena/Items/Weapons/AthenaRangedWeapons\\.uasset$|TurtlePecanExoticGameplay/.*/(WID|AGID)_[^/]+\\.uasset$)';
 const GROUPS = {
@@ -100,9 +104,24 @@ const parseSection = (t) => { try { return JSON.parse(t); } catch { return null;
 
 /** @param {object} o  game, out, work, mm, scripts, bundled, node:{exec,args,env}, usmapFallback, steps, log, progress, signal, ems, appVersion */
 async function run(o) {
-  try { return await runInner(o); } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); try { o.__closeBatch?.(); } catch { /* gone */ } try { o.__stopNice?.(); } catch { /* gone */ } }
+  try {
+    const forced = process.env.POLARIS_IAS;
+    const first = await runInner(o, forced || 'off');
+    const failed = Object.entries(first.steps || {}).filter(([, st]) => !st.ok).map(([k]) => k);
+    if (forced || !failed.length || o.signal?.aborted) return first;
+    (o.log || (() => {}))(`retrying ${failed.join(', ')} with Epic's on-demand files`);
+    // remembered for Polaris's Ask, which then reads with on-demand too (src/main/gamefiles.cjs)
+    await fsp.writeFile(path.join(o.work, 'ias-needed'), failed.join(',')).catch(() => {});
+    try { o.__closeBatch?.(); } catch { /* gone */ } try { o.__stopNice?.(); } catch { /* gone */ }
+    const steps0 = o.steps; o.steps = failed;
+    let second; try { second = await runInner(o, IAS_URL); } finally { o.steps = steps0; }
+    if (Object.values(second.steps || {}).some((st) => !st.ok)) { /* on-demand didn't help either: the marker stays, harmless */ }
+    const merged = { ...second, steps: { ...first.steps, ...second.steps }, seconds: (first.seconds || 0) + (second.seconds || 0), onDemand: failed };
+    await fsp.writeFile(path.join(o.out, 'manifest.json'), JSON.stringify(merged, null, 2));
+    return merged;
+  } finally { o.signal?.removeEventListener('abort', o.__onAbort || (() => {})); try { o.__closeBatch?.(); } catch { /* gone */ } try { o.__stopNice?.(); } catch { /* gone */ } }
 }
-async function runInner(o) {
+async function runInner(o, IAS_HOST) {
   const t0 = Date.now();
   const log = o.log || (() => {});
   const progress = o.progress || (() => {});
@@ -112,7 +131,8 @@ async function runInner(o) {
   if (!fs.existsSync(path.join(paks, 'pakchunk0-WindowsClient.utoc'))) throw new Error('GAME_NOT_FOUND');
   if (!fs.existsSync(o.mm)) throw new Error('EXPORTER_MISSING');
   const W = (...p) => path.join(o.work, ...p), O = (...p) => path.join(o.out, ...p), B = (...p) => o.bundled ? path.join(o.bundled, ...p) : null;
-  for (const d of [o.work, W('dump'), W('icons', 'sprites'), W('icons', 'infinite'), W('ias'), o.out]) await fsp.mkdir(d, { recursive: true });
+  for (const d of [o.work, W('dump'), W('icons', 'sprites'), W('icons', 'infinite'), o.out]) await fsp.mkdir(d, { recursive: true });
+  if (IAS_HOST === 'off') await fsp.rm(W('ias-needed'), { force: true }).catch(() => {}); // a local-only run that works clears it
   const manifest = { started: new Date(t0).toISOString(), game: o.game, steps: {}, build: null, format: o.format ?? null };
   const STEP_DIR = { map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates', quests: 'quests' };
   const stepFail = (name, e) => { manifest.steps[name] = { ok: false, error: String(e && e.message || e).slice(0, 400) }; log(`[${name}] FAILED ${e && e.stack || e}`); try { fs.rmSync(O(STEP_DIR[name]), { recursive: true, force: true }); } catch { /* fine */ } };
@@ -136,10 +156,15 @@ async function runInner(o) {
   o.__stopNice = () => clearInterval(reNice);
   function closeBatch() { const b = batch; batch = null; if (!b) return; try { b.p.stdin.write('exit\n'); } catch { /* gone */ } setTimeout(() => { try { b.p.kill(); } catch { /* gone */ } }, 1500); }
   o.__closeBatch = closeBatch;
+  // The reader's memory ceiling: 35% of this PC's RAM, kept between 2 and 8 GB. The .NET heap stops there instead of
+  // growing into whatever is free (it used to take 50+ GB on a 64 GB PC), and anything that tries to go past it, such as
+  // a game file the reader misunderstands, fails on its own while the rest of the read carries on.
+  const heapCap = () => Math.round(Math.min(8 * 2 ** 30, Math.max(2 * 2 ** 30, os.totalmem() * 0.35)));
+  const threads = () => String(gentle() ? 2 : Math.max(2, Math.min(8, os.cpus().length - 1)));
   function ensureBatch() {
     if (batch) return batch.ready.then(() => batch);
     checkAbort();
-    const p = spawn(o.mm, ['batch', paks, usmapFile, aesFile], { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_HOST, IAS_CACHE: W('ias'), FIND_MAX: '50000', ...(gentle() ? { MM_THREADS: '2' } : {}) } });
+    const p = spawn(o.mm, ['batch', paks, usmapFile, aesFile], { cwd: path.dirname(o.mm), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, UE_GAME: 'GAME_UE6_0', IAS_HOST, IAS_CACHE: W('ias'), FIND_MAX: '50000', MM_THREADS: threads(), DOTNET_GCHeapHardLimit: '0x' + heapCap().toString(16), DOTNET_GCConserveMemory: '5' } });
     child = p; nice(p);
     const b = batch = { p, pending: new Map(), next: 1, label: 'mount', ready: null };
     b.ready = new Promise((resolve, reject) => { b.readyResolve = resolve; b.readyReject = reject; });
@@ -159,7 +184,7 @@ async function runInner(o) {
     await fsp.mkdir(path.dirname(out), { recursive: true });
     b.label = label;
     const t1 = Date.now();
-    const res = await new Promise((resolve) => { b.pending.set(id, resolve); b.p.stdin.write(JSON.stringify({ id, args: [mode, ...extra], out, env: { MM_THREADS: gentle() ? '2' : null, ...env } }) + '\n'); });
+    const res = await new Promise((resolve) => { b.pending.set(id, resolve); b.p.stdin.write(JSON.stringify({ id, args: [mode, ...extra], out, env: { MM_THREADS: threads(), ...env } }) + '\n'); });
     if (aborted || o.signal?.aborted) throw new Error('CANCELLED');
     if (!res.ok) throw new Error(`mapmine ${mode} failed: ${res.error || ('exit ' + res.code)} | ${errTail.slice(-3).join(' | ')}`);
     log(`[${label}] ${((res.ms ?? Date.now() - t1) / 1000).toFixed(1)}s`);
@@ -169,7 +194,7 @@ async function runInner(o) {
     checkAbort();
     return new Promise((resolve, reject) => {
       const exec = o.node?.exec || process.execPath;
-      const p = spawn(exec, [...(o.node?.args || []), path.join(scripts, script), ...args], { cwd: o.work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(o.node?.env || {}), POLARIS_OUT: o.out, POLARIS_WORK: o.work, POLARIS_AES: aesFile, POLARIS_USMAP: usmapFile, POLARIS_MM: o.mm, IAS_HOST, IAS_CACHE: W('ias'), POLARIS_POIS: path.join(scripts, 'pois.json'), POLARIS_BUNDLED: o.bundled || '', ...env } });
+      const p = spawn(exec, [...(o.node?.args || []), path.join(scripts, script), ...args], { cwd: o.work, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...(o.node?.env || {}), POLARIS_OUT: o.out, POLARIS_WORK: o.work, POLARIS_AES: aesFile, POLARIS_USMAP: usmapFile, POLARIS_MM: o.mm, IAS_HOST, IAS_CACHE: W('ias'), POLARIS_POIS: path.join(scripts, 'pois.json'), POLARIS_BUNDLED: o.bundled || '', POLARIS_BUILD: manifest.installed || '', ...env } });
       child = p; nice(p);
       let out = '', err = '';
       p.stdout.on('data', d => { out += d; });
@@ -181,14 +206,23 @@ async function runInner(o) {
   const copyDir = async (from, to, filter = () => true) => { if (!from || !fs.existsSync(from)) return 0; await fsp.mkdir(to, { recursive: true }); let n = 0; for (const f of await fsp.readdir(from)) if (filter(f)) { await fsp.copyFile(path.join(from, f), path.join(to, f)); n++; } return n; };
 
   // ---- keys and mappings for this build
-  progress({ step: 'prepare', pct: 1, text: 'Fetching keys for the game files' });
+  progress({ step: 'prepare', pct: 1, text: 'Fetching keys and type mappings for the game files' });
   const aesFile = W('aes.json');
-  try { const aes = await fetchJson(AES_URL); await fsp.writeFile(aesFile, JSON.stringify(aes)); manifest.build = aes.data?.build || null; log(`aes: ${aes.data?.build}, ${aes.data?.dynamicKeys?.length || 0} dynamic keys`); }
-  catch (e) { if (!fs.existsSync(aesFile)) throw new Error('AES_UNAVAILABLE: ' + e.message); log('aes refresh failed, using the last copy: ' + e.message); try { manifest.build = JSON.parse(fs.readFileSync(aesFile, 'utf8')).data.build; } catch { /* keep */ } }
   const installed = (() => { try { const fd = fs.openSync(path.join(paks, 'pakchunk0ondemand-WindowsClient.uondemandtoc'), 'r'); const b = Buffer.alloc(8192); fs.readSync(fd, b, 0, 8192, 0); fs.closeSync(fd); return (b.toString('latin1').match(/\+\+Fortnite\+Release-[\d.]+-CL-\d+/) || [''])[0]; } catch { return ''; } })();
   if (installed) { manifest.installed = installed; log(`installed: ${installed}`); }
+  // keys and mappings are fetched side by side; a mappings source that failed in the last 6 hours isn't waited on again
+  const aesTask = (async () => {
+    try { const aes = await fetchJson(AES_URL); await fsp.writeFile(aesFile, JSON.stringify(aes)); manifest.build = aes.data?.build || null; log(`aes: ${aes.data?.build}, ${aes.data?.dynamicKeys?.length || 0} dynamic keys`); }
+    catch (e) { if (!fs.existsSync(aesFile)) throw new Error('AES_UNAVAILABLE: ' + e.message); log('aes refresh failed, using the last copy: ' + e.message); try { manifest.build = JSON.parse(fs.readFileSync(aesFile, 'utf8')).data.build; } catch { /* keep */ } }
+  })();
   let usmapFile = W('fortnite.usmap');
-  progress({ step: 'prepare', pct: 2, text: 'Fetching type mappings for this build' });
+  const mapTask = (async () => {
+  const stamp = W('fortnite.usmap.json'), failFile = W('mappings-failed.json');
+  let have = null; try { have = JSON.parse(fs.readFileSync(stamp, 'utf8')); } catch { /* none */ }
+  const wantCl = installed.match(/CL-(\d+)/)?.[1];
+  let failedAt = 0; try { failedAt = JSON.parse(fs.readFileSync(failFile, 'utf8')).at || 0; } catch { /* never */ }
+  if (fs.existsSync(usmapFile) && have && wantCl && String(have.version || '').includes(`CL-${wantCl}`)) { log(`mappings: cached ${have.version}`); manifest.mappings = have.version; return; }
+  if (fs.existsSync(usmapFile) && Date.now() - failedAt < 6 * 3600e3) { log('mappings: source was down earlier, using the last copy'); return; }
   try {
     let list = null, errs = [];
     for (const src of MAPPINGS_SOURCES) { try { list = await src(); if (list.length) break; } catch (e) { errs.push(e.message); } }
@@ -197,15 +231,16 @@ async function runInner(o) {
     const cands = list.filter(m => m.url && /\.usmap$/i.test(m.fileName || m.url)).sort((a, b) => Date.parse(b.uploaded || 0) - Date.parse(a.uploaded || 0) || String(b.fileName).localeCompare(String(a.fileName)));
     const pick = cands.find(m => want && String(m.version || '').includes(`CL-${want}`)) || cands[0];
     if (!pick) throw new Error('no mappings listed');
-    const stamp = W('fortnite.usmap.json');
-    let have = null; try { have = JSON.parse(fs.readFileSync(stamp, 'utf8')); } catch { /* none */ }
     if (!have || have.url !== pick.url || !fs.existsSync(usmapFile)) { await download(pick.url, usmapFile + '.tmp'); await fsp.rename(usmapFile + '.tmp', usmapFile); await fsp.writeFile(stamp, JSON.stringify({ url: pick.url, version: pick.version || null, uploaded: pick.uploaded || null })); log(`mappings: ${pick.fileName || pick.url} (${pick.version || '?'})`); }
     else log(`mappings: cached ${have.version || ''}`);
     manifest.mappings = pick.version || null;
   } catch (e) {
     log('mappings download failed: ' + e.message);
+    await fsp.writeFile(failFile, JSON.stringify({ at: Date.now(), error: e.message })).catch(() => {});
     if (!fs.existsSync(usmapFile)) { if (o.usmapFallback && fs.existsSync(o.usmapFallback)) { await fsp.copyFile(o.usmapFallback, usmapFile); log('mappings: using the bundled file'); } else throw new Error('MAPPINGS_UNAVAILABLE'); }
   }
+  })();
+  await Promise.all([aesTask, mapTask]);
 
   // ---- one search for every table, definition and icon source the builders read
   progress({ step: 'find', pct: 4, text: 'Reading the game file index' });
@@ -228,7 +263,9 @@ async function runInner(o) {
       const actors = W('actors.jsonl');
       if (fs.existsSync(actors)) { try { await fsp.copyFile(actors, W('actors.prev.jsonl')); } catch { /* fine */ } }
       progress({ step: 'map', pct: 10, text: 'Reading every actor on the island (the slow part)' });
-      await mm('extract', [mapRe, actors], { label: 'extract' });
+      // cells unchanged since the last read come from the cell cache (keyed on the mappings and the exporter too)
+      let salt = ''; try { salt = require('node:crypto').createHash('sha1').update(fs.readFileSync(usmapFile)).update(String(fs.statSync(path.join(path.dirname(o.mm), 'mapmine.dll')).mtimeMs)).digest('hex').slice(0, 16); } catch { /* no cache this time */ }
+      await mm('extract', [mapRe, actors], { label: 'extract', env: salt ? { MM_CELL_CACHE: W('cells.jsonl'), MM_CELL_SALT: salt } : {} });
       progress({ step: 'map', pct: 40, text: 'Sprite chest cells' });
       const sc = by.spritechest || [];
       if (sc.length) await mm('json', [sc[0]], { stdoutTo: W('spritechests.json'), label: 'json' });
@@ -306,8 +343,12 @@ async function runInner(o) {
       const rows = ((bc[lootPkgPath] || []).find(e => e && e.Rows) || {}).Rows || {};
       const pkgNames = new Set(Object.values(rows).map(r => (r.ItemDefinition?.AssetPathName || '').split('/').pop().split('.')[0]).filter(Boolean));
       const widNames = (by.wids || []).map(p => path.basename(p, '.uasset'));
-      const twins = widNames.map(n => n.replace(/_X_mark$|_X_EMP$|_EX$|_IX$|_X$/, '_SR').replace(/_FastAR_SR$/, '_FastAR_SR'));
-      const extraNames = [...new Set([...pkgNames, ...twins, 'AGID_SuingClock_X', 'AGID_SuingClock_SR'])].filter(n => !widNames.includes(n));
+      // every item an Infinite level hands out, wherever it lives (Winterfest's Icicle Crossbow sits outside the usual folder)
+      const modPath = Object.keys(bc).find(p => /BrightCalmGameplay_WorldModifierItems\.uasset$/.test(p));
+      const levelItems = Object.values(((bc[modPath] || []).find(e => e && e.Rows) || {}).Rows || {}).map(r => r.ItemDefinitionId?.PrimaryAssetName).filter(n => /^(WID|AGID)_/.test(n || ''));
+      const allWids = [...new Set([...widNames, ...levelItems])];
+      const twins = allWids.map(n => n.replace(/_X_mark$|_X_EMP$|_EX$|_IX$|_X$/, '_SR'));
+      const extraNames = [...new Set([...pkgNames, ...twins, ...levelItems, 'AGID_SuingClock_X', 'AGID_SuingClock_SR'])].filter(n => !widNames.includes(n));
       await fsp.writeFile(W('infinite-re.txt'), `/(${extraNames.map(esc).join('|')})\\.uasset$`);
       const extraPaths = (await mm('find', ['@' + W('infinite-re.txt')], { label: 'find' })).split('\n').map(s => s.trim()).filter(p => p && !/\/L10N\//.test(p));
       // one file per name: the core FortniteGame/Content copy first, then any plugin copy
@@ -315,13 +356,33 @@ async function runInner(o) {
       await fsp.writeFile(W('infinite-list.txt'), [...(by.wids || []), ...chosen.values()].join('\n'));
       await mm('json', ['@' + W('infinite-list.txt')], { stdoutTo: W('dump', 'wids-all.json'), label: 'json' });
       const all = splitDump(await fsp.readFile(W('dump', 'wids-all.json'), 'utf8'));
-      const isWid = (p) => (by.wids || []).includes(p) || twins.some(t => p.endsWith('/' + t + '.uasset')) || /AGID_SuingClock/.test(p);
+      const isWid = (p) => (by.wids || []).includes(p) || [...twins, ...levelItems].some(t => p.endsWith('/' + t + '.uasset')) || /AGID_SuingClock/.test(p);
       await fsp.writeFile(W('dump', 'wids.json'), joinDump(Object.fromEntries(Object.entries(all).filter(([p]) => isWid(p)))));
       await fsp.writeFile(W('dump', 'pkgitems.json'), joinDump(Object.fromEntries(Object.entries(all).filter(([p]) => !isWid(p)))));
+      // the stat tables those items point at, beyond the two read up front (Winterfest's crossbow has its own table)
+      const statNames = new Set(); for (const t of Object.values(all)) for (const m of String(t).matchAll(/"WeaponStatHandle":\s*\{\s*"DataTable":\s*\{[^}]*?"ObjectPath":\s*"([^"]+?)\.\d+"/g)) statNames.add(m[1].split('/').pop());
+      for (const known of ['TurtlePecanRangedWeapons', 'AthenaRangedWeapons']) statNames.delete(known);
+      try {
+        await fsp.rm(W('dump', 'stats-extra.json'), { force: true });
+        if (statNames.size) {
+          const statPaths = (await mm('find', [`/(${[...statNames].map(esc).join('|')})\\.uasset$`], { label: 'find' })).split('\n').map(x => x.trim()).filter(p => p && !/\/L10N\//.test(p));
+          if (statPaths.length) await mm('json', statPaths, { stdoutTo: W('dump', 'stats-extra.json'), label: 'json' });
+        }
+      } catch (e) { if (e.message === 'CANCELLED') throw e; log('extra stat tables: ' + e.message); }
       progress({ step: 'infinite', pct: 78, text: 'Building the Infinite dataset' });
       await copyDir(B('infinite', 'icons'), W('icons', 'infinite'), f => f.endsWith('.png'));
       await fsp.mkdir(O('infinite'), { recursive: true });
-      await runNode('build-infinite.cjs', [W('dump'), W('icons', 'infinite')]);
+      const needFile = W('infinite-icons-needed.txt'), ienv = { INFINITE_ICONS_NEEDED: needFile };
+      await runNode('build-infinite.cjs', [W('dump'), W('icons', 'infinite')], ienv);
+      // a new update's Infinite items bring their own pictures: export them at 128 px, then build again so they're used
+      const need = fs.existsSync(needFile) ? fs.readFileSync(needFile, 'utf8').split('\n').map(s => s.trim()).filter(Boolean) : [];
+      if (need.length) {
+        try {
+          await mm('tex', [`/(${need.map(esc).join('|')})\\.uasset$`, W('icons', 'infinite')], { env: { TEX_SIZE: '128' }, label: 'tex' });
+          await copyDir(W('icons', 'infinite'), O('infinite', 'icons'), f => need.some(n => f === n + '.png'));
+          await runNode('build-infinite.cjs', [W('dump'), W('icons', 'infinite')], ienv);
+        } catch (e) { if (e.message === 'CANCELLED') throw e; log('Infinite icons: ' + e.message); }
+      }
       const inf = JSON.parse(await fsp.readFile(O('infinite', 'infinite.json'), 'utf8'));
       if (!SANITY.infinite(inf)) throw new Error('Infinite output looks wrong (too few weapons or levels), keeping the previous data');
       okStep('infinite', { levels: inf.counts?.levels, weapons: inf.counts?.weapons });

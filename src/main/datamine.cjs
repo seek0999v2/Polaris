@@ -40,7 +40,10 @@ module.exports = function createDatamine({ app, get, set, send, notify }) {
   // the quests on the connected Epic account, if any (read-only sync writes them)
   const questIds = () => { try { return (JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'epic', 'quests.json'), 'utf8')).quests || []).map(q => q.id); } catch { return []; } };
   let gameDir = null, gameLookedAt = 0;
-  const game = async () => { if (gameDir && G.hasGame(gameDir)) return gameDir; if (!gameDir && Date.now() - gameLookedAt < 10 * MIN) return null; gameLookedAt = Date.now(); return (gameDir = await G.findGame(get('gamePath', ''))); };
+  const game = async () => { if (gameDir && G.hasGame(gameDir)) return gameDir; if (!gameDir && Date.now() - gameLookedAt < 10 * MIN) return null; gameLookedAt = Date.now(); gameDir = await G.findGame(get('gamePath', ''));
+    // the game moved (reinstalled to another folder): remember where it is now
+    if (gameDir && get('gamePath', '') && !G.hasGame(get('gamePath', ''))) set('gamePath', gameDir);
+    return gameDir; };
 
   // The file a data kind is served from: the mined copy when its step succeeded and it is at least as new as the bundled one.
   function resolve(kind) {

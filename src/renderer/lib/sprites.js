@@ -17,6 +17,14 @@ export function spriteStatus(s, rotations, now = Date.now()) {
   return s.enabled && (!r.from || reached(r.from, now)) ? 'live' : 'coming';
 }
 
+// Can this variant drop right now? Its sprite must be live, and a variant on a rotation of its own (Winterfest's Frozen
+// variants, Ch8S1_Sprites_Seasonal01) only once that rotation has started: with no date yet it isn't out.
+export function variantLive(v, s, rotations, now = Date.now()) {
+  if (v.enabled === false || spriteStatus(s, rotations, now) !== 'live') return false;
+  if (!v.rotation || v.rotation === s.rotation) return true;
+  const r = rotations[v.rotation];
+  return !!(r && r.from && reached(r.from, now) && !(r.until && reached(r.until, now)));
+}
 // The season's drops in order, from the in-game Sprite Release Calendar: each with its date (null when Epic hasn't set
 // one), the update it ships with, the known sprites it brings back (their "coming soon" flag) and how many brand-new
 // sprites and variants it adds (the calendar holds placeholders for those until their update names them).

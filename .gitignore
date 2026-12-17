@@ -16,6 +16,7 @@ tools/mapmine/minimap/
 tools/mapmine/icons-raw/
 tools/mapmine/*.jsonl
 tools/mapmine/*.json
+!tools/mapmine/runtimeconfig.template.json
 !tools/mapmine/pois.json
 !tools/mapmine/weapon-names.json
 !tools/mapmine/spritechests.json

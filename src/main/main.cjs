@@ -107,13 +107,49 @@ async function apiGet(p, { auth = false, ttl = 0, fresh = false, stale = false }
 // ---------- notifications ----------
 // show(): the Windows notification itself. Everything else goes through alerts (src/main/alerts.cjs), which applies the
 // switches, quiet hours and "hold while I play" from Settings → Alerts and keeps the history.
+// Clicking one opens the page it is about. Two things used to lose that click: Windows drops a notification's click
+// handler once the object is garbage collected (so a toast clicked a while later did nothing), and a toast clicked
+// from the Action Center after Polaris restarted had no handler at all. Now the toast itself carries a
+// polaris-fortnite://open/<page> link that Windows opens on click (handled in openNav below, also on a cold start),
+// and the last few notification objects are kept alive for the in-process click.
+const SCHEME = app.isPackaged ? 'polaris-fortnite' : 'polaris-fortnite-dev';
+const { NAV_OK, linkFor } = require('./links.cjs');
+const navFromLink = (url) => require('./links.cjs').navFromLink(url, SCHEME);
+let linkReady = false, pendingNav = null, lastNav = { to: '', at: 0 };
+const liveToasts = [];
+// Windows reads a custom toast's picture straight from disk, and the packaged icon sits inside app.asar: copy it out once
+let toastIconPath = null;
+function toastIcon() {
+  if (toastIconPath) return toastIconPath;
+  const f = path.join(app.getPath('userData'), 'toast-icon.png');
+  try { if (!fs.existsSync(f)) fs.copyFileSync(ICON, f); toastIconPath = f; } catch { toastIconPath = ''; }
+  return toastIconPath;
+}
+const xmlEsc = (s) => String(s ?? '').replace(/[<>&"']/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+function registerLink() {
+  if (process.platform !== 'win32' || !app.isPackaged) return; // a dev copy must never take the installed app's link
+  try { app.setAsDefaultProtocolClient(SCHEME); linkReady = app.isDefaultProtocolClient(SCHEME); } catch (e) { console.error('link', e.message); }
+}
+// open the window on a page; the toast's own click and its link can both arrive for one click, so a repeat is ignored
+function openNav(to) {
+  if (!to || !NAV_OK.test(to)) { showWindow(); return; }
+  if (lastNav.to === to && Date.now() - lastNav.at < 4000) return;
+  lastNav = { to, at: Date.now() };
+  showWindow();
+  if (!win || win.webContents.isLoading()) { pendingNav = to; return; }
+  win.webContents.send('nav', to);
+}
 function show(title, body, navTo, { silent = false } = {}) {
   if (!Notification.isSupported()) return;
-  const n = new Notification({ title, body, icon: ICON, silent });
-  if (navTo) n.on('click', () => { showWindow(); win?.webContents.send('nav', navTo); });
+  const to = navTo || 'inbox';
+  const opts = { title, body, icon: ICON, silent };
+  if (linkReady) opts.toastXml = `<toast activationType="protocol" launch="${xmlEsc(linkFor(to, SCHEME))}"><visual><binding template="ToastGeneric"><text>${xmlEsc(title)}</text><text>${xmlEsc(body)}</text>${toastIcon() ? `<image placement="appLogoOverride" src="${xmlEsc(pathToFileURL(toastIcon()).href)}"/>` : ''}</binding></visual>${silent ? '<audio silent="true"/>' : ''}</toast>`;
+  const n = new Notification(opts);
+  n.on('click', () => openNav(to));
+  liveToasts.push(n); if (liveToasts.length > 30) liveToasts.shift();
   n.show();
 }
-const alerts = require('./alerts.cjs').createAlerts({ get, set, show,
+const alerts = require('./alerts.cjs').createAlerts({ get, set, show, onLog: () => { try { win?.webContents.send('alerts:changed'); } catch { /* window gone */ } },
   // what would hold an alert back right now: a match in progress (a replay being written) or Fortnite being open
   held: async (mode) => { if (mode === 'match') return datamine.inMatch?.() ? 'match' : null; if (mode === 'game') return (await gameRunningCached()) ? 'game' : null; return null; } });
 // the modules that notify on their own (release, Epic) map onto alert kinds by where the click goes
@@ -159,6 +195,8 @@ function refresh(force = false, kinds = Object.keys(WATCH)) {
 async function onChanged(kind, data, prevFp) {
   if (kind === 'shop') { checkWishlist(); alerts.shopChanged(data).catch((e) => console.error('shop alerts', e.message)); return; }
   if (kind !== 'build' && kind !== 'new') return;
+  // the full cosmetics list is cached for hours: once new items land, the next look must fetch it again
+  if (kind === 'new') await fsp.rm(cacheFile('/v2/cosmetics/br?responseFlags=6'), { force: true }).catch(() => {});
   const build = data.data?.build;
   const prevBuild = prevFp.split('|')[0];
   if (build && build !== prevBuild) {
@@ -173,7 +211,7 @@ async function onChanged(kind, data, prevFp) {
     const nowAdd = data.data?.lastAdditions?.all || '';
     if (prevAdd && nowAdd > prevAdd) {
       const items = Object.values(data.data?.items || {}).flat().filter(x => (x.added || '') > prevAdd);
-      if (items.length) alerts.send('game.cosmetics', `${items.length} new cosmetic${items.length === 1 ? '' : 's'} added`, items.slice(0, 5).map(x => x.name || x.title).filter(Boolean).join(', ') + (items.length > 5 ? '…' : ''), 'cosmetics');
+      if (items.length) alerts.send('game.cosmetics', `${items.length} new cosmetic${items.length === 1 ? '' : 's'} added`, items.slice(0, 5).map(x => x.name || x.title).filter(Boolean).join(', ') + (items.length > 5 ? '…' : ''), 'cosmetics#new');
     }
     set('lastAdditions', nowAdd);
   }
@@ -201,7 +239,7 @@ async function checkWishlist() {
     if (hits.length === 0) return;
     for (const it of hits) notified[it.id] = date;
     set('notified', notified);
-    alerts.send('shop.wishlist', hits.length === 1 ? `${hits[0].name} is in the Item Shop` : `${hits.length} wishlisted items are in the shop`, hits.map(h => h.name).join(', '), 'shop');
+    alerts.send('shop.wishlist', hits.length === 1 ? `${hits[0].name} is in the Item Shop` : `${hits.length} wishlisted items are in the shop`, hits.map(h => h.name).join(', '), 'shop#wl');
   } catch (e) { console.error('wishlist check failed', e.message); }
 }
 
@@ -344,7 +382,7 @@ function createTray() {
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
 ipcMain.on('boot:shown', (_e, what) => boot(String(what).slice(0, 40)));
 ipcMain.on('boot:done', () => boot('launch done'));
-const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
@@ -419,10 +457,15 @@ async function browseGame() {
 const datamine = require('./datamine.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } if (ch === 'datamine:progress' && !data?.running && data?.last?.ok) onMined(data.last); }, notify: (title, body) => alerts.send('game.data', title, body, 'updates') });
 ipcMain.handle('alerts:get', () => ({ settings: alerts.settings(), history: alerts.history(), queue: get('alertQueue', []).length }));
 ipcMain.handle('alerts:set', (_e, v) => alerts.setSettings(v));
+// the inbox (the bell in the header): every alert Polaris sent or held, newest first; unread = newer than the last look
+ipcMain.handle('alerts:inbox', () => { const seen = get('alertSeen', 0), items = alerts.history(); return { items, seen, unread: items.filter((a) => a.at > seen).length }; });
+ipcMain.handle('alerts:seen', () => { set('alertSeen', Date.now()); return true; });
+ipcMain.handle('alerts:clear', () => { set('alertLog', []); set('alertSeen', Date.now()); return true; });
+ipcMain.handle('nav:pending', () => { const p = pendingNav; pendingNav = null; return p; });
 ipcMain.handle('alerts:upcoming', async () => { const data = await datamine.load('sprites'); return data ? alerts.upcoming(data, get('sprites', null) || {}) : []; });
 ipcMain.handle('alerts:test', (_e, kind) => {
-  const T = { 'shop.wishlist': ['Renegade Raider is in the Item Shop', 'On your wishlist. 1,200 V-Bucks, leaves in 23 hours.', 'shop'], 'shop.returns': ['Galaxy is back after 2 years', 'Last in the Item Shop 2 years ago.', 'shop'], 'shop.daily': ['The Item Shop just reset', '54 items today, 2 back after a long break.', 'shop'], 'sprites.drops': ['Sprite drop is live', '4 new sprites with v44.10. In the loot pool now.', 'sprites'], 'sprites.wanted': ['Ghost is back', 'On your sprite wishlist, in the loot pool from now.', 'sprites'], 'sprites.leaving': ['Water, Ghost, Peeky Peely leave tomorrow', "You're still missing 3 variants from them.", 'sprites'], 'game.build': ['Fortnite v44.10 is live', 'Update the game in the Epic launcher.', 'updates'], 'game.cosmetics': ['16 new cosmetics added', "Posty's Claymore, Stoney Bat…", 'cosmetics'], 'game.recap': ["What's new in Fortnite v44.10", 'Click to see it in Updates.', 'updates#recap'], 'game.data': ['Polaris', 'Map, sprites and Infinite data refreshed from your Fortnite install.', 'updates'], 'app.updates': ['Polaris 0.4.0 is out', 'Click the green arrow in Polaris to update.', 'patchnotes'], 'app.winterfest': ['Winterfest is here', 'Your presents are waiting in Fortnite.', 'winterfest'] };
-  const t = T[kind] || ['Polaris', 'Alerts are working.', 'settings#alerts'];
+  const T = { 'shop.wishlist': ['Renegade Raider is in the Item Shop', 'On your wishlist. 1,200 V-Bucks, leaves in 23 hours.', 'shop#wl'], 'shop.returns': ['Galaxy is back after 2 years', 'Last in the Item Shop 2 years ago.', 'shop#back'], 'shop.daily': ['The Item Shop just reset', '54 items today, 2 back after a long break.', 'shop'], 'sprites.drops': ['Sprite drop is live', '4 new sprites with v44.10. In the loot pool now.', 'sprites'], 'sprites.wanted': ['Ghost is back', 'On your sprite wishlist, in the loot pool from now.', 'sprites'], 'sprites.leaving': ['Water, Ghost, Peeky Peely leave tomorrow', "You're still missing 3 variants from them.", 'sprites'], 'game.build': ['Fortnite v44.10 is live', 'Update the game in the Epic launcher.', 'updates'], 'game.cosmetics': ['16 new cosmetics added', "Posty's Claymore, Stoney Bat…", 'cosmetics#new'], 'game.recap': ["What's new in Fortnite v44.10", 'Click to see it in Updates.', 'updates#recap'], 'game.data': ['Polaris', 'Map, sprites and Infinite data refreshed from your Fortnite install.', 'updates'], 'app.updates': ['Polaris 0.4.0 is out', 'Click the green arrow in Polaris to update.', 'patchnotes'], 'app.winterfest': ['Winterfest is here', 'Your presents are waiting in Fortnite.', 'winterfest'] };
+  const t = T[kind] || ['Polaris', 'Alerts are working.', 'inbox'];
   return alerts.send(kind || 'game.build', t[0], t[1], t[2], { force: true });
 });
 ipcMain.handle('recap:get', () => get('recap', null));
@@ -706,7 +749,8 @@ ipcMain.handle('game:play', async () => { await shell.openExternal(PLAY_URI); re
 // "is Fortnite running" is asked by the header and the data bar every 20 s: one tasklist answers both, for 10 s
 let runningCache = { at: 0, p: null };
 const gameRunningCached = () => { if (runningCache.p && Date.now() - runningCache.at < 10_000) return runningCache.p; runningCache = { at: Date.now(), p: require('./game.cjs').gameRunning() }; return runningCache.p; };
-ipcMain.handle('game:running', () => gameRunningCached());
+// a dev copy started with POLARIS_IGNORE_GAME=1 acts as if Fortnite were closed (to try effects that pause in game)
+ipcMain.handle('game:running', () => (!app.isPackaged && process.env.POLARIS_IGNORE_GAME === '1' ? false : gameRunningCached()));
 
 // Share images: a card rendered in an offscreen window at 2x, captured to PNG. One render at a time.
 let shareBusy = null;
@@ -808,9 +852,17 @@ if (SETUP_MODE) {
   const gotLock = app.requestSingleInstanceLock({ setup: false });
   if (!gotLock) { console.error('Another instance is running; exiting.'); app.quit(); }
   else {
-    app.on('second-instance', (_e, _argv, _cwd, data) => { if (data && data.setup) { quitting = true; app.quit(); } else showWindow(); });
+    app.on('second-instance', (_e, argv, _cwd, data) => {
+      if (data && data.setup) { quitting = true; app.quit(); return; }
+      // a notification clicked in the Action Center (or any polaris-fortnite:// link) arrives as a second launch
+      const to = (argv || []).map(navFromLink).find(Boolean);
+      if (to) openNav(to); else showWindow();
+    });
+    // started by a notification click while Polaris was closed: open on that page once the window is up
+    pendingNav = process.argv.map(navFromLink).find(Boolean) || null;
     app.whenReady().then(() => {
       boot('electron ready');
+      registerLink();
       createWindow();
       boot('window created');
       createTray();

@@ -123,7 +123,7 @@ function shopSummary(entries, returns) {
 function createAlerts(deps) {
   const { get, set, show } = deps;
   const cfg = () => settings(get('alerts', null), { notifyBuilds: get('notifyBuilds', true), notifyNew: get('notifyNew', true) });
-  const log = (a) => { const h = get('alertLog', []); h.unshift(a); set('alertLog', h.slice(0, 40)); };
+  const log = (a) => { const h = get('alertLog', []); h.unshift(a); set('alertLog', h.slice(0, 60)); deps.onLog?.(a); };
 
   async function blocked(s) {
     if (s.snooze && Date.now() < s.snooze) return 'snooze';
@@ -148,9 +148,9 @@ function createAlerts(deps) {
     set('alertQueue', []);
     const fresh = q.filter((a) => Date.now() - a.at < 2 * DAY);
     if (fresh.length <= 2) for (const a of fresh) show(a.title, a.body, a.nav, { silent: !!s.silent });
-    else show(`${fresh.length} alerts while you were away`, fresh.slice(0, 4).map((a) => a.title).join(' · '), 'settings#alerts', { silent: !!s.silent });
+    else show(`${fresh.length} alerts while you were away`, fresh.slice(0, 4).map((a) => a.title).join(' · '), 'inbox', { silent: !!s.silent });
     const h = get('alertLog', []); for (const a of h) if (a.held && fresh.some((f) => f.at === a.at && f.title === a.title)) { a.held = null; a.late = true; }
-    set('alertLog', h);
+    set('alertLog', h); deps.onLog?.(null);
   }
   // the sprite calendar: called every minute with the sprite data and the Sprites collection
   async function spriteTick(data, coll) {
@@ -170,7 +170,7 @@ function createAlerts(deps) {
     set('alertShopDay', date);
     const returns = shopReturns(entries, date, Math.max(30, Number(s.shop.returnDays) || 365));
     if (s.shop.daily) { const m = shopSummary(entries, returns); await send('shop.daily', m.title, m.body, 'shop'); }
-    else if (returns.length) await send('shop.returns', returns.length === 1 ? `${returns[0].name} is back after ${ago(returns[0].days)}` : `${returns.length} items back after a long break`, returns.length === 1 ? `Last in the Item Shop ${ago(returns[0].days)} ago.` : returns.slice(0, 4).map((r) => `${r.name} (${ago(r.days)})`).join(', '), 'shop');
+    else if (returns.length) await send('shop.returns', returns.length === 1 ? `${returns[0].name} is back after ${ago(returns[0].days)}` : `${returns.length} items back after a long break`, returns.length === 1 ? `Last in the Item Shop ${ago(returns[0].days)} ago.` : returns.slice(0, 4).map((r) => `${r.name} (${ago(r.days)})`).join(', '), 'shop#back');
   }
   return { send, flush, spriteTick, shopChanged, settings: cfg, setSettings: (v) => { set('alertQueue', get('alertQueue', [])); set('alerts', settings(v)); return cfg(); }, history: () => get('alertLog', []), upcoming: (data, coll) => spriteEvents(data, coll, cfg()).filter((e) => e.at > Date.now() && enabled(cfg(), e.kind)).slice(0, 6).map((e) => ({ ...e, title: e.soon || e.title })) };
 }

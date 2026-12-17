@@ -61,7 +61,7 @@ test('sprites: counts, ids, live status and icons are consistent', () => {
     }
   }
   const ch8 = sprites.sprites.filter(s => s.season === 'ch8s1');
-  assert.equal(ch8.length, 10, 'Chapter 8 Season 1 ships ten sprites');
+  assert.equal(ch8.length, 14, 'Chapter 8 Season 1: ten at launch, four more for Winterfest in v44.10');
   assert.ok(ch8.every(s => s.enabled), 'every Chapter 8 sprite is obtainable all season');
 });
 
@@ -76,12 +76,12 @@ test('infinite: levels, weapons, odds and places are consistent', () => {
   const inf = read('data/infinite/infinite.json');
   assert.equal(inf.levels.length, 10);
   assert.equal(inf.perLevel.length, 10);
-  assert.equal(inf.weapons.length, 12, 'twelve Infinite items');
+  assert.equal(inf.weapons.length, 14, 'twelve Infinite items at launch, plus the Hailstorm and the Toy Car in v44.10');
   const ids = new Set(inf.weapons.map(w => w.id));
   for (const [i, l] of inf.levels.entries()) {
     assert.equal(l.level, i + 1);
     assert.ok(l.maxShield >= 20 && l.maxShield <= 100, `L${l.level}: shield ${l.maxShield}`);
-    assert.ok(l.towersOpen >= 1 && l.towersOpen <= 8 && l.templesOpen >= 1 && l.templesOpen <= 6, `L${l.level}: towers ${l.towersOpen} temples ${l.templesOpen}`);
+    assert.ok(l.towersOpen >= 1 && l.towersOpen <= 8 && l.templesOpen >= 1 && l.templesOpen <= 7, `L${l.level}: towers ${l.towersOpen} temples ${l.templesOpen}`);
     for (const w of l.weapons) assert.ok(ids.has(w), `L${l.level}: unknown weapon ${w}`);
     for (const s of l.sprites) { assert.ok(s.name && s.icon, `L${l.level}: sprite without name/icon`); assert.ok(exists('data/sprites/icons/' + s.icon + '.png'), `${s.id}: icon missing`); }
     const p = inf.perLevel[i];
@@ -95,14 +95,14 @@ test('infinite: levels, weapons, odds and places are consistent', () => {
   }
   // the ladder only goes up
   for (let i = 1; i < 10; i++) { assert.ok(inf.levels[i].maxShield >= inf.levels[i - 1].maxShield); assert.ok(inf.levels[i].towersOpen >= inf.levels[i - 1].towersOpen); assert.ok(inf.levels[i].templesOpen >= inf.levels[i - 1].templesOpen); }
-  assert.equal(inf.levels[9].towersOpen, 8); assert.equal(inf.levels[9].templesOpen, 6);
+  assert.equal(inf.levels[9].towersOpen, 8); assert.equal(inf.levels[9].templesOpen, 7); // v44.10 added a temple (11 vault doors on the map, was 10)
   for (const w of inf.weapons) {
     assert.ok(w.name.startsWith('Infinite '), `${w.id}: name ${w.name}`);
     assert.ok(w.unlockLevel >= 1 && w.unlockLevel <= 10, `${w.id}: no unlock level`);
     if (w.icon) assert.ok(exists('data/infinite/icons/' + w.icon), `${w.id}: icon ${w.icon} missing`);
     if (w.class !== 'Gadget') { assert.ok(w.stats && w.stats.dps > 0, `${w.id}: no stats`); assert.ok(w.legendary.stats && w.legendary.name, `${w.id}: no Legendary twin`); }
   }
-  assert.equal(inf.places.towers.length, 8); assert.equal(inf.places.temples.length, 6); assert.equal(inf.places.infinitePois.length, 6);
+  assert.equal(inf.places.towers.length, 8); assert.equal(inf.places.temples.length, 6); assert.equal(inf.places.infinitePois.length, 7); // 6 at launch, one more in v44.10
   assert.ok(inf.places.lockedChests.length >= 50);
   const F = inf.places.frame, IMG = F.size + 2 * F.margin, px = (v, c) => F.margin + (v - c + F.span / 2) / F.span * F.size;
   for (const q of [...inf.places.towers, ...inf.places.temples, ...inf.places.infinitePois]) { const X = px(q.x, F.cx), Y = px(q.y, F.cy); assert.ok(X > 0 && Y > 0 && X < IMG && Y < IMG, `${q.name || 'place'} off the island image`); }

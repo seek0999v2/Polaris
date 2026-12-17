@@ -1,3 +1,5 @@
+import { initInbox } from './lib/inbox.js';
+import { forgetCosmetics } from './lib/api.js';
 import { llamaScreen, looksOffline, watchConnection } from './lib/llama.js';
 import { ghost } from './lib/ghost.js';
 import { initTips } from './lib/tip.js';
@@ -110,7 +112,12 @@ page.addEventListener('click', (e) => { const b = e.target.closest('.wl-btn'); i
 initTips();
 initHScroll();
 // a notification can point inside a page: 'updates#recap' opens Updates and plays the recap
-window.fc.onNav((p) => { const [n, arg] = String(p || '').split('#'); window.__navArg = arg || null; navigate(n); });
+// 'inbox' opens the notification list over whatever page is showing
+export function go(p) { const [n, arg] = String(p || '').split('#'); if (n === 'inbox') { inbox.open(); return; } window.__navArg = arg || null; navigate(n); }
+const inbox = initInbox({ go });
+window.fc.onNav(go);
+// Polaris was started by clicking a notification: open what it was about
+window.fc.navPending?.().then((p) => { if (p) go(p); }).catch(() => {});
 window.fc.onRotation(() => {
   // the shop page reloads itself (new cards animate in); elsewhere, offer the jump
   if (current === 'shop') { navigate('shop'); toast('New item shop'); }
@@ -122,6 +129,7 @@ const PAGE_FOR = { epic: ['sprites', 'cosmetics', 'settings'], shop: ['shop', 'w
 const LABEL = { epic: 'Synced with your Epic account', shop: 'The item shop changed', new: 'New cosmetics were added', build: 'New Fortnite build detected', map: 'Map, sprites and Infinite data refreshed from your game files', sprites: 'Sprites data refreshed from your game files', infinite: 'Infinite data refreshed from your game files', updates: 'Updates refreshed from your game files' };
 const PAGE_OF = { epic: 'sprites', shop: 'shop', new: 'cosmetics', build: 'cosmetics', map: 'map', sprites: 'sprites', infinite: 'infinite', updates: 'updates' };
 window.fc.onDataChanged((kinds0) => {
+  if (kinds0.includes('new') || kinds0.includes('build')) forgetCosmetics(); // new items landed: the next look fetches the full list again
   const kinds = kinds0.filter(k => LABEL[k]); if (!kinds.length) return;
   const k = kinds.find(x => PAGE_FOR[x]?.includes(current)) || kinds[0];
   const onPage = PAGE_FOR[k]?.includes(current);

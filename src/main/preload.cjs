@@ -12,7 +12,9 @@ contextBridge.exposeInMainWorld('fc', {
   open: (url) => ipcRenderer.invoke('open', url),
   notify: (title, body) => ipcRenderer.invoke('notify', title, body),
   checkWishlist: () => ipcRenderer.invoke('wishlist:check'),
-  alerts: { get: () => ipcRenderer.invoke('alerts:get'), set: (v) => ipcRenderer.invoke('alerts:set', v), test: (kind) => ipcRenderer.invoke('alerts:test', kind), upcoming: () => ipcRenderer.invoke('alerts:upcoming') },
+  alerts: { get: () => ipcRenderer.invoke('alerts:get'), set: (v) => ipcRenderer.invoke('alerts:set', v), test: (kind) => ipcRenderer.invoke('alerts:test', kind), upcoming: () => ipcRenderer.invoke('alerts:upcoming'),
+    inbox: () => ipcRenderer.invoke('alerts:inbox'), seen: () => ipcRenderer.invoke('alerts:seen'), clear: () => ipcRenderer.invoke('alerts:clear'),
+    onChange: (cb) => { const h = () => cb(); ipcRenderer.on('alerts:changed', h); return () => ipcRenderer.removeListener('alerts:changed', h); } },
   recap: () => ipcRenderer.invoke('recap:get'),
   refreshNow: () => ipcRenderer.invoke('refresh:now'),
   refreshStatus: () => ipcRenderer.invoke('refresh:status'),
@@ -93,6 +95,7 @@ contextBridge.exposeInMainWorld('fc', {
     onLog: (cb) => { const h = (_e, l) => cb(l); ipcRenderer.on('datamine:log', h); return () => ipcRenderer.removeListener('datamine:log', h); },
   },
   onNav: (cb) => ipcRenderer.on('nav', (_e, page) => cb(page)),
+  navPending: () => ipcRenderer.invoke('nav:pending'),
   onRotation: (cb) => ipcRenderer.on('rotation', () => cb()),
 });
 

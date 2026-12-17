@@ -1,0 +1,6 @@
+{
+  "configProperties": {
+    "System.GC.HeapHardLimitPercent": 35,
+    "System.GC.ConserveMemory": 5
+  }
+}

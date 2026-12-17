@@ -18,11 +18,14 @@ const GAME = [['', 'Everything'], ['new', 'New this update'], ['instore', 'In th
 const MINE = [['owned', 'I own'], ['notowned', 'I don’t own'], ['fav', 'Favourites'], ['recent', 'Got this month'], ['gift', 'Gifts'], ['unseen', 'Not opened yet']];
 const SORTS = [['added', 'Newest first'], ['set', 'By set'], ['got', 'When I got it'], ['lastseen', 'Longest since in shop'], ['appearances', 'Most shop visits'], ['chapter', 'Oldest season first'], ['name', 'Name A to Z']];
 const PAGE = 96;
+let healedAt = 0;
 const state = { q: '', type: 'outfit', rarity: '', sort: 'added', special: '', view: '' };
 
 export async function renderCosmetics(root) {
   const jump = await window.fc.store.get('cosmeticsSource', null);
   if (jump) { state.special = jump; state.type = ''; state.sort = 'got'; window.fc.store.set('cosmeticsSource', null); }
+  // the "new cosmetics" notification opens straight onto them
+  if (window.__navArg === 'new') { window.__navArg = null; Object.assign(state, { special: 'new', type: '', sort: 'added', view: '', rarity: '', q: '' }); }
   // someone's locker link (polaris.fm/l/<id>): their cosmetics take the place of yours, with "their" wording
   const viewId = linkFor('cosmetics');
   const [all, wished, myLocker, shared] = await Promise.all([loadCosmetics(), wishlist.ids().then(ids => new Set(ids)), window.fc.epic.locker().catch(() => null), viewId ? loadShared(viewId) : null]);
@@ -138,6 +141,8 @@ export async function renderCosmetics(root) {
   const outfitsFirst = (a, b) => (b.type?.value === 'outfit') - (a.type?.value === 'outfit');
   extras.then(() => {
     if (!root.isConnected) return;
+    // the list in memory is older than the latest additions: fetch it again once and redraw, so new items are never missing
+    if ([...newIds].some(id => !byId.has(id)) && Date.now() - healedAt > 30 * 60 * 1000) { healedAt = Date.now(); loadCosmetics({ fresh: true }).then(() => { if (root.isConnected) navigate("cosmetics"); }).catch(() => {}); return; }
     const fresh = all.filter(c => newIds.has(c.id)).sort(outfitsFirst);
     const inShop = all.filter(c => shopIds.has(c.id)).sort(outfitsFirst);
     const rarest = all.filter(c => c.type?.value === 'outfit' && c.shopHistory?.length && !shopIds.has(c.id)).sort((a, b) => (ls(b) ?? 0) - (ls(a) ?? 0));

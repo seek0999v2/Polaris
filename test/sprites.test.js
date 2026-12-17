@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spriteStatus, inSeason, reached, seasonDrops } from '../src/renderer/lib/sprites.js';
+import { spriteStatus, variantLive, inSeason, reached, seasonDrops } from '../src/renderer/lib/sprites.js';
 
 const data = JSON.parse(readFileSync(new URL('../data/sprites/sprites.json', import.meta.url)));
 const current = data.seasons[data.seasons.length - 1].key;
@@ -40,7 +40,8 @@ test('obtainable sprites match the game on the morning drop 2 arrives (as fortni
   // 04:40 UTC on Dec 12: drop 2 is not on yet. 13 sprites, 38 variants, like the game
   const morning = live(at('2026-12-12T04:40:00Z'));
   assert.equal(morning.length, 13);
-  assert.equal(morning.reduce((n, s) => n + s.variants.length, 0), 38);
+  // variants on a rotation of their own (Winterfest's Frozen ones) only count once that rotation starts
+  assert.equal(morning.reduce((n, s) => n + s.variants.filter((v) => variantLive(v, s, data.rotations, at('2026-12-12T04:40:00Z'))).length, 0), 38);
   assert.ok(names(morning).includes('Water Sprite') && !names(morning).includes('Zero Point Sprite'));
   // after 14:00 UTC drop 2 adds Zero Point, Aura, Air and Seven
   const after = live(at('2026-12-12T15:00:00Z'));
@@ -100,6 +101,17 @@ test('the shipped sprite data has the season calendar, with the v44.10 drop', ()
   const data = JSON.parse(readFileSync(new URL('../data/sprites/sprites.json', import.meta.url), 'utf8'));
   const d = seasonDrops(data, Date.parse('2026-12-16T12:00:00Z'));
   const two = d.find((x) => x.n === 2);
-  assert.ok(two && two.newSprites === 4 && two.date === '2026-12-17', 'v44.10 brings 4 new sprites on Dec 17');
+  // before v44.10 the calendar held 4 placeholders; v44.10 named them (Pepp, Chiri, Snowbud, Glitch)
+  assert.ok(two && two.newSprites + two.known.length === 4 && two.date === '2026-12-17', 'v44.10 brings 4 new sprites on Dec 17');
   assert.ok(d.find((x) => x.n === 4).known.length >= 7, '8-Bit and the rest come back in drop 4');
+});
+
+test('Winterfest: the new sprites arrive with drop 2, the Frozen variants wait for their own date', () => {
+  const winter = data.sprites.filter((s) => s.rotation === 'Ch8S1_Sprites_Seasonal00');
+  assert.deepEqual(names(winter), ['Chiri', 'Glitch', 'Pepp', 'Snowbud']);
+  assert.ok(winter.every((s) => spriteStatus(s, data.rotations, at('2026-12-17T13:00:00Z')) === 'coming'));
+  assert.ok(winter.every((s) => spriteStatus(s, data.rotations, at('2026-12-17T15:00:00Z')) === 'live'));
+  const frozen = data.sprites.flatMap((s) => s.variants.filter((v) => v.kind === 'Frozen').map((v) => [v, s]));
+  assert.ok(frozen.length >= 10);
+  assert.ok(frozen.every(([v, s]) => !variantLive(v, s, data.rotations, at('2026-12-20T15:00:00Z'))), 'no Frozen variant is obtainable before its rotation has a date');
 });

@@ -22,7 +22,8 @@ const BUNDLED = process.env.POLARIS_BUNDLED || path.join(ROOT, 'data');
 const SPRITES_FILE = firstOf(process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'sprites', 'sprites.json'), path.join(BUNDLED, 'sprites', 'sprites.json'));
 const MARKERS_FILE = firstOf(process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'map', 'markers.json'), path.join(BUNDLED, 'map', 'markers.json'));
 const POIS_FILE = process.env.POLARIS_POIS || path.join(__dirname, 'pois.json');
-const build = fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '';
+// the installed build (the pipeline knows it); the keys' build can lag a patch by hours
+const build = process.env.POLARIS_BUILD || (fs.existsSync(aesPath) ? JSON.parse(fs.readFileSync(aesPath, 'utf8')).data.build : '');
 
 // ---- helpers over mapmine json dumps ("## path" headers between JSON export arrays)
 const load = (file) => { const out = {}; let cur = null, buf = []; for (const line of fs.readFileSync(path.join(dumpDir, file), 'utf8').split('\n')) { if (line.startsWith('## ')) { if (cur) out[cur] = parse(buf); cur = line.slice(3).trim(); buf = []; } else buf.push(line); } if (cur) out[cur] = parse(buf); return out; };
@@ -38,7 +39,7 @@ const r1 = (n) => Math.round(n * 10) / 10, r2 = (n) => Math.round(n * 100) / 100
 const pct = (n) => Math.round(n * 1000) / 10;
 
 const dump = load('bc-dump.json'), wids = Object.assign(load('wids.json'), load('pkgitems.json'));
-const stats = Object.assign(load('stats.json'), fs.existsSync(path.join(dumpDir, 'athena-rw.json')) ? load('athena-rw.json') : {});
+const stats = Object.assign(load('stats.json'), fs.existsSync(path.join(dumpDir, 'athena-rw.json')) ? load('athena-rw.json') : {}, fs.existsSync(path.join(dumpDir, 'stats-extra.json')) ? load('stats-extra.json') : {});
 const table = (re) => { const k = Object.keys(dump).find(p => re.test(p)); if (!k) throw new Error('missing table ' + re); return dump[k]; };
 const statTables = {}; for (const [p, exps] of Object.entries(stats)) statTables[assetName(p)] = rowsOf(exps);
 const statRow = (tbl, row) => (statTables[tbl] || {})[row] || Object.values(statTables).map(t => t[row]).find(Boolean) || null;
@@ -89,9 +90,9 @@ const TWIN = {
   WID_SMG_FirePetal_Athena_IX: 'WID_SMG_FirePetal_Athena_SR',
   AGID_SuingClock_X: 'AGID_SuingClock_SR',
 };
-const CLASS = (id) => /Assault|FastAR/.test(id) ? 'Assault rifle' : /DMR/.test(id) ? 'DMR' : /Pistol/.test(id) ? 'Pistol' : /SMG/.test(id) ? 'SMG' : /Shotgun/.test(id) ? 'Shotgun' : /SuingClock/.test(id) ? 'Gadget' : 'Weapon';
+const CLASS = (id) => /Crossbow|Bow_/.test(id) ? 'Bow' : /Assault|FastAR/.test(id) ? 'Assault rifle' : /DMR/.test(id) ? 'DMR' : /Pistol/.test(id) ? 'Pistol' : /SMG/.test(id) ? 'SMG' : /Shotgun/.test(id) ? 'Shotgun' : /SuingClock|RemoteCar/.test(id) ? 'Gadget' : 'Weapon';
 const statsOf = (it) => {
-  const r = it && it.statRow ? statRow(it.statTable, it.statRow) : null; if (!r) return null;
+  const r = it && it.statRow ? statRow(it.statTable, it.statRow) : null; if (!r || !(r.DmgPB > 0 || r.FiringRate > 0)) return null; // gadgets: a non-damaging row
   const pellets = r.BulletsPerCartridge || 1;
   return { damage: r.DmgPB, pellets, headshot: r.DamageZone_Critical, fireRate: r.FiringRate, magazine: r.ClipSize, reload: r2(r.ReloadTime), ammoPerShot: r.AmmoCostPerFire || 1, dps: r1(r.DmgPB * pellets * r.FiringRate), perShot: r1(r.DmgPB * pellets), structure: r.EnvDmgPB };
 };
@@ -123,10 +124,15 @@ const levels = Object.values(levelRows).sort((a, b) => a.InfiniteLevel - b.Infin
 
 // ---- weapons: the 12 Infinite items with stats and their Legendary twins
 const unlockLevel = (id) => levels.find(l => l.weapons.includes(id))?.level ?? null;
-const weapons = Object.keys(TWIN).map(id => {
-  const it = items[id] || { id, name: id, desc: '' }; const twin = items[TWIN[id]] || {};
-  const w = { id, name: it.name, baseName: twin.name || it.name.replace(/^Infinite /, ''), class: CLASS(id), ammo: it.ammo || null, desc: it.desc, short: it.short || null, perk: it.desc, icon: ICON[id] ? ICON[id] + '.png' : null, unlockLevel: unlockLevel(id), uiText: levels.find(l => l.weapons.includes(id))?.weaponsText || '' };
-  w.stats = statsOf(it); w.legendary = { id: TWIN[id], name: twin.name || null, desc: twin.desc || null, stats: statsOf(twin) };
+// the typed list, plus anything a level hands out that it doesn't know yet (a new update's Infinite item: its Legendary
+// twin is the same name with _SR, its picture the twin's own icon)
+const twinOf = (id) => TWIN[id] || id.replace(/_X_mark$|_X_EMP$|_EX$|_IX$|_X$/, '_SR');
+const weaponIds = [...new Set([...Object.keys(TWIN), ...levels.flatMap(l => l.weapons)])];
+const weapons = weaponIds.map(id => {
+  const it = items[id] || { id, name: id, desc: '' }; const twin = items[twinOf(id)] || {};
+  const icon = ICON[id] ? ICON[id] + '.png' : twin.iconAsset ? twin.iconAsset + '.png' : it.iconAsset ? it.iconAsset + '.png' : null;
+  const w = { id, name: it.name, baseName: twin.name || it.name.replace(/^Infinite /, ''), class: CLASS(id), ammo: it.ammo || null, desc: it.desc, short: it.short || null, perk: it.desc, icon, unlockLevel: unlockLevel(id), uiText: levels.find(l => l.weapons.includes(id))?.weaponsText || '' };
+  w.stats = statsOf(it); w.legendary = { id: twinOf(id), name: twin.name || null, desc: twin.desc || null, stats: statsOf(twin) };
   return w;
 }).sort((a, b) => (a.unlockLevel ?? 99) - (b.unlockLevel ?? 99) || a.name.localeCompare(b.name));
 const weaponName = (id) => items[id]?.name || id;
@@ -186,7 +192,7 @@ const firstLevelFor = (tag) => { for (const [k, v] of Object.entries(staggered))
 const lg = curves(table(/LegendaryPOIGameData/));
 const v = (k) => at0(lg[k]);
 // code name -> place, from the gameplay tables (each code name's values are read below)
-const POI_CODE = { '01': 'BarrierTown', '04': 'HomerunHomes', '02': 'Bluebell', '07': 'PepperFarms', '11': 'Cenote', '09': 'WaterTown' };
+const POI_CODE = { '01': 'BarrierTown', '04': 'HomerunHomes', '02': 'Bluebell', '07': 'PepperFarms', '11': 'Cenote', '09': 'WaterTown', '06': 'PeelyVillage' };
 const POI_EFFECT = {
   BarrierTown: `Energy barriers you can raise for ${v('Default.LegendaryPoi.BarrierTown.ShieldDuration')} s (back after ${v('Default.LegendaryPoi.BarrierTown.ShieldRespawnDelay')} s), patrol drones that burst for ${v('Default.LegendaryPoi.BarrierTown.Drone.ExplosionPlayerDamage')} damage in a ${v('Default.LegendaryPoi.BarrierTown.Drone.ExplosionRadius') / 100} m radius, and a rift that throws you ${v('Default.LegendaryPoi.BarrierTown.Rift.TeleportHeight') / 100} m into the air.`,
   HomerunHomes: `Goo that turns you invisible for ${v('Default.LegendaryPoi.HomerunHomes.Invis.Duration')} s.`,
@@ -194,6 +200,8 @@ const POI_EFFECT = {
   PepperFarms: `Spicy peppers: ${v('Default.LegendaryPoi.PepperFarms.SpicySpeedMult')}× speed for ${v('Default.LegendaryPoi.PepperFarms.SpicyTime')} s, and peppers that overheat after ${v('Default.LegendaryPoi.PepperFarms.OverheatTime')} s and blow up in an ${v('Default.LegendaryPoi.PepperFarms.ExplosionRadiusBase') / 100} m radius (${v('Default.LegendaryPoi.PepperFarms.BuildingDamage')} to builds, knocks players back). Infinite peppers are ${v('Default.LegendaryPoi.PepperFarms.ImmortalPepperScale')}× bigger.`,
   WaterTown: `Flopper spawns that respawn every ${v('Default.LegendaryPoi.WaterTown.Flopper.RespawnMin')}–${v('Default.LegendaryPoi.WaterTown.Flopper.RespawnMax')} s with ${v('Default.LegendaryPoi.WaterTown.Flopper.UsesMin')}–${v('Default.LegendaryPoi.WaterTown.Flopper.UsesMax')} uses, geysers, and a launch that fires you ${v('Default.LegendaryPoi.WaterTown.WilliePete.LaunchHeight') / 100} m up.`,
   Cenote: 'Changes its look when it turns Infinite; no extra gameplay rules are in the files for it.',
+  // new in v44.10 (Peely's Point): forageable bananas
+  PeelyVillage: `Bananas to forage, ${Math.round((v('Default.LegendaryPoi.PeelyVillage.Banana.SpawnChance') ?? 1) * 100)}% spawn chance at each spot.`,
 };
 const infinitePois = legendList.map(tag => { const p = poiByTag[tag]; const code = POI_CODE[tag]; return { tag, name: p?.name || tag, x: p?.x ?? null, y: p?.y ?? null, code, fromLevel: firstLevelFor(tag), effect: POI_EFFECT[code] || '' }; }).sort((a, b) => (a.fromLevel ?? 99) - (b.fromLevel ?? 99) || a.name.localeCompare(b.name));
 
@@ -257,6 +265,9 @@ if (iconDir) {
   const want = new Set([...Object.values(ICON), 'T_UI_Icon_BrightCalm', 'T_UI_Icon_BrightCalm_Weapons', 'T_UI_Icon_BrightCalm_Tower', 'T_UI_Icon_Tower', 'T_UI_Icon_Sprite', 'T_UI_BrightCalm_RunSaverGizmo']);
   for (const f of fs.readdirSync(iconDir)) { const n = f.replace(/\.png$/, ''); if (want.has(n)) fs.copyFileSync(path.join(iconDir, f), path.join(OUT, 'icons', f)); }
 }
-for (const w of weapons) if (w.icon && !fs.existsSync(path.join(OUT, 'icons', w.icon))) { console.warn('icon missing: ' + w.icon); w.icon = null; }
+const missingIcons = [];
+for (const w of weapons) if (w.icon && !fs.existsSync(path.join(OUT, 'icons', w.icon))) { console.warn('icon missing: ' + w.icon); missingIcons.push(w.icon.replace(/\.png$/, '')); w.icon = null; }
+// the pipeline exports these from the game and runs the builder again
+if (process.env.INFINITE_ICONS_NEEDED) fs.writeFileSync(process.env.INFINITE_ICONS_NEEDED, missingIcons.join('\n'));
 fs.writeFileSync(path.join(OUT, 'infinite.json'), JSON.stringify(out, null, 1));
 console.log(`infinite.json: ${levels.length} levels, ${weapons.length} weapons, ${towers.length} towers, ${temples.length} temples, ${lockedChests.length} locked chests, ${infinitePois.length} Infinite POIs, build ${build}`);
