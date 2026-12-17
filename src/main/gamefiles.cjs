@@ -66,7 +66,8 @@ module.exports = function createGameFiles({ app, findGame, exporterDir, whileOpe
     const ias = path.join(minedWork(), 'ias');
     const p = spawn(path.join(exporterDir(), 'mapmine.exe'), ['batch', G.paksOf(dir), usmap, aesFile], {
       cwd: exporterDir(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, UE_GAME: 'GAME_UE6_0', MM_THREADS: '2', IAS_HOST: fs.existsSync(path.join(minedWork(), 'ias-needed')) ? 'https://download.epicgames.com' : 'off', // on-demand doubles the file index; only when the last full read needed it IAS_CACHE: ias, FIND_MAX: '80', DOTNET_GCHeapHardLimit: '0x' + Math.round(Math.min(4 * 2 ** 30, Math.max(2 * 2 ** 30, require('node:os').totalmem() * 0.25))).toString(16), DOTNET_GCConserveMemory: '7' }, // light while the game runs
+      // on-demand doubles the file index, so only when the last full read needed it; a light heap while the game runs
+      env: { ...process.env, UE_GAME: 'GAME_UE6_0', MM_THREADS: '2', IAS_HOST: fs.existsSync(path.join(minedWork(), 'ias-needed')) ? 'https://download.epicgames.com' : 'off', IAS_CACHE: ias, FIND_MAX: '80', DOTNET_GCHeapHardLimit: '0x' + Math.round(Math.min(4 * 2 ** 30, Math.max(2 * 2 ** 30, require('node:os').totalmem() * 0.25))).toString(16), DOTNET_GCConserveMemory: '7' },
     });
     // the game always comes first: idle priority, the lowest Windows has
     try { require('node:os').setPriority(p.pid, require('node:os').constants.priority.PRIORITY_LOW); } catch { /* best effort */ }
