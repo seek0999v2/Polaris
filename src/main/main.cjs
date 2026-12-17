@@ -19,7 +19,7 @@ process.on('uncaughtException', (e) => {
   try { dialog.showErrorBox('Polaris hit an error', String(e && e.stack || e).slice(0, 1500)); } catch { /* no dialog */ }
 });
 app.on('browser-window-created', (_e, w) => w.webContents.once('did-finish-load', () => { startedOk = true; }));
-if (process.env.POLARIS_SMOKE === '1') setTimeout(() => { console.error('smoke: no page within 120 s'); app.exit(2); }, 120000).unref();
+if (process.env.POLARIS_SMOKE === '1') setTimeout(() => { console.error('smoke: not done within 240 s'); app.exit(2); }, 240000).unref();
 
 // ---------- security guards ----------
 // Every IPC handler only answers Polaris's own pages (the files in src/renderer), so a page that is not ours can never
@@ -394,7 +394,31 @@ function createTray() {
 // ---------- IPC ----------
 ipcMain.handle('store:get', (_e, k, d) => get(k, d));
 ipcMain.on('boot:shown', (_e, what) => boot(String(what).slice(0, 40)));
-ipcMain.on('boot:done', () => { boot('launch done'); if (process.env.POLARIS_SMOKE === '1') { console.log('smoke: first page drawn'); app.exit(0); } });
+ipcMain.on('boot:done', () => { boot('launch done'); if (process.env.POLARIS_SMOKE === '1') smokePages(); });
+// the release check: every page must draw without an error and without text that leaks code ("[object Object]",
+// "undefined", "NaN": what 0.8.0's Updates page showed). Exits 0 when all are clean, 1 with what was wrong.
+async function smokePages() {
+  console.log('smoke: first page drawn');
+  const pages = ['shop', 'cosmetics', 'passes', 'map', 'sprites', 'infinite', 'updates', 'players', 'winterfest', 'wishlist', 'settings', 'stats', 'patchnotes'];
+  const js = `(async () => {
+    const { navigate } = await import(new URL('.', document.baseURI).href + 'app.js');
+    const bad = /\\[object [A-Za-z]+\\]|\\bundefined\\b|\\bNaN\\b/, out = [], errs = [];
+    window.addEventListener('error', (e) => errs.push(String(e.message)));
+    for (const p of ${JSON.stringify(pages)}) {
+      try { await navigate(p); } catch (e) { out.push(p + ': ' + e.message); continue; }
+      await new Promise((r) => setTimeout(r, 2500));
+      const w = document.createTreeWalker(document.getElementById('page'), NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) { const t = w.currentNode.textContent; if (bad.test(t)) { out.push(p + ': ' + t.trim().slice(0, 100)); break; } }
+      if (document.querySelector('#page .ll-error, #page .llama-error')) out.push(p + ': error screen');
+    }
+    return [...out, ...errs.map((e) => 'error: ' + e)];
+  })()`;
+  try {
+    const problems = await win.webContents.executeJavaScript(js, true);
+    if (problems.length) { console.error('smoke: problems\n' + problems.join('\n')); app.exit(1); return; }
+    console.log('smoke: every page drew clean'); app.exit(0);
+  } catch (e) { console.error('smoke: ' + e.message); app.exit(1); }
+}
 const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {

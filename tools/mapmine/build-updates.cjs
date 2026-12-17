@@ -287,10 +287,30 @@ function sections(changes, base, cur = {}) {
 }
 const counts = (s, total) => ({ stats: total, weapons: s.weapons.length, storm: s.storm.length, loot: s.loot.length, sprites: s.sprites.length, game: s.game.length, other: s.other.length });
 
+// ---------- the island, as the map's own categories: chests, ammo boxes, vending machines... before and after ----------
+// (a raw diff of every object, trees and building pieces included, was thousands of lines nobody could read)
+const MARKERS = [process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'map', 'markers.json')].find((f) => f && fs.existsSync(f));
+const BUNDLED_MARKERS = path.join(process.env.POLARIS_BUNDLED || path.join(ROOT, 'data'), 'map', 'markers.json');
+function catsOf(file) {
+  try { const m = JSON.parse(fs.readFileSync(file, 'utf8')); const out = {}; for (const g of m.groups || []) for (const c of g.cats || []) out[c.key] = { name: c.name, group: g.name, count: c.count ?? (c.points || []).length }; return { build: m.build || '', cats: out }; } catch { return null; }
+}
+function catDiff(prev, cur) {
+  if (!prev || !cur) return null;
+  const rows = [];
+  for (const k of new Set([...Object.keys(prev), ...Object.keys(cur)])) {
+    const a = prev[k]?.count ?? 0, b = cur[k]?.count ?? 0; if (a === b) continue;
+    rows.push({ key: k, name: (cur[k] || prev[k]).name, group: (cur[k] || prev[k]).group, before: a, after: b });
+  }
+  return rows.sort((x, y) => Math.abs(y.after - y.before) - Math.abs(x.after - x.before));
+}
+
 // ---------- island actors (map) ----------
 function actorDiff(prevFile, curFile) {
   if (!prevFile || !curFile || !fs.existsSync(prevFile) || !fs.existsSync(curFile)) return null;
-  const load = (f) => { const d = new Map(); for (const line of fs.readFileSync(f, 'utf8').split('\n')) { if (!line.trim()) continue; try { const a = JSON.parse(line); d.set(`${a.cls}|${a.name}`, a); } catch { /* skip */ } } return d; };
+  // island geometry (HLODs, foliage, landscape, mesh partitions) isn't read since 0.7: an older read that has it must not
+  // count it as removed
+  const SKIPPED = /HLOD|^InstancedFoliageActor$|^Landscape|^MeshPartition$/;
+  const load = (f) => { const d = new Map(); for (const line of fs.readFileSync(f, 'utf8').split('\n')) { if (!line.trim()) continue; try { const a = JSON.parse(line); if (!SKIPPED.test(a.cls)) d.set(`${a.cls}|${a.name}`, a); } catch { /* skip */ } } return d; };
   const a = load(prevFile), b = load(curFile);
   const near = (x, y) => { let best = null, bd = Infinity; for (const p of POIS) { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; best = p; } } return best && bd < 25000 ? best.name : null; };
   const list = (src, keys) => { const by = {}; for (const k of keys) { const act = src.get(k); const poi = near(act.x, act.y) || 'open island'; by[act.cls] ??= {}; by[act.cls][poi] = (by[act.cls][poi] || 0) + 1; } return Object.entries(by).map(([cls, where]) => ({ cls, count: Object.values(where).reduce((s, n) => s + n, 0), where })).sort((x, y) => y.count - x.count); };
@@ -334,6 +354,12 @@ async function cosmeticsBetween(fromMs, toMs) {
     const patch = prev ? buildChanges(prev, base, tables) : null;
     const s = patch ? sections(patch.changes, base) : null;
     const map = actorDiff(opt('--prev-actors', path.join(__dirname, 'actors3.jsonl')), opt('--actors', path.join(__dirname, 'actors4.jsonl')));
+    // the map's categories against the build before: the last read's, else the bundled map when it's from an older build
+    const curM = MARKERS ? catsOf(MARKERS) : null;
+    const bundled = catsOf(BUNDLED_MARKERS);
+    const prevCats = state.cats || (bundled && curM && bundled.build !== curM.build ? bundled.cats : null);
+    if (map && curM) { map.cats = catDiff(prevCats, curM.cats); map.other = (map.added || []).length + (map.removed || []).length; delete map.added; delete map.removed; }
+    if (curM) state.cats = curM.cats;
     const from = Date.parse(build.date) - LEAD;
     const cosmetics = await cosmeticsBetween(from, Date.now());
     entries.push({ id: `update-${build.cl}`, kind: 'update', version: build.version, cl: build.cl, build: build.build, date: build.date, prevCl: state.cl || null, map, cosmetics, notes: 'https://www.fortnite.com/news',
@@ -354,7 +380,7 @@ async function cosmeticsBetween(fromMs, toMs) {
   if (!entries.length) { console.log('nothing new: same build, same hotfix'); return; }
   const out = { generated: new Date().toISOString(), build: build.build, source: 'Hotfix payloads cached by the game (EMS) diffed against the game files and the previous run; game tables, island actors and new cosmetics per build.', entries: [...entries.reverse(), ...(data.entries || []).filter(e => !entries.some(n => n.id === e.id))].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)) };
   fs.writeFileSync(OUT, JSON.stringify(out));
-  fs.writeFileSync(STATE, JSON.stringify({ cl: build.cl, buildDate: build.date, hotfix: hot.cur, hotfixDate: hot.date, updated: new Date().toISOString() }));
+  fs.writeFileSync(STATE, JSON.stringify({ cl: build.cl, buildDate: build.date, hotfix: hot.cur, hotfixDate: hot.date, cats: state.cats || null, updated: new Date().toISOString() }));
   for (const e of entries) { const c = e.counts; console.log(`${e.kind} ${e.version} CL ${e.cl} ${e.date}` + (c ? ` · ${c.stats} values: ${c.weapons} weapons, ${c.storm} storm, ${c.loot} loot, ${c.sprites} sprites, ${c.game} game data, ${c.other} other` : '') + (e.kind === 'update' ? ` · map ${e.map ? `+${e.map.added.length}/-${e.map.removed.length} kinds, ${e.map.moved} moved` : 'n/a'} · cosmetics ${e.cosmetics?.count ?? 'n/a'}` : '')); }
   console.log(`-> ${OUT} (${out.entries.length} entries)`);
 })();

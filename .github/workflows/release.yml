@@ -87,8 +87,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/smoke" && echo '{"welcomed":true,"mineAuto":false,"autoDownload":false}' > "$RUNNER_TEMP/smoke/store.json"
-          POLARIS_SMOKE=1 POLARIS_DATA_DIR="$RUNNER_TEMP/smoke" timeout 150 dist/win-unpacked/Polaris.exe --hidden
-          echo "the packaged app started and drew its first page"
+          POLARIS_SMOKE=1 POLARIS_DATA_DIR="$RUNNER_TEMP/smoke" timeout 280 dist/win-unpacked/Polaris.exe --hidden
+          echo "the packaged app started and every page drew clean"
 
       - name: Checksums
         shell: bash

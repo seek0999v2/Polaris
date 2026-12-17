@@ -29,7 +29,7 @@ function summary(e) {
     if (e.counts?.weapons) parts.push(`${e.counts.weapons} weapon${e.counts.weapons > 1 ? 's' : ''} changed`);
     if (e.newWeapons?.length) parts.push(`${e.newWeapons.length} new weapon${e.newWeapons.length > 1 ? 's' : ''}`);
     if (e.cosmetics?.count) parts.push(`${e.cosmetics.count} cosmetics added`);
-    if (e.map) parts.push(e.map.added.length || e.map.removed.length || e.map.moved ? 'island changed' : 'island unchanged');
+    if (e.map) parts.push(e.map.cats?.length || e.map.added?.length || e.map.removed?.length ? 'island changed' : 'island unchanged');
     return parts.join(' · ') || (e.launch ? 'Season launch build' : 'Client update');
   }
   const c = e.counts || {}, parts = [];
@@ -111,9 +111,15 @@ const listHtml = (id, title, rows, label, note = '') => {
 
 function mapHtml(m) {
   if (!m) return '';
-  const changed = m.added.length || m.removed.length || m.moved;
-  const rows = (list, verb) => list.map(x => `<li><span class="uv-nm">${esc(x.cls.replace(/_C$/, '').replace(/^(BP|B|BGA)_/, '').replace(/_/g, ' '))}</span><span class="uv-what">${verb} ${x.count}: ${esc(Object.entries(x.where).map(([p, c]) => `${c} at ${p}`).join(', '))}</span></li>`).join('');
-  return card({ id: 'island', title: 'Island', body: changed ? `<ul class="uv-rows">${rows(m.added, 'added')}${rows(m.removed, 'removed')}${m.moved ? `<li><span class="uv-nm">Moved</span><span class="uv-what">${m.moved} actors</span></li>` : ''}</ul>` : `<p class="uv-note">No changes to the island in the readable game files: ${m.total.toLocaleString()} actors, all where they were.</p>` });
+  // what's on the map, by its own categories (chests, ammo, vending machines...), before and after this version
+  if (Array.isArray(m.cats)) {
+    const rows = m.cats.map((c) => `<li><span class="uv-nm">${esc(c.name)}</span>${chg(c.before, c.after)}<span class="uv-dd ${c.after > c.before ? 'up' : 'down'}">${c.after > c.before ? '+' : '−'}${Math.abs(c.after - c.before).toLocaleString()}</span></li>`).join('');
+    const rest = m.other ? `<p class="uv-note">Everything else on the island (trees, buildings, decorations) changed in ${m.other.toLocaleString()} kinds of object; the Map page shows the island as it is now.</p>` : '';
+    return card({ id: 'island', title: 'Island', count: m.cats.length || null, body: (rows ? `<ul class="uv-rows uv-cats">${rows}</ul>` : '<p class="uv-note">Same chests, loot, vehicles, NPCs and everything else on the map as before.</p>') + rest });
+  }
+  // an entry saved by an older read: just how much changed, never the raw object list
+  const n = (m.added?.length || 0) + (m.removed?.length || 0);
+  return card({ id: 'island', title: 'Island', body: `<p class="uv-note">${n ? `${n.toLocaleString()} kinds of object were added or removed and ${(m.moved || 0).toLocaleString()} moved. The Map page shows the island as it is now.` : `No changes to the island in the readable game files.`}</p>` });
 }
 
 function cosmeticsHtml(c, launch) {
@@ -170,7 +176,9 @@ function comingUp(cal) {
   const names = (list) => list.length > 4 ? `${list.slice(0, 3).map(nm).join(', ')} and ${list.length - 3} more` : list.map(nm).join(', ');
   const count = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const arrives = (x) => {
-    const parts = [x.known.length ? count(x.known.length, 'sprite') + ' return' : '', x.fresh ? count(x.fresh, 'new sprite') : '', x.variants ? count(x.variants, 'new variant') : ''].filter(Boolean);
+    // named sprites from this season are new (Winterfest's Pepp, Chiri...), older ones come back from the vault
+    const cur = SP?.seasons?.at(-1)?.key, isNew = (sp) => cur && sp.season === cur, back = x.known.filter((sp) => !isNew(sp)).length, named = x.known.length - back;
+    const parts = [back ? count(back, 'sprite') + ' return' : '', named + x.fresh ? count(named + x.fresh, 'new sprite') : '', x.variants ? count(x.variants, 'new variant') : ''].filter(Boolean);
     if (!parts.length) return '';
     return `<div class="sc-in"><span class="sc-tag in">Arrives</span><b>${parts.join(' · ')}</b>${icons(x.known)}${x.fresh && !x.known.length ? `<small>Names and looks come with ${x.update ? `v${esc(x.update)}` : 'the update'}.</small>` : x.known.length ? `<small>${names(x.known)}${x.fresh ? `, plus ${count(x.fresh, 'brand-new one')}` : ''}</small>` : ''}</div>`;
   };
@@ -233,8 +241,8 @@ export function biggestChanges(e, max = 4) {
     if (!best.has(k) || Math.abs(rel) > Math.abs(best.get(k).rel)) best.set(k, { name: w.name, stat: st.label, rar, before: v.before, after: v.after, unit: st.unit, scale: st.scale, rel, good: (v.after - v.before) * st.dir > 0 });
   }
   const all = [...best.values()].sort((a, b) => Math.abs(b.rel) - Math.abs(a.rel));
-  // at most two cards per weapon, so one weapon's many stats don't fill the row
-  const pick = (list) => { const per = new Map(), out = []; for (const x of list) { const c = per.get(x.name) || 0; if (c < 2) { out.push(x); per.set(x.name, c + 1); } if (out.length >= max) break; } return out; };
+  // one card per weapon (its biggest move), so one weapon's near-identical stats (damage, damage at mid range) don't fill the row
+  const pick = (list) => { const per = new Map(), out = []; for (const x of list) { const c = per.get(x.name) || 0; if (c < 1) { out.push(x); per.set(x.name, c + 1); } if (out.length >= max) break; } return out; };
   return { buffs: pick(all.filter(x => x.good)), nerfs: pick(all.filter(x => !x.good)) };
 }
 function bigCard(x, i) {

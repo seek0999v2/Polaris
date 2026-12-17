@@ -3852,3 +3852,5 @@ body.fx-hold .dx-rays { animation-play-state: paused; }
 
 /* the Wrapped hint never sits on top of an open popout */
 body:has(#modal:not(.hidden)) #wr-pop { display: none; }
+.uv-cats .uv-dd { min-width: 54px; text-align: right; font: 13px fn, sans-serif; }
+.uv-cats .uv-dd.up { color: #4ade80; } .uv-cats .uv-dd.down { color: var(--red); }
