@@ -35,9 +35,15 @@ simple = { limit = 5, period = 60 }
 
 # every hour: giveaways close at their end time, and an unreached winner is handled after 14 days (giveaway.ts)
 [triggers]
-crons = ["23 * * * *", "*/2 * * * *"]   # hourly giveaways; player counts (official.ts every tick, the islands at random gaps, players.ts)
+crons = ["23 * * * *", "*/2 * * * *", "59 23 * * *", "0-4 0 * * *"]   # hourly giveaways; player counts, sprite calendar and the shop every 2 min; the shop reset (every 2 s, 23:59-00:05 UTC, shop.ts); (official.ts every tick, the islands at random gaps, players.ts)
 
 # Secret, set once by the owner: npx wrangler secret put GIVEAWAY_ADMIN_KEY   (a long random string, 24+ characters)
+
+# which copy of the Item Shop is current (shop.ts): D1 answers with the latest write everywhere, where KV can lag a minute
+[[d1_databases]]
+binding = "SHOP"
+database_name = "polaris-shop"
+database_id = "bb4fe28e-ce6f-4762-b46c-c8bdd4477013"
 
 [[kv_namespaces]]
 binding = "LIMITS"

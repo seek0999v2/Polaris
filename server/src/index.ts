@@ -26,11 +26,16 @@ import * as of from './official.ts';
 import * as share from './share.ts';
 import * as live from './live.ts';
 import * as shop from './shop.ts';
+// cron lines that run the shop's 2-second reset watch (shop.ts burst) instead of the usual work
+// (from 23:59, as Cloudflare starts cron runs up to ~40 seconds late and now and then not at all; each run looks for
+// 95 s, so they overlap)
+const BURST = new Set(['59 23 * * *', '0-4 0 * * *']);
 
 type Limiter = { limit(o: { key: string }): Promise<{ success: boolean }> };
 
 export interface Env {
   LIMITS: KVNamespace;
+  SHOP?: D1Database; // which copy of the Item Shop is current (shop.ts)
   ANTHROPIC_API_KEY: string;   // secret
   SIGNING_SECRET: string;      // secret: signs assistant replies and salts the hashes
   DAILY_LIMIT: string;
@@ -146,6 +151,8 @@ export default {
   // every hour: closes a giveaway at its end time, and handles a winner not reached within 14 days
   async scheduled(e: ScheduledController, env: Env, ctx: ExecutionContext) {
     // hourly: giveaways; every few minutes: player counts (which read only at random 8-16 minute gaps, players.ts)
+    // the shop reset: every minute from 00:00 to 00:04 UTC, looking every 2 seconds (shop.ts burst)
+    if (BURST.has(e.cron)) { if (env.EPIC_BOT) { const at = Date.now(); ctx.waitUntil(shop.burst(env).catch((err) => 'failed: ' + (err instanceof Error ? err.message : err)).then((r) => { console.log('shop burst', r); return shop.logWatch(env, at, r); })); } return; }
     if (e.cron === '23 * * * *') ctx.waitUntil(gw.tick(gwDeps(env)).then((r) => { if (r !== 'none' && r !== 'nothing') console.log('giveaway', r); }));
     else ctx.waitUntil(pc.tick(env).then((r) => { if (r && r !== 'wait' && r !== 'no_bot') console.log('players', r); }).catch((err) => console.log('players failed', err instanceof Error ? err.message : err)));
     // what Epic has switched on for sprites (live.ts), every 10 minutes
@@ -202,11 +209,20 @@ export default {
       const d = await share.read(env.LIMITS, sm[1]);
       return d ? new Response(JSON.stringify(d), { headers: { ...pub, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=60' } }) : json({ error: 'gone' }, 404, pub);
     }
-    // the Item Shop as Epic's catalog (shop.ts): public, the same for everyone, cached a minute at the edge
-    if (url.pathname === '/v1/shop/catalog' && req.method === 'GET') {
-      const c = await shop.catalog(env);
-      return c ? new Response(c.text, { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Polaris-Changed, ETag', 'X-Polaris-Changed': new Date(c.changed).toISOString(), ETag: '"' + c.hash + '"' } }) : json({ error: 'not_yet' }, 503, h);
+    // the Item Shop as Epic's catalog and its page layout (shop.ts): public, the same for everyone, cached 5 seconds at
+    // the edge; a client that already has the current copy (If-None-Match) gets a tiny 304 instead of the megabytes
+    if ((url.pathname === '/v1/shop/catalog' || url.pathname === '/v1/shop/layout') && req.method === 'GET') {
+      const kind = url.pathname === '/v1/shop/catalog' ? 'catalog' : 'layout';
+      const p = await shop.pointer(env, kind);
+      if (!p) return json({ error: 'not_yet' }, 503, h);
+      const tag = '"' + p.hash + '"';
+      const head = { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=5', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Polaris-Changed, ETag', 'X-Polaris-Changed': new Date(p.changed).toISOString(), ETag: tag };
+      // compressed replies carry the tag as weak (W/"..."), which clients send back as it is
+      if ((req.headers.get('If-None-Match') || '').split(',').some((t) => t.trim().replace(/^W\//, '') === tag)) return new Response(null, { status: 304, headers: head });
+      const text = await shop.body(env, kind, p.hash);
+      return text ? new Response(text, { headers: head }) : json({ error: 'not_yet' }, 503, h);
     }
+    if (url.pathname === '/v1/shop/status' && req.method === 'GET') return new Response(JSON.stringify(await shop.status(env)), { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
     // the sprite rotations Epic has switched on, with their exact times (live.ts): public, the same for everyone
     if (url.pathname === '/v1/live/sprites' && req.method === 'GET') {
       const d = await live.read(env);
