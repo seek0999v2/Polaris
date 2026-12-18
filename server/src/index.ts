@@ -25,6 +25,7 @@ import * as pc from './players.ts';
 import * as of from './official.ts';
 import * as share from './share.ts';
 import * as live from './live.ts';
+import * as hotfix from './hotfix.ts';
 import * as shop from './shop.ts';
 // cron lines that run the shop's 2-second reset watch (shop.ts burst) instead of the usual work
 // (from 23:59, as Cloudflare starts cron runs up to ~40 seconds late and now and then not at all; each run looks for
@@ -157,6 +158,8 @@ export default {
     else ctx.waitUntil(pc.tick(env).then((r) => { if (r && r !== 'wait' && r !== 'no_bot') console.log('players', r); }).catch((err) => console.log('players failed', err instanceof Error ? err.message : err)));
     // what Epic has switched on for sprites (live.ts), every 10 minutes
     if (e.cron !== '23 * * * *' && env.EPIC_BOT) ctx.waitUntil(live.refresh(env).catch((err) => console.log('live flags failed', err instanceof Error ? err.message : err)));
+    // quest rewards Epic changed by hotfix (hotfix.ts), every 10 minutes
+    if (e.cron === '*/2 * * * *' && env.EPIC_BOT && new Date(e.scheduledTime).getUTCMinutes() % 10 === 0) ctx.waitUntil(hotfix.refresh(env).catch((err) => console.log('quest hotfixes failed', err instanceof Error ? err.message : err)));
     // the Item Shop straight from Epic's catalog (shop.ts), every 2 minutes
     if (e.cron !== '23 * * * *' && env.EPIC_BOT) ctx.waitUntil(shop.refresh(env).catch((err) => console.log('shop catalog failed', err instanceof Error ? err.message : err)));
   },
@@ -223,6 +226,11 @@ export default {
       return text ? new Response(text, { headers: head }) : json({ error: 'not_yet' }, 503, h);
     }
     if (url.pathname === '/v1/shop/status' && req.method === 'GET') return new Response(JSON.stringify(await shop.status(env)), { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+    // quest rewards Epic changed after the update (hotfix.ts): public, the same for everyone
+    if (url.pathname === '/v1/live/quests' && req.method === 'GET') {
+      const d = await hotfix.read(env);
+      return d ? new Response(JSON.stringify({ at: d.at, changed: d.changed, quests: d.quests }), { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=300', 'Access-Control-Allow-Origin': '*' } }) : json({ error: 'not_yet' }, 503, h);
+    }
     // the sprite rotations Epic has switched on, with their exact times (live.ts): public, the same for everyone
     if (url.pathname === '/v1/live/sprites' && req.method === 'GET') {
       const d = await live.read(env);
