@@ -33,7 +33,7 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   // the old app's "a newer version is out", which is this version
   const saved = () => { const r = latest || get('release', null); return r ? { ...r, current: current(), newer: newer(r.version, current()) } : null; };
   const isFix = (a, b) => { const x = parse(a), y = parse(b); return x[0] === y[0] && x[1] === y[1]; };
-  const state = () => ({ latest: saved(), download: dl, current: current(), autoDownload: get('autoDownload', true) });
+  const state = () => ({ latest: saved(), download: dl, current: current(), autoDownload: get('autoDownload', true), updateOnOpen: get('updateOnOpen', true) });
   let onProgress = null; // the updating window, while it is open
   const push = () => { send('release:state', state()); onProgress?.(); };
 
@@ -176,6 +176,9 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     if (!dl.sha256 || await sha256File(dl.file) !== dl.sha256) { await fsp.rm(dl.file, { force: true }).catch(() => {}); dl = null; push(); throw new Error('CHECKSUM_MISMATCH'); }
   }
   function spawnInstaller(args) {
+    // development only: the whole update runs, then stops short of starting the installer (it would update this PC's
+    // installed Polaris); a file says it got there. Packaged builds never read this.
+    if (!app.isPackaged && process.env.POLARIS_UPDATE_DRY) { fs.writeFileSync(path.join(dir(), 'dry-run.json'), JSON.stringify({ version: dl.version, args, at: Date.now() })); const fake = new (require('node:events'))(); fake.unref = () => {}; return fake; }
     const env = { ...process.env }; delete env.PORTABLE_EXECUTABLE_FILE; delete env.PORTABLE_EXECUTABLE_DIR; delete env.PORTABLE_EXECUTABLE_APP_FILENAME;
     fs.writeFileSync(path.join(dir(), 'auto-update.json'), JSON.stringify({ version: dl.version, at: Date.now() }));
     return spawn(dl.file, args, { detached: true, stdio: 'ignore', cwd: path.dirname(dl.file), env, windowsHide: false });
@@ -213,6 +216,19 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
     });
   }
 
+  // Update as Polaris opens (Settings -> Update when Polaris opens, on by default): true when a newer version with a
+  // checked installer is out and this one wasn't just tried. A try that didn't take (Polaris opening again on the old
+  // version within 6 hours) isn't repeated on every start; the green arrow still updates by hand.
+  async function dueOnOpen() {
+    if (!get('updateOnOpen', true) || (!app.isPackaged && !process.env.POLARIS_RELEASE_TEST_VERSION)) return false;
+    const l = await check(true).catch((e) => { console.log('[release] check on open:', e.message); return saved(); });
+    if (!l?.newer || !l.download || !l.sha256) return false;
+    const tried = get('updateTried', null);
+    if (tried && tried.version === l.version && Date.now() - tried.at < 6 * HOUR) return false;
+    set('updateTried', { version: l.version, at: Date.now() });
+    return true;
+  }
+
   function schedule() {
     setTimeout(() => check().catch(() => {}), 20 * 1000);
     setInterval(() => check().catch(() => {}), HOUR / 2);
@@ -220,5 +236,5 @@ module.exports = function createRelease({ app, get, set, send, notify, quit }) {
   // when the window is opened again after a while, look straight away instead of waiting for the timer
   const freshen = () => { const at = saved()?.checked || 0; if (Date.now() - at > 10 * 60 * 1000) check().catch(() => {}); };
 
-  return { check, freshen, history, download, install, update, state, schedule, latest: saved, repo: () => repo, newer, isFix, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); } };
+  return { check, freshen, history, download, install, update, state, schedule, dueOnOpen, latest: saved, repo: () => repo, newer, isFix, setAutoDownload: (on) => { set('autoDownload', !!on); push(); return state(); }, setUpdateOnOpen: (on) => { set('updateOnOpen', !!on); push(); return state(); } };
 };

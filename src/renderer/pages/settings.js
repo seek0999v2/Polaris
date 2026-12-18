@@ -30,6 +30,7 @@ export async function renderSettings(root) {
       <div class="setting"><div class="setting-l"><label>Cached data</label><div class="hint">Clear it if something looks stale.</div></div><div class="setting-r"><button class="button-grey" id="cache">Clear cache</button></div></div>
       <div class="setting"><div class="setting-l"><label>Your data</label><div class="hint">Everything stays on this PC. Only questions you type into Ask leave it.</div></div><div class="setting-r"><button class="button-grey" id="opendata">Open data folder</button><button class="button-red" id="wipe">Delete my data…</button></div></div>
       <div class="setting"><div class="setting-l"><label>Version</label><div class="hint" id="rel">Polaris v${esc(version)}</div></div><div class="setting-r"><button class="button hidden" id="reldl">Download</button><button class="button-grey" id="relnotes">Patch notes</button><button class="button-grey" id="relcheck">Check for updates</button></div></div>
+      <div class="setting"><div class="setting-l"><label for="openupd">Update when Polaris opens</label><div class="hint">When a new version is out, Polaris updates itself as you open it and reopens in a few seconds. Off: the green arrow in the header waits for you.</div></div><div class="setting-r">${toggle('openupd', true)}</div></div>
       <div class="setting"><div class="setting-l"><label for="autodl">Download updates automatically</label><div class="hint">New versions download in the background; the green arrow in the header updates Polaris in one click when you are ready.</div></div><div class="setting-r">${toggle('autodl', true)}</div></div>
       <div class="setting"><div class="setting-l"><label>About</label><div class="hint">Polaris is an unofficial Fortnite companion. Free, no ads, nothing for sale. Live data from <a href="https://fortnite-api.com">fortnite-api.com</a>; map and sprite data read from your installed game files.<br><br>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris follows Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</div></div><div class="setting-r"><button class="button-red" id="quit">Quit Polaris</button></div></div>
     </div>`;
@@ -74,6 +75,7 @@ export async function renderSettings(root) {
     const el = root.querySelector('#rel'), dl = root.querySelector('#reldl'); if (!el) return;
     const r = st?.latest, d = st?.download;
     root.querySelector('#autodl').checked = st?.autoDownload !== false;
+    root.querySelector('#openupd').checked = st?.updateOnOpen !== false;
     if (!r) { el.textContent = `Polaris v${version}`; dl.classList.add('hidden'); return; }
     if (!r.newer) { el.textContent = `Polaris v${version} is the latest version. Checked ${timeAgo(r.checked)}.`; dl.classList.add('hidden'); return; }
     const ready = d && d.done, busy = d && d.active && !d.done;
@@ -83,6 +85,7 @@ export async function renderSettings(root) {
   };
   window.fc.release.state().then(paintRel).catch(() => paintRel(null));
   const offRel = window.fc.release.onState((st) => { if (root.querySelector('#rel')) paintRel(st); });
+  root.querySelector('#openupd').onchange = async (e) => { paintRel(await window.fc.release.setUpdateOnOpen(e.target.checked)); toast(e.target.checked ? 'Polaris updates itself when you open it' : 'Updates wait for you to click the green arrow'); };
   root.querySelector('#autodl').onchange = async (e) => { paintRel(await window.fc.release.setAutoDownload(e.target.checked)); toast(e.target.checked ? 'Updates download on their own' : 'Updates wait for you to click Download'); };
   root.querySelector('#relnotes').onclick = () => navigate('patchnotes');
   root.querySelector('#relcheck').onclick = async (e) => {

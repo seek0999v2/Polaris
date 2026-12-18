@@ -368,6 +368,7 @@ function showWindow() {
   if (maximizeOnShow) { maximizeOnShow = false; win.maximize(); }
   win.show();
   win.focus();
+  if (updateOnShow) { updateOnShow = false; updateOnOpen(); return; }
   try { release.freshen(); } catch { /* not set up yet */ }
 }
 
@@ -411,7 +412,8 @@ function createWindow() {
   if (b.maximized) maximizeOnShow = true;
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.webContents.once('did-finish-load', () => boot('page loaded'));
-  const reveal = () => { clearTimeout(slow); if (!win || win.isDestroyed() || startHidden || win.isVisible()) return; showWindow(); };
+  // (not while an update that started as Polaris opened has the screen: the updating window stays alone)
+  const reveal = () => { clearTimeout(slow); if (!win || win.isDestroyed() || startHidden || updating || win.isVisible()) return; showWindow(); };
   const slow = setTimeout(reveal, 2500);
   win.once('ready-to-show', () => { boot('first paint'); reveal(); });
   win.once('show', () => opened());
@@ -475,7 +477,7 @@ async function smokePages() {
     app.exit(0);
   } catch (e) { console.error('smoke: ' + e.message); app.exit(1); }
 }
-const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'shopTag', 'upcomingSeen', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'updateOnOpen', 'updateTried', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'shopTag', 'upcomingSeen', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
@@ -789,7 +791,8 @@ const UPDATE_ERRORS = [
   [/INSTALLER_EXITED|INSTALLER_SLOW|ENOENT|EACCES|EPERM/, 'The installer did not start. Try again, or check that your antivirus is not blocking it.'],
   [/HTTP|ENOTFOUND|ECONN|EAI_AGAIN|timed out|socket|incomplete|network/i, 'Polaris could not reach polaris.fm. Check your connection and try again.'],
 ];
-ipcMain.handle('release:update', async () => {
+ipcMain.handle('release:update', () => startUpdate());
+async function startUpdate() {
   if (updating) return true;
   updating = true;
   const ui = require('./updater-ui.cjs');
@@ -808,8 +811,17 @@ ipcMain.handle('release:update', async () => {
   await u.shown;
   run();
   return true;
-});
+}
 ipcMain.handle('release:setAutoDownload', (_e, on) => release.setAutoDownload(on));
+ipcMain.handle('release:setUpdateOnOpen', (_e, on) => release.setUpdateOnOpen(on));
+// a new version when Polaris opens: the same update as "Update now", straight away. Started hidden with Windows, it
+// waits for the window to be opened, so nothing pops up at login. A check that takes too long leaves the green arrow.
+let updateOnShow = false;
+async function updateOnOpen() {
+  const t0 = Date.now();
+  try { if (await release.dueOnOpen() && Date.now() - t0 < 20000 && !quitting) startUpdate(); }
+  catch (e) { console.log('[release] update on open:', e.message); }
+}
 
 // Epic account link: read-only profile sync for mastered sprites, the locker, quests and career
 const epic = require('./epic.cjs')({ app, get, set, send: (ch, data) => { try { win?.webContents.send(ch, data); } catch { /* window gone */ } }, notify, safeStorage, openExternal: (u) => shell.openExternal(u), loadSprites: () => datamine.load('sprites') });
@@ -968,6 +980,7 @@ if (SETUP_MODE) {
       scheduleChecks();
       datamine.schedule();
       release.schedule();
+      if (startHidden) updateOnShow = true; else updateOnOpen();
       epic.schedule();
       // early shop: a section on Epic's shop page before it goes on sale (server shop.ts) -> an alert, every 15 minutes
       // (the first look only records what's there, so starting Polaris never sends a burst)

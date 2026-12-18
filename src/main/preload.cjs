@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('fc', {
     install: () => ipcRenderer.invoke('release:install'),
     update: () => ipcRenderer.invoke('release:update'),
     setAutoDownload: (on) => ipcRenderer.invoke('release:setAutoDownload', on),
+    setUpdateOnOpen: (on) => ipcRenderer.invoke('release:setUpdateOnOpen', on),
     onState: (cb) => { const h = (_e, s) => cb(s); ipcRenderer.on('release:state', h); return () => ipcRenderer.removeListener('release:state', h); },
   },
   replays: { list: () => ipcRenderer.invoke('replays:list'), detail: (file) => ipcRenderer.invoke('replays:detail', file), routes: () => ipcRenderer.invoke('replays:routes'), onRoutes: (cb) => { const f = (_e, p) => cb(p); ipcRenderer.on('replays:routes-progress', f); return () => ipcRenderer.removeListener('replays:routes-progress', f); }, folder: () => ipcRenderer.invoke('replays:folder'), review: (req) => ipcRenderer.invoke('replays:review', req) },
