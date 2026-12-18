@@ -101,10 +101,13 @@ export function lootNow(data, updates) {
   const out = new Map();
   if (!data?.sprites) return out;
   const hot = [...(updates?.entries || [])].filter((e) => e.kind === 'hotfix' && newerOrSame(e.version, data.build)).sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  // per row: the first "before" (the files' value) and the last "after" (what's live)
+  // per row: the first "before" (the files' value) and the last "after" (what's live). Only rows aimed at this season's
+  // sprite table (SpriteLibrary_<season>): an older season's table has the same row names but isn't in the game's loot
+  const season = String(data.seasons?.at(-1)?.key || '').toLowerCase();
+  const ours = (l) => !l.from || !/^SpriteLibrary_/i.test(l.from) || !season || l.from.toLowerCase() === 'spritelibrary_' + season;
   const rows = new Map();
   for (const e of hot) for (const l of e.loot || []) {
-    const pkg = packageOf(l.row); if (!pkg || !/ sprite \(.+ variant\)$/i.test(String(l.item || ''))) continue;
+    const pkg = packageOf(l.row); if (!pkg || !ours(l) || !/ sprite \(.+ variant\)$/i.test(String(l.item || ''))) continue;
     const r = rows.get(l.row) || { pkg, item: String(l.item).toLowerCase(), before: Number(l.before) || 0 };
     r.after = Number(l.after) || 0; r.date = String(e.date).slice(0, 10); rows.set(l.row, r);
   }

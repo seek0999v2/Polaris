@@ -40,9 +40,17 @@ const pct = (n) => Math.round(n * 1000) / 10;
 
 const dump = load('bc-dump.json'), wids = Object.assign(load('wids.json'), load('pkgitems.json'));
 const stats = Object.assign(load('stats.json'), fs.existsSync(path.join(dumpDir, 'athena-rw.json')) ? load('athena-rw.json') : {}, fs.existsSync(path.join(dumpDir, 'stats-extra.json')) ? load('stats-extra.json') : {});
+// Epic's live hotfix over every table read here (loot, level modifiers, vault counts, overshield, weapon stats): the page
+// shows what players get today, not what shipped with the update
+const { readHotfix, applyHotfix } = require('./hotfix.cjs');
+const HOT = readHotfix([process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'updates', 'state.json'), path.join(BUNDLED, 'updates', 'state.json')].filter(Boolean));
+const hotCells = applyHotfix(dump, HOT.rows) + applyHotfix(stats, HOT.rows) + applyHotfix(wids, HOT.rows);
 const table = (re) => { const k = Object.keys(dump).find(p => re.test(p)); if (!k) throw new Error('missing table ' + re); return dump[k]; };
 const statTables = {}; for (const [p, exps] of Object.entries(stats)) statTables[assetName(p)] = rowsOf(exps);
-const statRow = (tbl, row) => (statTables[tbl] || {})[row] || Object.values(statTables).map(t => t[row]).find(Boolean) || null;
+// the season's Battle Royale playlist (BrotherBouquet) builds its weapon table from TurtlePecanRangedWeapons_B with
+// BrotherBouquetRangedWeaponsOverrides on top (COMP_BrotherBouquetRangedWeaponsOverrides_TurtlePecan): its rows win
+const OVERRIDE = statTables.BrotherBouquetRangedWeaponsOverrides || {};
+const statRow = (tbl, row) => OVERRIDE[row] || (statTables[tbl] || {})[row] || Object.values(statTables).map(t => t[row]).find(Boolean) || null;
 
 // ---- items: every WID/AGID we know about, keyed by asset name
 const items = {};
@@ -147,19 +155,41 @@ const byRarity = (list) => { const o = {}; for (const e of list) o[e.rarity] = r
 const tierOf = (group) => tiers.find(t => t.TierGroup === group);
 const drops = (t) => t ? [t.NumLootPackageDropsRange.X, Math.round(t.NumLootPackageDropsRange.Y * 100) / 100] : null;
 
+// what a container on one tier group rolls: each of the group's packages, weighted by its row (a 0 row never rolls)
+const groupShare = (g) => {
+  const rows = tiers.filter(t => t.TierGroup === g && t.Weight > 0), tot = rows.reduce((a, t) => a + t.Weight, 0), out = new Map();
+  for (const t of rows) for (const e of share(pkg(t.LootPackage))) { const o = out.get(e.id) || { ...e, pct: 0 }; o.pct += e.pct * t.Weight / tot; out.set(e.id, o); }
+  return [...out.values()];
+};
+const sumPct = (list) => r1(list.reduce((a, e) => a + e.pct, 0));
+// the chance one roll on a tier group is an Infinite item, from the raw weights (no rounding on the way)
+const infChance = (g) => {
+  const rows = tiers.filter(t => t.TierGroup === g && t.Weight > 0), tot = rows.reduce((a, t) => a + t.Weight, 0);
+  let f = 0; for (const t of rows) { const ps = pkg(t.LootPackage), all = ps.reduce((a, p) => a + p.Weight, 0), inf = ps.filter(p => rarityOf(entryId(p)) === 'Infinite').reduce((a, p) => a + p.Weight, 0); if (all) f += t.Weight / tot * inf / all; }
+  return pct(f);
+};
+// a name for anything a package hands out: its own item, else its Infinite twin's name without "Infinite" (the Toy Car's
+// Rare copy is only reached through a LIST_ row, so its own definition isn't read)
+const itemName = (id) => /^LIST_Ammo/.test(id) ? 'Ammo' : items[id]?.name || (items[id.replace(/_(C|UC|R|VR|SR)$/, '_X')]?.name || '').replace(/^Infinite /, '') || id;
 const perLevel = levels.map(({ level: L }) => {
-  const pedestal = share(pkg(`BrightCalm_Exotics_WL${L}_Package`));
-  const chest = share(pkg(`BrightCalm_EpicWeapons_WL${L}_Package`));
-  const vaultW = share(pkg(`BrightCalm_Reward_L${L}_Weapons`));
-  const floor = tiers.filter(t => t.TierGroup === `BrightCalm_FloorLoot_WL${L}`); const floorTot = floor.reduce((a, t) => a + t.Weight, 0);
-  const floorX = floor.filter(t => /Exotics/.test(t.LootPackage)).reduce((a, t) => a + t.Weight, 0);
-  const vt = tierOf(`BrightCalm_Reward_L${L}`);
+  // the Infinite weapon in each open tower (and vault) rolls BrightCalm_EpicWeapons_WL<n>: its Epic package row weighs 0
+  // and its _Infinite row 1, so it's always one of that level's Infinite weapons
+  const tower = groupShare(`BrightCalm_EpicWeapons_WL${L}`);
+  const pedestal = (tower.length ? tower : share(pkg(`BrightCalm_Exotics_WL${L}_Package`))).filter(e => e.rarity === 'Infinite');
+  // the locked Infinite chests: BP_GSC_BrightCalm_WorldMod_Outcome_UnlockChests hands them ChampionLootTiers
+  // BrightCalm_Reward_L<n> when an Infinite invades (the towers' own locked chests too)
+  const vt = tierOf(`BrightCalm_Reward_L${L}`), rp = pkg(`BrightCalm_Reward_L${L}_Package`);
+  const rw = share(pkg(`BrightCalm_Reward_L${L}_Weapons`));
+  const extras = [...new Set(rp.filter(p => p.LootPackageCall !== `BrightCalm_Reward_L${L}_Weapons`).map(p => entryId(p)).filter(Boolean).map(itemName))];
+  // floor loot: the level's floor tier rows; the Exotics row's share is the chance a weapon on the ground is Infinite
+  const floor = tiers.filter(t => t.TierGroup === `BrightCalm_FloorLoot_WL${L}` && t.Weight > 0); const floorTot = floor.reduce((a, t) => a + t.Weight, 0);
+  const floorXRows = floor.filter(t => /Exotics/.test(t.LootPackage)), floorX = floorXRows.reduce((a, t) => a + t.Weight, 0);
+  const floorItems = floorXRows.length ? share(pkg(floorXRows[0].LootPackage)).filter(e => e.rarity === 'Infinite') : [];
   return {
     level: L,
-    pedestal: pedestal.map(e => ({ id: e.id, name: e.name, pct: e.pct })),
-    infiniteChest: { anyInfinite: r1(chest.filter(e => e.rarity === 'Infinite').reduce((a, e) => a + e.pct, 0)), items: chest.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })), epicPool: chest.filter(e => e.rarity === 'Epic').length },
-    vaultChest: { drops: drops(vt), weaponRolls: 2, rarity: byRarity(vaultW), pool: [...new Set(vaultW.filter(e => /^WID/.test(e.id)).map(e => e.name))] },
-    floorLoot: { infinitePct: pct(floorX / floorTot), items: pedestal.map(e => ({ id: e.id, name: e.name, pct: pct(floorX / floorTot * e.pct / 100) })) },
+    pedestal: pedestal.map(e => ({ id: e.id, name: e.name, pct: r1(e.pct) })), towerInfinite: tower.length ? infChance(`BrightCalm_EpicWeapons_WL${L}`) : sumPct(pedestal),
+    lockedChest: { drops: drops(vt), weaponRolls: rp.filter(p => p.LootPackageCall === `BrightCalm_Reward_L${L}_Weapons`).length, rarity: byRarity(rw), anyInfinite: sumPct(rw.filter(e => e.rarity === 'Infinite')), pool: [...new Set(rw.filter(e => /^WID|^LIST_Item/.test(e.id)).map(e => e.name))], extras },
+    floorLoot: { infinitePct: floorTot ? pct(floorX / floorTot) : 0, items: floorItems.map(e => ({ id: e.id, name: e.name, pct: floorTot ? pct(floorX / floorTot * e.pct / 100) : 0 })) },
   };
 });
 const poiPkg = (id, cat) => share(pkg(id).filter(p => p.LootPackageCategory === cat && /^WID|LIST_/.test(entryId(p) || '')));
@@ -168,9 +198,23 @@ const poiChests = {
   major: { label: 'Infinite POI chest (large POI)', drops: drops(tierOf('BrightCalm_MajorIPOI')), slots: [poiPkg('BrightCalm_MajorIPOI_Package', 0), poiPkg('BrightCalm_MajorIPOI_Package', 1)].map(s => ({ rarity: byRarity(s), infinite: [] })) },
   fishing: { label: 'Fishing spot inside an Infinite POI', drops: drops(tierOf('BrightCalm_MinorIPOI_FishingSpot')), slots: [poiPkg('BrightCalm_MinorIPOI_FishingSpot_Package', 0)].map(s => ({ rarity: byRarity(s), infinite: s.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })) })) },
 };
-const genericX = share(pkg('BrightCalm_EpicWeapons_Package'));
-const generic = { anyInfinite: r1(genericX.filter(e => e.rarity === 'Infinite').reduce((a, e) => a + e.pct, 0)), items: genericX.filter(e => e.rarity === 'Infinite').map(e => ({ id: e.id, name: e.name, pct: e.pct })) };
-const vaultExtras = [...new Set(pkg('BrightCalm_Reward_L1_Package').filter(p => p.LootPackageCategory >= 2 && assetName(p.ItemDefinition?.AssetPathName)).map(p => weaponName(assetName(p.ItemDefinition.AssetPathName))))];
+// Infinity Vault sprite chest (BrotherBouquetLootPackages_Client): a vault holds one at BrightCalm.Vault.SpriteVariantChestChance and
+// it gives one Infinite sprite variant. Each level's package is the level below at weight 100 plus that level's new sprite, so
+// level 1 is Specks or Stitchup and Fin joins at 10, almost never. Levels without a package of their own are left out.
+const bbKey = Object.keys(dump).find(p => /BrotherBouquetLootPackages_Client/.test(p));
+const bbRows = bbKey ? Object.values(rowsOf(dump[bbKey])) : [];
+const spritePkg = (id, seen = new Set()) => {
+  if (seen.has(id)) return {}; seen.add(id);
+  const rows = bbRows.filter(r => r.LootPackageID === id && r.Weight > 0), tot = rows.reduce((a, r) => a + r.Weight, 0), o = {};
+  for (const r of rows) {
+    const share = r.Weight / tot;
+    if (r.LootPackageCall) for (const [k, p] of Object.entries(spritePkg(r.LootPackageCall, new Set(seen)))) o[k] = (o[k] || 0) + share * p;
+    else { const k = assetName(r.ItemDefinition?.AssetPathName).replace(/^ESD_/, '').replace(/Sprite_Variant_I$/, '_Variant_I'); if (k) o[k] = (o[k] || 0) + share; }
+  }
+  return o;
+};
+const vaultSpriteChest = bbRows.length ? Object.fromEntries(levels.map(({ level: L }) => [L, spritePkg(`BrightCalm_SpriteChest_WL${L}_Package`)])
+  .filter(([, o]) => Object.keys(o).length).map(([L, o]) => [L, Object.fromEntries(Object.entries(o).map(([k, p]) => [k, Math.round(p * 1e8) / 1e6]))])) : null;
 
 // ---- places: towers (Infinite Ruins), temples (Infinity Vaults), Infinite chests, Infinite POIs
 const markers = JSON.parse(fs.readFileSync(MARKERS_FILE, 'utf8'));
@@ -183,6 +227,12 @@ const towers = layer('tower').map(pt => ({ x: pt[0], y: pt[1], near: nearest(pt,
 const templeSites = pois.filter(p => p.name === 'Infinity Vault');
 const doors = layer('vault'), vchests = layer('vault_chest');
 const temples = templeSites.map(site => ({ x: site.x, y: site.y, doors: doors.filter(d => dist(d, site) < 15000).length, chests: vchests.filter(d => dist(d, site) < 15000).length, near: nearest([site.x, site.y], named) }));
+// a temple the landmark list doesn't name yet (v44.10 added a seventh): its vault doors, grouped, stand in for it
+for (const d of doors) {
+  if (temples.some(t => dist(d, t) < 15000)) continue;
+  const here = { x: d[0], y: d[1] };
+  temples.push({ x: d[0], y: d[1], doors: doors.filter(e => dist(e, here) < 15000).length, chests: vchests.filter(e => dist(e, here) < 15000).length, near: nearest(d, named) });
+}
 const lockedChests = layer('infinite_chest').map(pt => [pt[0], pt[1]]);
 const tagNum = (t) => t.split('.').pop();
 const poiByTag = {}; for (const p of pois) if (/POI\.Generic/.test(p.tag)) poiByTag[tagNum(p.tag)] = p;
@@ -307,7 +357,8 @@ const out = {
   season: { name: 'Chapter 8 Season 1: Fortnite Infinite', codename: 'BrightCalm', started: '2026-11-29' },
   counts: { levels: levels.length, weapons: weapons.length, sprites: levels.reduce((a, l) => a + l.sprites.length, 0), towers: towers.length, temples: temples.length, lockedChests: lockedChests.length, infinitePois: infinitePois.length },
   levels, weapons, perLevel,
-  loot: { poiChests, anyWorldLevel: generic, vaultExtras, lockedChestDrops: drops(tierOf('BrightCalm_LockedChest_Epic')) },
+  loot: { poiChests, vaultSpriteChest },
+  hotfix: { from: HOT.from ? (HOT.from === 'EMS' ? 'game cache' : 'last updates run') : null, cells: hotCells },
   places: { frame: markers.frame, towers, temples, lockedChests, infinitePois },
   mechanics,
   strings: { anchor: txt(ui.RunSaverMatchStartNotification), saved: txt(ui.RunSaverEliminationSaved), invasion: txt(ui.EntranceHeaderInvasion), showdown: txt(ui.EntranceHeaderShowdown), locked: txt(sw.NotYetWorthy) },

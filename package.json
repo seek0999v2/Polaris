@@ -1,7 +1,7 @@
 {
   "name": "polaris-fortnite",
   "productName": "Polaris",
-  "version": "0.10.1",
+  "version": "0.11.0",
   "description": "Polaris: an unofficial Fortnite companion. Item shop, cosmetics, player stats, datamined map, sprites, Infinite and patch-by-patch updates.",
   "author": "seek0",
   "homepage": "https://github.com/seek0999v2/Polaris",
@@ -72,6 +72,7 @@
           "build-sprites.cjs",
           "build-infinite.cjs",
           "build-updates.cjs",
+          "hotfix.cjs",
           "pois.json",
           "weapon-names.json"
         ]

@@ -17,7 +17,7 @@ const fmtW = (n) => Math.round(n / 100).toLocaleString();
 const DEFAULT_ON = new Set(['chest', 'chest_sure', 'sprite_chest', 'rare_chest', 'infinite_chest', 'vault', 'npc_joey', 'npc_brite', 'npc_peely']);
 const PRESETS = {
   loot: ['chest', 'chest_sure', 'rare_chest', 'infinite_chest', 'vault', 'vault_chest', 'tower', 'ammo', 'cannon'],
-  sprites: ['sprite_chest', 'extraction', 'vending', 'infinite_chest', 'vault'],
+  sprites: ['sprite_chest', 'vault_chest', 'extraction', 'vending'],   // the sprite chests in towers and vaults too; the locked Infinite chests hold no sprites
   heal: ['slurp_barrel', 'slurp_truck', 'slurp_tank', 'slurp_pipe', 'slurp_pool', 'campfire', 'produce', 'mushroom', 'mushroom_ring', 'ice', 'shield'],
   move: ['sports_car_sure', 'sports_car', 'suv_sure', 'suv', 'launchpad', 'zipline', 'ascender', 'rift', 'riftgate', 'geyser', 'gas', 'service', 'reboot'],
   npcs: ['npc_joey', 'npc_brite', 'npc_peely', 'npc_aria', 'npc_asher', 'npc_rosie', 'npc_drake', 'npc_thor', 'npc_vexx'],
@@ -69,7 +69,7 @@ export async function renderMap(root) {
           <div class="search-wrap"><input class="input" id="q" placeholder="Find a place or layer"></div>
           <div class="presets">
             <button class="pchip" data-preset="loot" title="Chests, vaults, ammo, cannons">Loot</button>
-            <button class="pchip" data-preset="sprites" title="Sprite chests, extraction sites, vending machines, Infinite chests and vaults">Sprites</button>
+            <button class="pchip" data-preset="sprites" title="Sprite chests (the ones in towers and vaults too), extraction sites and vending machines">Sprites</button>
             <button class="pchip" data-preset="heal" title="Slurp, campfires, produce, mushrooms, shields">Healing</button>
             <button class="pchip" data-preset="move" title="Cars, launch pads, ziplines, rifts, stations, reboot vans">Mobility</button>
             <button class="pchip" data-preset="npcs" title="Bosses and NPCs">NPCs</button>

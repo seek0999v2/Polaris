@@ -35,6 +35,10 @@ const DUMP = path.join(DUMP_DIR, 'updates-tables.json'), DUMP_PREV = path.join(D
 const NAMES = fs.existsSync(path.join(__dirname, 'weapon-names.json')) ? JSON.parse(fs.readFileSync(path.join(__dirname, 'weapon-names.json'), 'utf8')) : { items: {}, rows: {} };
 const SPRITES_FILE = [process.env.POLARIS_OUT && path.join(process.env.POLARIS_OUT, 'sprites', 'sprites.json'), path.join(process.env.POLARIS_BUNDLED || path.join(ROOT, 'data'), 'sprites', 'sprites.json')].find(f => f && fs.existsSync(f));
 const SPRITES = SPRITES_FILE ? JSON.parse(fs.readFileSync(SPRITES_FILE, 'utf8')) : null;
+// only this season's sprite plugin registers its loot tables (SpriteLibrary_Ch8S1's LootPackageData); an older season's
+// SpriteLibrary_LootPackages has the same row names but no chest rolls it, so hotfix rows on it change nothing in-game
+const SEASON_KEY = String(SPRITES?.seasons?.at(-1)?.key || '').toLowerCase();
+const pastSpriteLoot = (t) => { const p = (t.match(/^\/([^/]+)\//) || [])[1] || ''; return /^SpriteLibrary_/i.test(p) && /LootPackages|LootTier/.test(t) && !!SEASON_KEY && p.toLowerCase() !== 'spritelibrary_' + SEASON_KEY; };
 const POIS_FILE = process.env.POLARIS_POIS || path.join(__dirname, 'pois.json');
 const POIS = fs.existsSync(POIS_FILE) ? JSON.parse(fs.readFileSync(POIS_FILE, 'utf8')).pois : [];
 
@@ -89,7 +93,9 @@ function baseTables(cl, tables) {
     for (const t of missing) {
       const n = tableName(t), plugin = pluginOf(t);
       const cands = found.filter(p => p.endsWith(`/${n}.uasset`));
-      cache.paths[t] = (plugin === 'Game' ? cands.find(p => p.startsWith('FortniteGame/Content/')) : cands.find(p => p.includes(`/${plugin}/`))) || cands[0] || null;
+      // only the table in the plugin the hotfix names: last season's SpriteLibrary_Ch7S4 table shares its name with this
+      // season's, and comparing one against the other made up changes
+      cache.paths[t] = (plugin === 'Game' ? cands.find(p => p.startsWith('FortniteGame/Content/')) : cands.find(p => p.includes(`/${plugin}/`))) || null;
     }
     const paths = [...new Set(missing.map(t => cache.paths[t]).filter(Boolean))];
     if (paths.length) Object.assign(cache.dump, parseDump(run('json', ...paths)));
@@ -205,6 +211,7 @@ function hotfixChanges(cur, prevSnap, base) {
     const before = prevSnap && key in prevSnap ? prevSnap[key] : baseVal;
     const after = key in cur ? cur[key] : baseVal; // gone from the hotfix = back to the game-file value
     if (before === undefined && after === undefined) continue;
+    if (!(key in cur) && baseVal === undefined) continue; // gone, and the files don't have that row: nothing to show
     if (before !== undefined && same(before, after)) continue;
     pushChange(changes, kind, table, row, col, before, after, { fresh: !(prevSnap && key in prevSnap), reverted: !(key in cur) });
   }
@@ -256,6 +263,7 @@ function sections(changes, base, cur = {}) {
       const m = c.row.match(/SafeZone\.(\w+)/);
       storm.push({ table: t, mode: /ChampionOnly/.test(t) ? 'Infinite-only match' : /Squad|Duo|Trio|Solo/.test(t) ? pretty(t.replace(/OverrideGameData/, '')) : 'Battle Royale', row: c.row, phase: c.kind === 'CurveTable' ? Math.round(parseFloat(c.col)) : null, what: m ? pretty(m[1]) : pretty(c.row), col: c.col, before: c.before, after: c.after, fresh: c.fresh });
     } else if (/LootPackages|LootTierData/.test(t)) {
+      if (pastSpriteLoot(c.table)) continue;
       const rows = base.rows(c.table) || {}; const r = rows[c.row] || {};
       // rows the hotfix itself adds carry their item in a sibling ItemDefinition line
       const def = (r.ItemDefinition?.AssetPathName || (typeof r.ItemDefinition === 'string' ? r.ItemDefinition : '') || cur[`DataTable|${c.table}|${c.row}|ItemDefinition`] || '').toString().split('/').pop().split('.')[0];
@@ -263,7 +271,7 @@ function sections(changes, base, cur = {}) {
       const known = NAMES.items[def] || spriteItem(def);
       const m = c.row.match(/^(?:PKG|LIST|LT|LTD)_?([A-Za-z]+?)_/);
       const source = m ? pretty(m[1]).replace(/Rare Chest/, 'Rare chest') : pretty(c.row.split('.')[0]);
-      loot.push({ table: t, scope, pool: /ZeroBuild/.test(t) ? 'Zero Build' : /TurtlePecan|BrightCalm/.test(t) ? 'Infinite' : scope || 'Battle Royale', row: c.row, source, item: known?.name || (def ? pretty(def) : null), rarity: known?.rarity || weaponRow(def).rarity || null, col: c.col, before: c.before, after: c.after, fresh: c.fresh });
+      loot.push({ table: t, from: pluginOf(c.table), scope, pool: /ZeroBuild/.test(t) ? 'Zero Build' : /TurtlePecan|BrightCalm/.test(t) ? 'Infinite' : scope || 'Battle Royale', row: c.row, source, item: known?.name || (def ? pretty(def) : null), rarity: known?.rarity || weaponRow(def).rarity || null, col: c.col, before: c.before, after: c.after, fresh: c.fresh });
     } else if (/Sprite|Relics|Extraction|VariantWeights/.test(t)) {
       sprites.push({ table: t, scope, row: c.row, name: spriteName(c.row) || pretty(c.row), col: c.col, before: c.before, after: c.after, fresh: c.fresh });
     } else if (/GameData|GameplayValues|CurveData|BeamDamageTable/.test(t)) {

@@ -26,8 +26,9 @@ const ROTATIONS = {
   Ch8S1_Sprites_Rotating01: { label: 'Unvault drop 2', from: '2026-12-12', until: '2027-01-08', order: 2 },
   // Winterfest's seasonal sprites (Pepp, Chiri, Snowbud, Glitch), new in v44.10 with drop 2; the end date isn't announced
   Ch8S1_Sprites_Seasonal00: { label: 'Winterfest', from: '2026-12-17', until: null, order: 2.5 },
-  // the Frozen variants of the Chapter 8 sprites: a Winterfest rotation of their own, no date yet (not obtainable until it has one)
-  Ch8S1_Sprites_Seasonal01: { label: 'Frozen variants', from: null, until: null, order: 2.6 },
+  // the Frozen variants of the Chapter 8 sprites: a Winterfest rotation of their own, drop 3 on Dec 24 (Epic's
+  // Ch8S1_Sprites_Drop03_CS "coming soon" flag runs until then; fortnite.gg shows the same date)
+  Ch8S1_Sprites_Seasonal01: { label: 'Frozen variants', from: '2026-12-24', until: null, order: 2.6 },
   Ch8S1_Sprites_Rotating02: { label: 'Unvault drop 3', from: '2027-01-08', until: null, order: 3 },
   Ch8S1_Sprites_Rotating03: { label: 'Unvault drop 4', from: null, until: null, order: 4 },
   Ch8S1_Sprites_Rotating04: { label: 'Unvault drop 5', from: null, until: null, order: 5 },
@@ -97,10 +98,11 @@ for (const s of season) {
   if (/ReleaseCalendar/.test(s.name)) Object.assign(releaseRows, rowsOf(s));
   if (/MappingActivation/.test(s.name)) for (const r of Object.values(rowsOf(s))) activation.set(r.MappingID, { flag: r.ActivationCalendarEventFlag, soon: r.ComingSoonCalendarEventFlag, leaving: r.LeavingSoonCalendarEventFlag, enabled: !!r.bIsEnabledForCurrentRelease });
 }
-// roaming spawn tiers (Ch8S1 Lager table) + tier weights
+// roaming spawn tiers (Ch8S1 Lager table) + tier weights. A wild sprite's weight is its own Value times its tier's curve
+// (Stitchup 20 x common 1, Durrry 12 x uncommon 0.5, Glitch 1 x rare 0.1, Fin 0.00001 x common 1): the tier alone is not it
 const roam = new Map(); let tierW = {};
 for (const s of tables) if (/SpriteLibrary_GameData_Ch8S1/.test(s.name)) for (const [k, r] of Object.entries(rowsOf(s))) { const m = k.match(/RoamingSprites\.(\w+)$/); if (m) tierW[m[1]] = r.Keys[0].Value; }
-for (const s of season) if (/LET_Sprites_Ch8S1$/.test(s.name)) for (const e of (rowsOf(s).RoamingSprites || {}).EventDatas || []) { const sprite = assetName(e.EventData.AssetPathName).replace(/^LagerEventData_CH8S1Sprites_/, '').replace(/_Roaming$/, ''); const tier = (e.Weight.Curve?.RowName || '').split('.').pop() || null; roam.set(sprite, { tier, weight: tier ? tierW[tier] : e.Weight.Value }); }
+for (const s of season) if (/LET_Sprites_Ch8S1$/.test(s.name)) for (const e of (rowsOf(s).RoamingSprites || {}).EventDatas || []) { const sprite = assetName(e.EventData.AssetPathName).replace(/^LagerEventData_CH8S1Sprites_/, '').replace(/_Roaming$/, ''); const tier = (e.Weight.Curve?.RowName || '').split('.').pop() || null; roam.set(sprite, { tier, weight: e.Weight.Value * (tier ? tierW[tier] ?? 1 : 1) }); }
 // loot lists (SpriteLibrary_LootPackages): which chest kinds can drop each variant, as a share of that list
 const LOOT = { LIST_Chest_Sprites: 'chest', LIST_Rotating_Chest_Sprites: 'chest_rotating', LIST_SpriteChest: 'sprite_chest', LIST_AncientSpriteChest: 'ancient_chest', LIST_Meteor: 'meteor' };
 const lootLists = {};
@@ -109,6 +111,14 @@ const lootShare = (asset) => { const o = {}; for (const [kind, rows] of Object.e
 const points = new Map(); for (const s of tables) if (/DT_ExtractionPoints/.test(s.name)) for (const [k, r] of Object.entries(rowsOf(s))) points.set(k, r.Keys.map(x => x.Value));
 const perks = {}; for (const s of tables) if (/ScalablePerks/.test(s.name)) for (const [k, r] of Object.entries(rowsOf(s))) perks[k.replace(/^SpriteBoons\./, '')] = r.Keys.map(x => [x.Time, x.Value]);
 let levelXp = null; for (const s of boons) if (/LevelUpRates/.test(s.name)) { const r = rowsOf(s)['ExtractableSprite.DefaultRates']; if (r) levelXp = r.Keys.filter(k => k.Time <= 5).map(k => k.Value); }
+
+// A variant's name as the game shows it: some variant definitions spell their sprite differently from the sprite itself
+// (v44.10: "Infinite Glytch", "Frozen Burdee" for Glitch and Burdie); the game, and fortnite.gg, say "Infinite Glitch"
+const variantName = (name, kind, sprite) => {
+  if (!name) return sprite;
+  const base = sprite.replace(/ Sprite$/, '');
+  return kind !== 'Standard' && name.startsWith(kind + ' ') && !name.toLowerCase().includes(base.toLowerCase()) ? `${kind} ${sprite}` : name;
+};
 
 // --- sprites
 const iconsDir = process.env.POLARIS_SPRITE_ICONS_RAW || 'tools/mapmine/icons-raw/sprites';
@@ -157,7 +167,7 @@ for (const d of byMapping.values()) if (d.parentMapping) {
   const act = activation.get(d.mappingId) || activation.get(sp.id) || null;
   const pts = points.get(d.mappingId) || points.get(d.file.replace(/^ESD_/, '')) || null;
   sp.variants.push({
-    id: d.mappingId, kind: VARIANT_KIND[suffix] || suffix, name: d.name || sp.name, rarity: d.rarity, icon: d.icon || sp.icon, secret: d.secret || sp.secret,
+    id: d.mappingId, kind: VARIANT_KIND[suffix] || suffix, name: variantName(d.name, VARIANT_KIND[suffix] || suffix, sp.name), rarity: d.rarity, icon: d.icon || sp.icon, secret: d.secret || sp.secret,
     cost: be?.cost ?? null, starter: be?.starter || false, seasonalDex: be?.seasonalDex ?? null, weight: weights.get(d.asset) ?? null,
     dust: pts ? { base: pts[0], max: pts[pts.length - 1] } : null, perk: d.perk && d.perk.key !== sp.perk?.key ? d.perk : null,
     enabled: act ? act.enabled : sp.enabled, rotation: act ? act.flag : sp.rotation, loot: lootShare(d.asset),

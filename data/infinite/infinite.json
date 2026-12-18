@@ -1,6 +1,6 @@
 {
  "build": "++Fortnite+Release-44.10-CL-61568780",
- "extracted": "2026-12-17",
+ "extracted": "2026-12-18",
  "source": "Fortnite game files (plugins BrightCalm and BattlePass*_ProgressionTrack) read with CUE4Parse; Epic press for the rules",
  "season": {
   "name": "Chapter 8 Season 1: Fortnite Infinite",
@@ -12,7 +12,7 @@
   "weapons": 14,
   "sprites": 9,
   "towers": 8,
-  "temples": 6,
+  "temples": 7,
   "lockedChests": 79,
   "infinitePois": 7
  },
@@ -21,13 +21,13 @@
    "level": 1,
    "maxShield": 20,
    "overshield": 5,
-   "towersOpen": 1,
+   "towersOpen": 3,
    "templesOpen": 1,
-   "towersText": "1 Open",
+   "towersText": "3 Open",
    "templesText": "1 Infinite Temple",
    "weapons": [
     "WID_TurtlePecan_LastGaspPistol_EX",
-    "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark"
+    "WID_TurtlePecan_FastAR_X_EMP"
    ],
    "weaponsText": "Diamond Draw Revolver, Crown Hunter AR",
    "sprites": [
@@ -56,10 +56,10 @@
   {
    "level": 2,
    "maxShield": 20,
-   "overshield": 10,
-   "towersOpen": 2,
+   "overshield": 5,
+   "towersOpen": 4,
    "templesOpen": 2,
-   "towersText": "2 Open",
+   "towersText": "4 Open",
    "templesText": "2 Infinite Temples",
    "weapons": [
     "WID_SMG_FirePetal_Athena_IX",
@@ -82,10 +82,10 @@
   {
    "level": 3,
    "maxShield": 40,
-   "overshield": 15,
-   "towersOpen": 3,
+   "overshield": 10,
+   "towersOpen": 5,
    "templesOpen": 2,
-   "towersText": "3 Open",
+   "towersText": "5 Open",
    "templesText": "2 Infinite Temples",
    "weapons": [
     "WID_TurtlePecan_RicochetSlugShotgun_Athena_X",
@@ -96,7 +96,7 @@
     {
      "id": "Burdee_Variant_I",
      "sprite": "Burdie",
-     "name": "Infinite Burdee",
+     "name": "Infinite Burdie",
      "icon": "T_Icon_BR_Creature_Sprite_Burdee_Infinite_L",
      "rarity": "Epic",
      "perk": "Infinite Sprite Dust",
@@ -108,10 +108,10 @@
   {
    "level": 4,
    "maxShield": 40,
-   "overshield": 20,
-   "towersOpen": 4,
+   "overshield": 10,
+   "towersOpen": 6,
    "templesOpen": 3,
-   "towersText": "4 Open",
+   "towersText": "6 Open",
    "templesText": "3 Infinite Temples",
    "weapons": [
     "WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_X"
@@ -133,10 +133,10 @@
   {
    "level": 5,
    "maxShield": 60,
-   "overshield": 25,
-   "towersOpen": 5,
+   "overshield": 15,
+   "towersOpen": 7,
    "templesOpen": 4,
-   "towersText": "5 Open",
+   "towersText": "7 Open",
    "templesText": "4 Infinite Temples",
    "weapons": [
     "WID_TurtlePecan_Fang_Pistol_X",
@@ -159,10 +159,10 @@
   {
    "level": 6,
    "maxShield": 60,
-   "overshield": 30,
-   "towersOpen": 5,
+   "overshield": 15,
+   "towersOpen": 7,
    "templesOpen": 5,
-   "towersText": "5 Open",
+   "towersText": "7 Open",
    "templesText": "5 Infinite Temples",
    "weapons": [
     "WID_Shotgun_TurtlePecan_ThunderPump_Athena_X"
@@ -184,13 +184,13 @@
   {
    "level": 7,
    "maxShield": 80,
-   "overshield": 35,
-   "towersOpen": 6,
+   "overshield": 20,
+   "towersOpen": 7,
    "templesOpen": 5,
-   "towersText": "6 Open",
+   "towersText": "7 Open",
    "templesText": "5 Infinite Temples",
    "weapons": [
-    "WID_TurtlePecan_FastAR_X_EMP"
+    "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark"
    ],
    "weaponsText": "Electrical Surge AR",
    "sprites": [
@@ -209,10 +209,10 @@
   {
    "level": 8,
    "maxShield": 80,
-   "overshield": 40,
-   "towersOpen": 6,
+   "overshield": 20,
+   "towersOpen": 7,
    "templesOpen": 5,
-   "towersText": "6 Open",
+   "towersText": "7 Open",
    "templesText": "5 Infinite Temples",
    "weapons": [
     "AGID_SuingClock_X"
@@ -223,7 +223,7 @@
   {
    "level": 9,
    "maxShield": 80,
-   "overshield": 45,
+   "overshield": 25,
    "towersOpen": 7,
    "templesOpen": 5,
    "towersText": "7 Open",
@@ -237,7 +237,7 @@
   {
    "level": 10,
    "maxShield": 100,
-   "overshield": 50,
+   "overshield": 25,
    "towersOpen": 8,
    "templesOpen": 7,
    "towersText": "All Open",
@@ -262,48 +262,6 @@
  ],
  "weapons": [
   {
-   "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
-   "name": "Infinite Crown Holder AR",
-   "baseName": "Crown Holder AR",
-   "class": "Assault rifle",
-   "ammo": "BulletsMedium",
-   "desc": "An AR with increased headshot damage and a toggle zoom scope. Marks players on hit.",
-   "short": "Marks on hit",
-   "perk": "An AR with increased headshot damage and a toggle zoom scope. Marks players on hit.",
-   "icon": "T_Icon_Weapons_Rifle_Crownholder_ui.png",
-   "unlockLevel": 1,
-   "uiText": "Diamond Draw Revolver, Crown Hunter AR",
-   "stats": {
-    "damage": 44,
-    "pellets": 1,
-    "headshot": 2,
-    "fireRate": 4.4,
-    "magazine": 27,
-    "reload": 2.55,
-    "ammoPerShot": 1,
-    "dps": 193.6,
-    "perShot": 44,
-    "structure": 28
-   },
-   "legendary": {
-    "id": "WID_Assault_TurtlePecan_Crownholder_Athena_SR",
-    "name": "Crown Holder AR",
-    "desc": "A hard hitting AR that has a mid range scope.",
-    "stats": {
-     "damage": 42,
-     "pellets": 1,
-     "headshot": 1.85,
-     "fireRate": 4,
-     "magazine": 27,
-     "reload": 2.07,
-     "ammoPerShot": 1,
-     "dps": 168,
-     "perShot": 42,
-     "structure": 26
-    }
-   }
-  },
-  {
    "id": "WID_TurtlePecan_LastGaspPistol_EX",
    "name": "Infinite Last Gasp Pistol",
    "baseName": "Last Gasp Pistol",
@@ -318,7 +276,7 @@
    "stats": {
     "damage": 14,
     "pellets": 5,
-    "headshot": 1.85,
+    "headshot": 1.75,
     "fireRate": 2.25,
     "magazine": 5,
     "reload": 1.87,
@@ -346,6 +304,48 @@
    }
   },
   {
+   "id": "WID_TurtlePecan_FastAR_X_EMP",
+   "name": "Infinite Shield Breaker AR",
+   "baseName": "Shield Breaker AR",
+   "class": "Assault rifle",
+   "ammo": "BulletsMedium",
+   "desc": "Produces an EMP burst on hit every few shots",
+   "short": "Can spawn an EMP burst on hit.",
+   "perk": "Produces an EMP burst on hit every few shots",
+   "icon": "T_Icon_Weapons_Rifle_FirstStrike_ui.png",
+   "unlockLevel": 1,
+   "uiText": "Diamond Draw Revolver, Crown Hunter AR",
+   "stats": {
+    "damage": 15,
+    "pellets": 1,
+    "headshot": 1.5,
+    "fireRate": 12,
+    "magazine": 30,
+    "reload": 2.64,
+    "ammoPerShot": 1,
+    "dps": 180,
+    "perShot": 15,
+    "structure": 14
+   },
+   "legendary": {
+    "id": "WID_TurtlePecan_FastAR_SR",
+    "name": "Shield Breaker AR",
+    "desc": "Fast-firing Carbine that deals bonus damage to shields.",
+    "stats": {
+     "damage": 15,
+     "pellets": 1,
+     "headshot": 1.5,
+     "fireRate": 12.25,
+     "magazine": 33,
+     "reload": 2.79,
+     "ammoPerShot": 1,
+     "dps": 183.8,
+     "perShot": 15,
+     "structure": 13
+    }
+   }
+  },
+  {
    "id": "WID_SMG_FirePetal_Athena_IX",
    "name": "Infinite Veiled Precision SMG",
    "baseName": "Veiled Precision SMG",
@@ -358,32 +358,32 @@
    "unlockLevel": 2,
    "uiText": "Veiled Precision SMG, Wall Basher DMR",
    "stats": {
-    "damage": 18,
+    "damage": 21,
     "pellets": 1,
-    "headshot": 1.65,
+    "headshot": 1.75,
     "fireRate": 10.4,
     "magazine": 28,
     "reload": 1.85,
     "ammoPerShot": 1,
-    "dps": 187.2,
-    "perShot": 18,
-    "structure": 15
+    "dps": 218.4,
+    "perShot": 21,
+    "structure": 18
    },
    "legendary": {
     "id": "WID_SMG_FirePetal_Athena_SR",
     "name": "Veiled Precision SMG",
     "desc": "Fully automatic scoped and suppressed SMG. Fires at a high fire rate with high accuracy, dealing moderate damage at close range while quickly consuming the short mag.",
     "stats": {
-     "damage": 18,
+     "damage": 21,
      "pellets": 1,
-     "headshot": 1.65,
+     "headshot": 1.75,
      "fireRate": 10.4,
      "magazine": 28,
      "reload": 1.85,
      "ammoPerShot": 1,
-     "dps": 187.2,
-     "perShot": 18,
-     "structure": 15
+     "dps": 218.4,
+     "perShot": 21,
+     "structure": 18
     }
    }
   },
@@ -400,15 +400,15 @@
    "unlockLevel": 2,
    "uiText": "Veiled Precision SMG, Wall Basher DMR",
    "stats": {
-    "damage": 67,
+    "damage": 64,
     "pellets": 1,
     "headshot": 1.85,
     "fireRate": 1.8,
     "magazine": 10,
-    "reload": 2.64,
+    "reload": 2.21,
     "ammoPerShot": 1,
-    "dps": 120.6,
-    "perShot": 67,
+    "dps": 115.2,
+    "perShot": 64,
     "structure": 115
    },
    "legendary": {
@@ -416,15 +416,15 @@
     "name": "Wall Warden DMR",
     "desc": "Fast firing precision rifle that has been the issued weapon to all Wall Wardens. Attached is thermal scope that can be toggled on/off.",
     "stats": {
-     "damage": 64,
+     "damage": 61,
      "pellets": 1,
      "headshot": 1.85,
      "fireRate": 2,
      "magazine": 10,
-     "reload": 2.79,
+     "reload": 2.84,
      "ammoPerShot": 1,
-     "dps": 128,
-     "perShot": 64,
+     "dps": 122,
+     "perShot": 61,
      "structure": 50
     }
    }
@@ -526,31 +526,31 @@
    "unlockLevel": 4,
    "uiText": "Striker AR",
    "stats": {
-    "damage": 23,
+    "damage": 25,
     "pellets": 1,
     "headshot": 1.5,
     "fireRate": 7.9,
     "magazine": 40,
     "reload": 2.47,
     "ammoPerShot": 1,
-    "dps": 181.7,
-    "perShot": 23,
-    "structure": 22
+    "dps": 197.5,
+    "perShot": 25,
+    "structure": 23
    },
    "legendary": {
     "id": "WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_SR",
     "name": "Striker AR",
     "desc": "Fully Automatic Assault Rifle. High rate of fire. Most effective when fired in short controlled bursts.",
     "stats": {
-     "damage": 22,
+     "damage": 23,
      "pellets": 1,
      "headshot": 1.5,
      "fireRate": 7.9,
      "magazine": 25,
      "reload": 2.61,
      "ammoPerShot": 1,
-     "dps": 173.8,
-     "perShot": 22,
+     "dps": 181.7,
+     "perShot": 23,
      "structure": 21
     }
    }
@@ -568,15 +568,15 @@
    "unlockLevel": 5,
    "uiText": "Lancehead Pistol, Winter Toy Car",
    "stats": {
-    "damage": 41,
+    "damage": 42,
     "pellets": 1,
     "headshot": 1.5,
     "fireRate": 3.9,
     "magazine": 12,
     "reload": 2.3,
     "ammoPerShot": 1,
-    "dps": 159.9,
-    "perShot": 41,
+    "dps": 163.8,
+    "perShot": 42,
     "structure": 100
    },
    "legendary": {
@@ -584,16 +584,16 @@
     "name": "Lancehead Pistol",
     "desc": "Semi-automatic pistol featuring a high fire rate, large magazine, moderate damage, and varying tactical reloads.",
     "stats": {
-     "damage": 20,
+     "damage": 21,
      "pellets": 1,
      "headshot": 1.5,
      "fireRate": 7.7,
      "magazine": 21,
      "reload": 2.43,
      "ammoPerShot": 1,
-     "dps": 154,
-     "perShot": 20,
-     "structure": 15
+     "dps": 161.7,
+     "perShot": 21,
+     "structure": 17
     }
    }
   },
@@ -660,44 +660,44 @@
    }
   },
   {
-   "id": "WID_TurtlePecan_FastAR_X_EMP",
-   "name": "Infinite Shield Breaker AR",
-   "baseName": "Shield Breaker AR",
+   "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
+   "name": "Infinite Crown Holder AR",
+   "baseName": "Crown Holder AR",
    "class": "Assault rifle",
    "ammo": "BulletsMedium",
-   "desc": "Produces an EMP burst on hit every few shots",
-   "short": "Can spawn an EMP burst on hit.",
-   "perk": "Produces an EMP burst on hit every few shots",
-   "icon": "T_Icon_Weapons_Rifle_FirstStrike_ui.png",
+   "desc": "An AR with increased headshot damage and a toggle zoom scope. Marks players on hit.",
+   "short": "Marks on hit",
+   "perk": "An AR with increased headshot damage and a toggle zoom scope. Marks players on hit.",
+   "icon": "T_Icon_Weapons_Rifle_Crownholder_ui.png",
    "unlockLevel": 7,
    "uiText": "Electrical Surge AR",
    "stats": {
-    "damage": 15,
+    "damage": 44,
     "pellets": 1,
-    "headshot": 1.5,
-    "fireRate": 12,
-    "magazine": 30,
-    "reload": 2.64,
+    "headshot": 1.85,
+    "fireRate": 4.4,
+    "magazine": 27,
+    "reload": 2.55,
     "ammoPerShot": 1,
-    "dps": 180,
-    "perShot": 15,
-    "structure": 9
+    "dps": 193.6,
+    "perShot": 44,
+    "structure": 28
    },
    "legendary": {
-    "id": "WID_TurtlePecan_FastAR_SR",
-    "name": "Shield Breaker AR",
-    "desc": "Fast-firing Carbine that deals bonus damage to shields.",
+    "id": "WID_Assault_TurtlePecan_Crownholder_Athena_SR",
+    "name": "Crown Holder AR",
+    "desc": "A hard hitting AR that has a mid range scope.",
     "stats": {
-     "damage": 15,
+     "damage": 39,
      "pellets": 1,
-     "headshot": 1.5,
-     "fireRate": 12.25,
-     "magazine": 33,
-     "reload": 2.79,
+     "headshot": 1.75,
+     "fireRate": 4,
+     "magazine": 27,
+     "reload": 2.07,
      "ammoPerShot": 1,
-     "dps": 183.8,
-     "perShot": 15,
-     "structure": 11
+     "dps": 156,
+     "perShot": 39,
+     "structure": 26
     }
    }
   },
@@ -737,13 +737,13 @@
     "damage": 15,
     "pellets": 1,
     "headshot": 1.65,
-    "fireRate": 13,
+    "fireRate": 14,
     "magazine": 40,
     "reload": 1.22,
     "ammoPerShot": 1,
-    "dps": 195,
+    "dps": 210,
     "perShot": 15,
-    "structure": 11
+    "structure": 13
    },
    "legendary": {
     "id": "WID_TurtlePecan_HammerDownSMG_Athena_SR",
@@ -753,13 +753,13 @@
      "damage": 15,
      "pellets": 1,
      "headshot": 1.65,
-     "fireRate": 13,
+     "fireRate": 14,
      "magazine": 40,
      "reload": 1.22,
      "ammoPerShot": 1,
-     "dps": 195,
+     "dps": 210,
      "perShot": 15,
-     "structure": 11
+     "structure": 13
     }
    }
   },
@@ -776,32 +776,32 @@
    "unlockLevel": 10,
    "uiText": "Bottomless Mag Shotgun",
    "stats": {
-    "damage": 4.4,
+    "damage": 4.2,
     "pellets": 9,
     "headshot": 1.5,
     "fireRate": 6,
     "magazine": 12,
     "reload": 2.08,
     "ammoPerShot": 1,
-    "dps": 237.6,
-    "perShot": 39.6,
-    "structure": 3.1
+    "dps": 226.8,
+    "perShot": 37.8,
+    "structure": 2.9
    },
    "legendary": {
     "id": "WID_Shotgun_LoopSiphon_Athena_SR",
     "name": "Knock Tally Shotgun",
     "desc": "Every knock goes on the tally. The more opponents you drop, the more shells it holds in the magazine.",
     "stats": {
-     "damage": 4.3,
+     "damage": 4,
      "pellets": 9,
      "headshot": 1.5,
      "fireRate": 6,
      "magazine": 12,
      "reload": 2.21,
      "ammoPerShot": 1,
-     "dps": 232.2,
-     "perShot": 38.7,
-     "structure": 3
+     "dps": 216,
+     "perShot": 36,
+     "structure": 2.8
     }
    }
   }
@@ -816,28 +816,13 @@
      "pct": 50
     },
     {
-     "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
-     "name": "Infinite Crown Holder AR",
+     "id": "WID_TurtlePecan_FastAR_X_EMP",
+     "name": "Infinite Shield Breaker AR",
      "pct": 50
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_TurtlePecan_LastGaspPistol_EX",
-      "name": "Infinite Last Gasp Pistol",
-      "pct": 2.7
-     },
-     {
-      "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
-      "name": "Infinite Crown Holder AR",
-      "pct": 2.7
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      5,
      5.15
@@ -848,6 +833,7 @@
      "Epic": 10,
      "Boss item": 2.4
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -860,6 +846,19 @@
      "Knock Tally Shotgun",
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Chili Chug Splash",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -871,8 +870,8 @@
       "pct": 0.6
      },
      {
-      "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
-      "name": "Infinite Crown Holder AR",
+      "id": "WID_TurtlePecan_FastAR_X_EMP",
+      "name": "Infinite Shield Breaker AR",
       "pct": 0.6
      }
     ]
@@ -892,23 +891,8 @@
      "pct": 50
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_DMR_TurtlePecan_Thermal_Athena_X",
-      "name": "Infinite Wall Warden DMR",
-      "pct": 2.7
-     },
-     {
-      "id": "WID_SMG_FirePetal_Athena_IX",
-      "name": "Infinite Veiled Precision SMG",
-      "pct": 2.7
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      5,
      5.24
@@ -920,6 +904,7 @@
      "Legendary": 1,
      "Boss item": 4.8
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -933,6 +918,19 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Chili Chug Splash",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -965,23 +963,8 @@
      "pct": 50
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_TurtlePecan_RicochetSlugShotgun_Athena_X",
-      "name": "Infinite Shatterpoint Shotgun",
-      "pct": 2.7
-     },
-     {
-      "id": "WID_IcicleCrossbow_IX",
-      "name": "Infinite Hailstorm",
-      "pct": 2.7
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      5,
      5.34
@@ -993,6 +976,7 @@
      "Legendary": 2,
      "Boss item": 6.9
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1006,6 +990,19 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Chili Chug Splash",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1033,18 +1030,8 @@
      "pct": 100
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_X",
-      "name": "Infinite Striker AR",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      5,
      5.43
@@ -1056,6 +1043,7 @@
      "Legendary": 3,
      "Boss item": 9.1
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1069,6 +1057,19 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Chili Chug Splash",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1096,23 +1097,8 @@
      "pct": 50
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_TurtlePecan_Fang_Pistol_X",
-      "name": "Infinite Lancehead Pistol",
-      "pct": 2.7
-     },
-     {
-      "id": "WID_TurtlePecan_RemoteCar_X",
-      "name": "Infinite Toy Car",
-      "pct": 2.7
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      4,
      4.53
@@ -1124,6 +1110,7 @@
      "Legendary": 4,
      "Boss item": 11.1
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1137,6 +1124,18 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1164,18 +1163,8 @@
      "pct": 100
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_Shotgun_TurtlePecan_ThunderPump_Athena_X",
-      "name": "Infinite Thunder Shotgun",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      4,
      4.62
@@ -1187,6 +1176,7 @@
      "Legendary": 5,
      "Boss item": 13.1
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1200,6 +1190,18 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Shockwave Grenade",
+     "Clinger",
+     "Infinite Anchor",
+     "Toy Car",
+     "Shield Keg",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1217,23 +1219,13 @@
    "level": 7,
    "pedestal": [
     {
-     "id": "WID_TurtlePecan_FastAR_X_EMP",
-     "name": "Infinite Shield Breaker AR",
+     "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
+     "name": "Infinite Crown Holder AR",
      "pct": 100
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_TurtlePecan_FastAR_X_EMP",
-      "name": "Infinite Shield Breaker AR",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      3,
      3.72
@@ -1245,6 +1237,7 @@
      "Legendary": 6,
      "Boss item": 14.9
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1258,14 +1251,23 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Infinite Anchor",
+     "Shockwave Grenade",
+     "Ammo"
     ]
    },
    "floorLoot": {
     "infinitePct": 1.1,
     "items": [
      {
-      "id": "WID_TurtlePecan_FastAR_X_EMP",
-      "name": "Infinite Shield Breaker AR",
+      "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
+      "name": "Infinite Crown Holder AR",
       "pct": 1.1
      }
     ]
@@ -1280,18 +1282,8 @@
      "pct": 100
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "AGID_SuingClock_X",
-      "name": "Infinite Cyclops' Visor",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      3,
      3.81
@@ -1303,6 +1295,7 @@
      "Legendary": 7,
      "Boss item": 16.7
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1316,6 +1309,15 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Small Shield Potion",
+     "Shield Potion",
+     "Chug Splash",
+     "Slurp Juice",
+     "Infinite Anchor",
+     "Shockwave Grenade",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1338,18 +1340,8 @@
      "pct": 100
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_TurtlePecan_HammerDownSMG_Athena_X",
-      "name": "Infinite Stampede SMG",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      3,
      3.91
@@ -1361,6 +1353,7 @@
      "Legendary": 8,
      "Boss item": 18.4
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1374,6 +1367,12 @@
      "WID_IcicleCrossbow_R",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Shield Potion",
+     "Slurp Juice",
+     "Infinite Anchor",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1391,23 +1390,68 @@
    "level": 10,
    "pedestal": [
     {
+     "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
+     "name": "Infinite Crown Holder AR",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_HammerDownSMG_Athena_X",
+     "name": "Infinite Stampede SMG",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_SMG_FirePetal_Athena_IX",
+     "name": "Infinite Veiled Precision SMG",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_LastGaspPistol_EX",
+     "name": "Infinite Last Gasp Pistol",
+     "pct": 8.3
+    },
+    {
      "id": "WID_Shotgun_LoopSiphon_Athena_X",
      "name": "Infinite Knock Tally Shotgun",
-     "pct": 100
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_FastAR_X_EMP",
+     "name": "Infinite Shield Breaker AR",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_DMR_TurtlePecan_Thermal_Athena_X",
+     "name": "Infinite Wall Warden DMR",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_RicochetSlugShotgun_Athena_X",
+     "name": "Infinite Shatterpoint Shotgun",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_Fang_Pistol_X",
+     "name": "Infinite Lancehead Pistol",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_Assault_TurtlePecan_FeralCorgi_Striker_DPS_Athena_X",
+     "name": "Infinite Striker AR",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_Shotgun_TurtlePecan_ThunderPump_Athena_X",
+     "name": "Infinite Thunder Shotgun",
+     "pct": 8.3
+    },
+    {
+     "id": "WID_TurtlePecan_RemoteCar_X",
+     "name": "Infinite Toy Car",
+     "pct": 8.3
     }
    ],
-   "infiniteChest": {
-    "anyInfinite": 5.4,
-    "items": [
-     {
-      "id": "WID_Shotgun_LoopSiphon_Athena_X",
-      "name": "Infinite Knock Tally Shotgun",
-      "pct": 5.4
-     }
-    ],
-    "epicPool": 11
-   },
-   "vaultChest": {
+   "towerInfinite": 100,
+   "lockedChest": {
     "drops": [
      4,
      4
@@ -1418,6 +1462,7 @@
      "Legendary": 8,
      "Boss item": 20
     },
+    "anyInfinite": 0,
     "pool": [
      "Crown Holder AR",
      "Striker AR",
@@ -1430,6 +1475,12 @@
      "Knock Tally Shotgun",
      "WID_IcicleCrossbow_VR",
      "Hailstorm"
+    ],
+    "extras": [
+     "Shield Potion",
+     "Slurp Juice",
+     "Infinite Anchor",
+     "Ammo"
     ]
    },
    "floorLoot": {
@@ -1570,60 +1621,112 @@
     ]
    }
   },
-  "anyWorldLevel": {
-   "anyInfinite": 4.9,
-   "items": [
-    {
-     "id": "WID_DMR_TurtlePecan_Thermal_Athena_X",
-     "name": "Infinite Wall Warden DMR",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_Assault_TurtlePecan_Crownholder_Athena_X_mark",
-     "name": "Infinite Crown Holder AR",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_TurtlePecan_FastAR_X_EMP",
-     "name": "Infinite Shield Breaker AR",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_TurtlePecan_HammerDownSMG_Athena_X",
-     "name": "Infinite Stampede SMG",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_TurtlePecan_RicochetSlugShotgun_Athena_X",
-     "name": "Infinite Shatterpoint Shotgun",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_Shotgun_LoopSiphon_Athena_X",
-     "name": "Infinite Knock Tally Shotgun",
-     "pct": 0.7
-    },
-    {
-     "id": "WID_TurtlePecan_LastGaspPistol_EX",
-     "name": "Infinite Last Gasp Pistol",
-     "pct": 0.7
-    }
-   ]
-  },
-  "vaultExtras": [
-   "Small Shield Potion",
-   "Shield Potion",
-   "Chug Splash",
-   "Slurp Juice",
-   "Chili Chug Splash",
-   "Shockwave Grenade",
-   "Clinger",
-   "Shield Keg"
-  ],
-  "lockedChestDrops": [
-   3,
-   3
-  ]
+  "vaultSpriteChest": {
+   "1": {
+    "Bookwyrm_Variant_I": 50,
+    "Triage_Variant_I": 50
+   },
+   "2": {
+    "Bookwyrm_Variant_I": 25.247525,
+    "Triage_Variant_I": 25.247525,
+    "Motorhead_Variant_I": 24.752475,
+    "Habanero_Variant_I": 24.752475
+   },
+   "3": {
+    "Bookwyrm_Variant_I": 20.19802,
+    "Triage_Variant_I": 20.19802,
+    "Motorhead_Variant_I": 19.80198,
+    "Habanero_Variant_I": 19.80198,
+    "Burdee_Variant_I": 20
+   },
+   "4": {
+    "Bookwyrm_Variant_I": 16.940275,
+    "Triage_Variant_I": 16.940275,
+    "Motorhead_Variant_I": 16.608112,
+    "Habanero_Variant_I": 16.608112,
+    "Burdee_Variant_I": 16.774194,
+    "Forageable_Variant_I": 16.129032
+   },
+   "5": {
+    "Bookwyrm_Variant_I": 12.833541,
+    "Triage_Variant_I": 12.833541,
+    "Motorhead_Variant_I": 12.581903,
+    "Habanero_Variant_I": 12.581903,
+    "Burdee_Variant_I": 12.707722,
+    "Forageable_Variant_I": 12.218964,
+    "Cheer_Variant_I": 12.121212,
+    "Knight_Variant_I": 12.121212
+   },
+   "6": {
+    "Bookwyrm_Variant_I": 11.727202,
+    "Triage_Variant_I": 11.727202,
+    "Motorhead_Variant_I": 11.497257,
+    "Habanero_Variant_I": 11.497257,
+    "Burdee_Variant_I": 11.612229,
+    "Forageable_Variant_I": 11.165605,
+    "Cheer_Variant_I": 11.07628,
+    "Knight_Variant_I": 11.07628,
+    "Commando_Variant_I": 8.62069
+   },
+   "7": {
+    "Bookwyrm_Variant_I": 10.758901,
+    "Triage_Variant_I": 10.758901,
+    "Motorhead_Variant_I": 10.547942,
+    "Habanero_Variant_I": 10.547942,
+    "Burdee_Variant_I": 10.653421,
+    "Forageable_Variant_I": 10.243674,
+    "Cheer_Variant_I": 10.161725,
+    "Knight_Variant_I": 10.161725,
+    "Commando_Variant_I": 7.90889,
+    "Assassin_Variant_I": 8.256881
+   },
+   "8": {
+    "Bookwyrm_Variant_I": 10.055047,
+    "Triage_Variant_I": 10.055047,
+    "Motorhead_Variant_I": 9.857889,
+    "Habanero_Variant_I": 9.857889,
+    "Burdee_Variant_I": 9.956468,
+    "Forageable_Variant_I": 9.573527,
+    "Cheer_Variant_I": 9.496939,
+    "Knight_Variant_I": 9.496939,
+    "Commando_Variant_I": 7.391486,
+    "Assassin_Variant_I": 7.716711,
+    "Snowman_Variant_I": 6.542056
+   },
+   "9": {
+    "Bookwyrm_Variant_I": 9.668315,
+    "Triage_Variant_I": 9.668315,
+    "Motorhead_Variant_I": 9.47874,
+    "Habanero_Variant_I": 9.47874,
+    "Burdee_Variant_I": 9.573527,
+    "Forageable_Variant_I": 9.205315,
+    "Cheer_Variant_I": 9.131672,
+    "Knight_Variant_I": 9.131672,
+    "Commando_Variant_I": 7.107198,
+    "Assassin_Variant_I": 7.419914,
+    "Snowman_Variant_I": 6.290439,
+    "Glitch_Variant_I": 3.846154
+   },
+   "10": {
+    "Bookwyrm_Variant_I": 9.668305,
+    "Triage_Variant_I": 9.668305,
+    "Motorhead_Variant_I": 9.47873,
+    "Habanero_Variant_I": 9.47873,
+    "Burdee_Variant_I": 9.573518,
+    "Forageable_Variant_I": 9.205305,
+    "Cheer_Variant_I": 9.131663,
+    "Knight_Variant_I": 9.131663,
+    "Commando_Variant_I": 7.107191,
+    "Assassin_Variant_I": 7.419907,
+    "Snowman_Variant_I": 6.290432,
+    "Glitch_Variant_I": 3.84615,
+    "Infinity_Variant_I": 0.0001
+   }
+  }
+ },
+ "hotfix": {
+  "from": "game cache",
+  "cells": 1400
  },
  "places": {
   "frame": {
@@ -1635,30 +1738,6 @@
    "image": "island.jpg"
   },
   "towers": [
-   {
-    "x": 44548,
-    "y": 5885,
-    "near": {
-     "name": "Rifted Relics",
-     "metres": 244
-    }
-   },
-   {
-    "x": -68096,
-    "y": 53513,
-    "near": {
-     "name": "Hungry Heights",
-     "metres": 393
-    }
-   },
-   {
-    "x": -65277,
-    "y": -54272,
-    "near": {
-     "name": "Biters Bay",
-     "metres": 276
-    }
-   },
    {
     "x": -23040,
     "y": 48373,
@@ -1697,6 +1776,30 @@
     "near": {
      "name": "Hungry Heights",
      "metres": 250
+    }
+   },
+   {
+    "x": 44548,
+    "y": 5885,
+    "near": {
+     "name": "Rifted Relics",
+     "metres": 244
+    }
+   },
+   {
+    "x": -68096,
+    "y": 53513,
+    "near": {
+     "name": "Hungry Heights",
+     "metres": 393
+    }
+   },
+   {
+    "x": -65277,
+    "y": -54272,
+    "near": {
+     "name": "Biters Bay",
+     "metres": 276
     }
    }
   ],
@@ -1760,137 +1863,19 @@
      "name": "Ruins Reef",
      "metres": 74
     }
+   },
+   {
+    "x": -23296,
+    "y": -41988,
+    "doors": 1,
+    "chests": 3,
+    "near": {
+     "name": "Peely's Point",
+     "metres": 127
+    }
    }
   ],
   "lockedChests": [
-   [
-    43873,
-    5142
-   ],
-   [
-    45220,
-    5120
-   ],
-   [
-    -45457,
-    23306
-   ],
-   [
-    -24907,
-    -78012
-   ],
-   [
-    -16653,
-    -80113
-   ],
-   [
-    11120,
-    -91944
-   ],
-   [
-    12714,
-    -93956
-   ],
-   [
-    11327,
-    -93811
-   ],
-   [
-    -41179,
-    -32495
-   ],
-   [
-    46241,
-    -79856
-   ],
-   [
-    -47329,
-    90410
-   ],
-   [
-    12935,
-    -91941
-   ],
-   [
-    -3271,
-    -115919
-   ],
-   [
-    -85779,
-    -71879
-   ],
-   [
-    -88879,
-    -68185
-   ],
-   [
-    -80721,
-    64817
-   ],
-   [
-    -91575,
-    -38751
-   ],
-   [
-    -42861,
-    62898
-   ],
-   [
-    -78330,
-    11907
-   ],
-   [
-    -79353,
-    11899
-   ],
-   [
-    -78709,
-    12130
-   ],
-   [
-    -78977,
-    12134
-   ],
-   [
-    -88406,
-    8399
-   ],
-   [
-    -40964,
-    -100028
-   ],
-   [
-    -43456,
-    -94276
-   ],
-   [
-    -67428,
-    52695
-   ],
-   [
-    -68770,
-    52671
-   ],
-   [
-    -66084,
-    -54950
-   ],
-   [
-    -66074,
-    -53601
-   ],
-   [
-    30066,
-    50558
-   ],
-   [
-    31885,
-    51068
-   ],
-   [
-    55630,
-    -75962
-   ],
    [
     67459,
     -24707
@@ -2078,6 +2063,134 @@
    [
     22549,
     50368
+   ],
+   [
+    43873,
+    5142
+   ],
+   [
+    45220,
+    5120
+   ],
+   [
+    -45457,
+    23306
+   ],
+   [
+    -24907,
+    -78012
+   ],
+   [
+    -16653,
+    -80113
+   ],
+   [
+    11120,
+    -91944
+   ],
+   [
+    12714,
+    -93956
+   ],
+   [
+    11327,
+    -93811
+   ],
+   [
+    -41179,
+    -32495
+   ],
+   [
+    46241,
+    -79856
+   ],
+   [
+    -47329,
+    90410
+   ],
+   [
+    12935,
+    -91941
+   ],
+   [
+    -3271,
+    -115919
+   ],
+   [
+    -85779,
+    -71879
+   ],
+   [
+    -88879,
+    -68185
+   ],
+   [
+    -80721,
+    64817
+   ],
+   [
+    -91575,
+    -38751
+   ],
+   [
+    -42861,
+    62898
+   ],
+   [
+    -78330,
+    11907
+   ],
+   [
+    -79353,
+    11899
+   ],
+   [
+    -78709,
+    12130
+   ],
+   [
+    -78977,
+    12134
+   ],
+   [
+    -88406,
+    8399
+   ],
+   [
+    -40964,
+    -100028
+   ],
+   [
+    -43456,
+    -94276
+   ],
+   [
+    -67428,
+    52695
+   ],
+   [
+    -68770,
+    52671
+   ],
+   [
+    -66084,
+    -54950
+   ],
+   [
+    -66074,
+    -53601
+   ],
+   [
+    30066,
+    50558
+   ],
+   [
+    31885,
+    51068
+   ],
+   [
+    55630,
+    -75962
    ]
   ],
   "infinitePois": [
@@ -2194,15 +2307,15 @@
   "overshieldPerLevel": {
    "0": 0,
    "1": 5,
-   "2": 10,
-   "3": 15,
-   "4": 20,
-   "5": 25,
-   "6": 30,
-   "7": 35,
-   "8": 40,
-   "9": 45,
-   "10": 50
+   "2": 5,
+   "3": 10,
+   "4": 10,
+   "5": 15,
+   "6": 15,
+   "7": 20,
+   "8": 20,
+   "9": 25,
+   "10": 25
   },
   "invadersPerLobby": {
    "solo": 4,
@@ -2618,12 +2731,6 @@
    "name": null,
    "type": "AthenaBackpack"
   },
-  "Character_RoseScour": {
-   "kind": "cosmetic",
-   "id": "Character_RoseScour",
-   "name": "Rebloomed Night Rose",
-   "type": "AthenaCharacter"
-  },
   "EID_Glitter": {
    "kind": "cosmetic",
    "id": "EID_Glitter",
@@ -2660,6 +2767,12 @@
    "name": "Infinite Anchor",
    "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
    "count": 1
+  },
+  "Character_RoseScour": {
+   "kind": "cosmetic",
+   "id": "Character_RoseScour",
+   "name": "Rebloomed Night Rose",
+   "type": "AthenaCharacter"
   }
  },
  "press": {

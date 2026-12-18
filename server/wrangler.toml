@@ -33,6 +33,12 @@ name = "RL_GIVEAWAY"
 namespace_id = "1003"
 simple = { limit = 5, period = 60 }
 
+# sending feedback, per network (feedback.ts also caps each network's day and the whole day)
+[[ratelimits]]
+name = "RL_FEEDBACK"
+namespace_id = "1004"
+simple = { limit = 3, period = 60 }
+
 # every hour: giveaways close at their end time, and an unreached winner is handled after 14 days (giveaway.ts)
 [triggers]
 crons = ["23 * * * *", "*/2 * * * *", "59 23 * * *", "0-4 0 * * *"]   # hourly giveaways; player counts, sprite calendar and the shop every 2 min; the shop reset (every 2 s, 23:59-00:05 UTC, shop.ts); (official.ts every tick, the islands at random gaps, players.ts)

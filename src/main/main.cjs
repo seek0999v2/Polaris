@@ -777,6 +777,16 @@ ipcMain.handle('giveaway:enter', async (_e, req) => {
   else if (r.error === 'already_entered') set('giveawayMine', { id, type: null, contact: null, at: Date.now() });
   return r;
 });
+// anonymous feedback (server feedback.ts): only the text, its kind and this version go; sent from here, so no web page
+// can send it as Polaris. The hidden field is the form's bot trap, passed on as typed.
+ipcMain.handle('feedback:send', async (_e, req) => {
+  const body = { kind: String(req?.kind || 'other').slice(0, 10), text: String(req?.text || '').slice(0, 2100), version: app.getVersion(), src: 'app', website: String(req?.website || '').slice(0, 200) };
+  try {
+    const r = await fetch(((!app.isPackaged && process.env.POLARIS_AI_URL) || 'https://api.polaris.fm') + '/v1/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json', 'User-Agent': 'Polaris/' + app.getVersion() }, body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+    const j = await r.json().catch(() => ({}));
+    return r.ok ? { ok: true } : { error: j.error || 'HTTP ' + r.status };
+  } catch { return { error: 'offline' }; }
+});
 ipcMain.handle('giveaway:leave', async (_e, req) => {
   const id = String(req?.giveaway || '');
   const r = await giveawayCall('/v1/giveaway/leave', { giveaway: id });

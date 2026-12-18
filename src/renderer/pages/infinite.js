@@ -118,13 +118,15 @@ export async function renderInfinite(root) {
     const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
     const names = news.map(w => short(w.name)).join(' and ');
     root.querySelector('#inf-odds-h').innerHTML = `Where to find them <span class="count">at level ${level}</span>`;
-    root.querySelector('#inf-odds-sub').textContent = `Each number is the chance that one chest, one pedestal or one floor pickup gives you ${names || 'an Infinite weapon'}.`;
+    // what the tower's pickup can be at this level (at 10, any Infinite weapon since the hotfix)
+    const towerPool = (p.pedestal || []).map(x => short(x.name)), towerText = towerPool.length > 3 ? `any of the ${towerPool.length} Infinite weapons` : towerPool.length ? towerPool.join(' or ') : names || 'an Infinite weapon';
+    root.querySelector('#inf-odds-sub').textContent = `Each number is the chance that one tower pickup, one chest or one weapon on the ground is an Infinite weapon. At this level the tower holds ${towerText}.`;
+    const lc = p.lockedChest || {};
     root.querySelector('#inf-odds').innerHTML = [
-      tile('100%', 'Tower top', `${l.towersOpen} of ${data.counts?.towers ?? '?'} towers open`, 'best'),
-      tile(fmtPct(p.infiniteChest.anyInfinite), 'Infinite chests', `${data.counts.lockedChests} on the island`),
-      tile(fmtPct(poiAny), 'Infinite POI chests', `any of the ${data.counts?.infinitePois ?? poi.length} weapons`),
+      tile(fmtPct(p.towerInfinite ?? 100), 'Tower top', `${l.towersOpen} of ${data.counts?.towers ?? '?'} towers open`, 'best'),
+      tile(fmtPct(poiAny), 'Infinite POI chests', 'small Infinite POIs; the big ones\u2019 chests never'),
       tile(fmtPct(p.floorLoot.infinitePct), 'Floor loot', 'per weapon on the ground'),
-      tile('0%', 'Temple vaults', 'Epics, Legendaries, boss items'),
+      tile(fmtPct(lc.anyInfinite), 'Infinite chests', lc.anyInfinite ? `${data.counts.lockedChests} on the island` : 'never one: other weapons, shields and heals'),
     ].join('');
 
     drawMap();
@@ -146,20 +148,20 @@ export async function renderInfinite(root) {
     bindWeaponButtons();
   }
 
-  // ---- how an Infinite grows: shields per level, and what a temple vault gives per level
+  // ---- how an Infinite grows: shields per level, and what the locked Infinite chests give per level (BrightCalm_Reward_L<n>)
   function paintCharts() {
     const max = Math.max(...data.levels.map(x => x.maxShield + (x.overshield || 0)));
     const shield = data.levels.map(x => `<button class="ix-col${x.level === level ? ' on' : ''}" data-lv="${x.level}" title="Level ${x.level}: ${x.maxShield} shield + ${x.overshield} overshield">
       <span class="ix-bar" style="height:${((x.maxShield + x.overshield) / max) * 100}%"><i class="os" style="flex:${x.overshield}"></i><i class="sh" style="flex:${x.maxShield}"></i></span><em>${x.maxShield + x.overshield}</em><b>${x.level}</b></button>`).join('');
     const RC = { Rare: '#4da3ff', Epic: '#c05cff', Legendary: '#ffb347', 'Boss item': '#ff6b81' };
-    const vault = data.perLevel.map(p => { const r = p.vaultChest?.rarity || {}; return `<button class="ix-col${p.level === level ? ' on' : ''}" data-lv="${p.level}" title="${esc(`Level ${p.level}: ` + Object.entries(r).map(([k, v]) => `${k} ${v}%`).join(', '))}">
+    const vault = data.perLevel.map(p => { const r = p.lockedChest?.rarity || {}; return `<button class="ix-col${p.level === level ? ' on' : ''}" data-lv="${p.level}" title="${esc(`Level ${p.level}: ` + Object.entries(r).map(([k, v]) => `${k} ${v}%`).join(', '))}">
       <span class="ix-bar full">${['Boss item', 'Legendary', 'Epic', 'Rare'].map(k => r[k] ? `<i style="flex:${r[k]};background:${RC[k]}"></i>` : '').join('')}</span><em>${Math.round((r['Boss item'] || 0) + (r.Legendary || 0))}%</em><b>${p.level}</b></button>`; }).join('');
-    const pv = data.perLevel[level - 1].vaultChest?.rarity || {};
+    const lcl = data.perLevel[level - 1].lockedChest || {}, pv = lcl.rarity || {};
     root.querySelector('#ix-charts').innerHTML = `
       <section class="ix-chart"><header><h3>Shield</h3><span><i class="sh"></i>Shield <i class="os"></i>Overshield</span></header><div class="ix-cols">${shield}</div>
         <p>At level ${level}: <b>${L().maxShield + L().overshield}</b> on top of health, ${level < 10 ? `${data.levels[9].maxShield + data.levels[9].overshield - L().maxShield - L().overshield} short of a level 10` : 'the most an Infinite gets'}.</p></section>
-      <section class="ix-chart"><header><h3>Temple vault loot</h3><span>${Object.entries(RC).map(([k, c]) => `<i style="background:${c}"></i>${k}`).join(' ')}</span></header><div class="ix-cols">${vault}</div>
-        <p>At level ${level}: ${Object.entries(pv).map(([k, v]) => `<b>${v}%</b> ${k.toLowerCase()}`).join(', ')}. The number on each bar is the chance of a Legendary or boss item.</p></section>`;
+      <section class="ix-chart"><header><h3>Infinite chest weapons</h3><span>${Object.entries(RC).map(([k, c]) => `<i style="background:${c}"></i>${k}`).join(' ')}</span></header><div class="ix-cols">${vault}</div>
+        <p>At level ${level}, each weapon in an Infinite chest is ${Object.entries(pv).map(([k, v]) => `<b>${v}%</b> ${k.toLowerCase()}`).join(', ')}. The chests open when an Infinite invades${lcl.weaponRolls ? ` and hold ${lcl.weaponRolls === 2 ? 'up to two weapons' : `${lcl.weaponRolls} weapons`}` : ''}, plus shields and heals${(lcl.extras || []).includes('Infinite Anchor') ? ', and can hold an Infinite Anchor' : ''}. The number on each bar is the chance of a Legendary or boss item.</p></section>`;
     root.querySelectorAll('#ix-charts .ix-col').forEach(b => b.onclick = () => { level = Number(b.dataset.lv); window.fc.store.set('infiniteLevel', level); draw(); });
   }
 
@@ -180,7 +182,6 @@ export async function renderInfinite(root) {
         <div><div class="inf-kicker">Where it drops</div>
           <div class="inf-odds compact">
             ${lv ? tile(fmtPct(pl.pedestal.find(x => x.id === w.id)?.pct), 'Tower top', `level ${lv}`, 'best') : ''}
-            ${lv ? tile(fmtPct(pl.infiniteChest.items.find(x => x.id === w.id)?.pct), 'Infinite chests', `level ${lv}`) : ''}
             ${tile(poiX ? fmtPct(poiX.pct) : '0%', 'POI chests', 'any level')}
             ${lv ? tile(fmtPct(pl.floorLoot.items.find(x => x.id === w.id)?.pct), 'Floor loot', `level ${lv}`) : ''}
           </div></div>
@@ -239,9 +240,8 @@ export async function renderInfinite(root) {
         { title: 'Infinite weapons unlocked so far', count: weapons.length, items: weapons.map(w => ({ img: w.icon ? ICONS + w.icon : '', name: short(w.name), rc: '#7dd3fc', tag: w.unlockLevel === level ? 'New' : '' })) },
         { title: 'Infinite sprites', count: sprites.length, items: sprites.map(sp => ({ img: sp.icon ? SPRITE_ICONS + sp.icon + '.png' : '', name: sp.name, rc: RARITY[sp.rarity] || '#c084fc' })) },
         { type: 'rows', title: 'Where to find them', cols: 2, rows: [
-          { label: 'Tower pedestal', value: '100%', sub: 'Guaranteed. ' + l.towersOpen + ' of ' + (data.counts?.towers ?? '?') + ' towers open.' },
-          { label: 'Infinite chest', value: fmtPct(p.infiniteChest.anyInfinite), sub: 'Per chest opened.' },
-          { label: 'Chest in an Infinite POI', value: fmtPct(poiAny), sub: 'Per chest while the POI is Infinite.' },
+          { label: 'Tower top', value: fmtPct(p.towerInfinite ?? 100), sub: 'Guaranteed. ' + l.towersOpen + ' of ' + (data.counts?.towers ?? '?') + ' towers open.' },
+          { label: 'Chest in an Infinite POI', value: fmtPct(poiAny), sub: 'Per chest in a small Infinite POI.' },
           { label: 'Floor loot', value: fmtPct(p.floorLoot.infinitePct), sub: 'Per weapon on the ground.' },
         ] },
       ] }) },

@@ -23,7 +23,7 @@ const CATS = [
     { key: 'sprite_chest', name: 'Sprite chests · possible', color: '#ff8fd8', icon: 'sprite_chest', style: 'art', spawn: 'chance', cells: process.env.POLARIS_SPRITECHESTS || 'tools/mapmine/spritechests.json' },
     { key: 'infinite_chest', name: 'Infinite chests', color: '#3fe3c5', icon: 'infinite_chest', style: 'glyph', cls: ['B_BrightCalm_LockedChest_Container_C'] },
     { key: 'vault', name: 'Infinite vaults', color: '#ffd700', icon: 'vault', style: 'glyph', cls: ['BP_BrightCalm_Temple_VaultDoor_C'] },
-    { key: 'vault_chest', name: 'Infinite vault chests', color: '#ffd700', icon: 'vault_chest', style: 'glyph', spawn: 'guaranteed', chance: 100, cls: ['BP_ChampionVault_Chest_C'] },
+    { key: 'vault_chest', name: 'Tower and vault sprite chests', sub: 'Locked until an Infinite invades; 3 in 10 hold an Infinite sprite', color: '#ffd700', icon: 'vault_chest', style: 'glyph', spawn: 'guaranteed', chance: 100, cls: ['BP_ChampionVault_Chest_C'] },
     { key: 'tower', name: 'Infinite towers', color: '#8f7dff', icon: 'tower', style: 'glyph', cls: ['BP_BrightCalm_TowerDoor_C'] },
     { key: 'cannon', name: 'Loot cannons', color: '#ff9f43', icon: 'cannon', style: 'glyph', cls: ['BGA_LootCannon_C', 'BGA_LootCannon_Curling_C', 'BGA_LootCannon_StandardChest_C'] },
     { key: 'ammo', name: 'Ammo boxes · possible', color: '#9aa3c7', icon: 'ammo', style: 'art', spawn: 'chance', chance: 75, cls: ['Tiered_Ammo_Athena_C'] },

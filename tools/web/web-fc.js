@@ -153,6 +153,16 @@
       get: async () => { try { const r = await fetch(AI + '/v1/giveaway'); const j = await r.json(); return { giveaway: j.giveaway || null, mine: null }; } catch { return { error: 'offline', giveaway: null, mine: null }; } },
       enter: async () => ({ error: 'app_only' }), leave: async () => ({ error: 'app_only' }),
     },
+    // anonymous feedback (server feedback.ts), sent from the website's own address
+    feedback: {
+      send: async (req) => {
+        try {
+          const r = await fetch(AI + '/v1/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: String(req?.kind || 'other'), text: String(req?.text || '').slice(0, 2100), version: window.__webVersion || '', src: 'web', website: String(req?.website || '') }) });
+          const j = await r.json().catch(() => ({}));
+          return r.ok ? { ok: true } : { error: j.error || 'HTTP ' + r.status };
+        } catch { return { error: 'offline' }; }
+      },
+    },
     release: { history: () => json('data/release/all.json').then((r) => r.releases), latest: () => json('data/release/latest.json'), state: () => Promise.resolve(null), onState: noop, check: nope, download: nope, install: nope, update: nope, setAutoDownload: nope },
     game: { running: () => Promise.resolve(false), play: nope },
     // the assistant: same server as the app; the install ID is a random one kept in this browser

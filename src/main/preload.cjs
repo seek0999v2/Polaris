@@ -39,6 +39,8 @@ contextBridge.exposeInMainWorld('fc', {
     enter: (req) => ipcRenderer.invoke('giveaway:enter', req),
     leave: (req) => ipcRenderer.invoke('giveaway:leave', req),
   },
+  // anonymous feedback, sent by the main process (main.cjs feedback:send)
+  feedback: { send: (req) => ipcRenderer.invoke('feedback:send', req) },
   release: {
     check: () => ipcRenderer.invoke('release:check'),
     latest: () => ipcRenderer.invoke('release:latest'),

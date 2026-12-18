@@ -1,6 +1,7 @@
 import { esc, toast, openModal, closeModal, navigate } from '../app.js';
 import { timeAgo } from '../lib/ui.js';
 import { alertsPanel } from '../lib/alerts-panel.js';
+import { feedbackHtml, bindFeedback } from '../lib/feedback-form.js';
 
 export async function renderSettings(root) {
   const shopFx = await window.fc.store.get('shopFx', true);
@@ -32,9 +33,12 @@ export async function renderSettings(root) {
       <div class="setting"><div class="setting-l"><label>Version</label><div class="hint" id="rel">Polaris v${esc(version)}</div></div><div class="setting-r"><button class="button hidden" id="reldl">Download</button><button class="button-grey" id="relnotes">Patch notes</button><button class="button-grey" id="relcheck">Check for updates</button></div></div>
       <div class="setting"><div class="setting-l"><label for="openupd">Update when Polaris opens</label><div class="hint">When a new version is out, Polaris updates itself as you open it and reopens in a few seconds. Off: the green arrow in the header waits for you.</div></div><div class="setting-r">${toggle('openupd', true)}</div></div>
       <div class="setting"><div class="setting-l"><label for="autodl">Download updates automatically</label><div class="hint">New versions download in the background; the green arrow in the header updates Polaris in one click when you are ready.</div></div><div class="setting-r">${toggle('autodl', true)}</div></div>
+      ${feedbackHtml()}
       <div class="setting"><div class="setting-l"><label>About</label><div class="hint">Polaris is an unofficial Fortnite companion. Free, no ads, nothing for sale. Live data from <a href="https://fortnite-api.com">fortnite-api.com</a>; map and sprite data read from your installed game files.<br><br>Portions of the materials used are trademarks and/or copyrighted works of Epic Games, Inc. All rights reserved by Epic. This material is not official and is not endorsed by Epic. Polaris follows Epic's <a href="https://www.epicgames.com/site/en-US/fan-art-policy">Fan Content Policy</a>.</div></div><div class="setting-r"><button class="button-red" id="quit">Quit Polaris</button></div></div>
-    </div>`;
+    </div>
+    <footer class="thanks"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg><span>Thanks to <b>wxntedjade</b> for contributing to Polaris.</span></footer>`;
   const offAlerts = alertsPanel(root.querySelector('#alerts'));
+  bindFeedback(root);
   if (window.__navArg === 'alerts') { window.__navArg = null; requestAnimationFrame(() => root.querySelector('#alerts')?.scrollIntoView({ block: 'start' })); }
   // ---- datamine panel
   const short = (b) => String(b || '').replace(/^\+\+Fortnite\+Release-/, 'v').replace(/-CL-(\d+)/, ' (CL $1)');

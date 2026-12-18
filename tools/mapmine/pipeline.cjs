@@ -21,7 +21,7 @@ const UA = 'PolarisFortnite/0.2';
 // that fail (a later update may move something Polaris needs to on-demand only). POLARIS_IAS=<url>|off forces one way.
 const IAS_URL = 'https://download.epicgames.com';
 // one search over the game files feeds every builder; the hits are sorted into groups below
-const FIND_RE = '(/ESD_[^/]+\\.uasset$|DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|DT_SpriteReleaseCalendar|/LET_Sprites_|SpriteLibrary_LootPackages|DT_ExtractionPoints|DT_SpriteBoons_ScalablePerks_GameData|SpriteLibrary_GameData_|/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates|SpriteChest_Variants/.*StreamingObject_|DT_UI_BrightCalm|DT_BrightCalm_|BrightCalmGameData|BrightCalmChampionRewards|TacOvershieldGameData_BrightCalm|BrightCalmUIGameData|LegendaryPOIGameData|LegendaryPOITagsTable|InfinitePOITags_Staggered_Table|ST_UI_BrightCalm_Gameplay|StrTable_BrightCalm_InfiniteWeapons|MapLegendEntries_WorldModifiers|TurtlePecanRangedWeapons|/Athena/Items/Weapons/AthenaRangedWeapons\\.uasset$|TurtlePecanExoticGameplay/.*/(WID|AGID)_[^/]+\\.uasset$)';
+const FIND_RE = '(/ESD_[^/]+\\.uasset$|DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|DT_SpriteReleaseCalendar|/LET_Sprites_|SpriteLibrary_LootPackages|DT_ExtractionPoints|DT_SpriteBoons_ScalablePerks_GameData|SpriteLibrary_GameData_|/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates|SpriteChest_Variants/.*StreamingObject_|DT_UI_BrightCalm|BrotherBouquetLootPackages_Client|DT_BrightCalm_|BrightCalmGameData|BrightCalmChampionRewards|TacOvershieldGameData_BrightCalm|BrightCalmUIGameData|LegendaryPOIGameData|LegendaryPOITagsTable|InfinitePOITags_Staggered_Table|ST_UI_BrightCalm_Gameplay|StrTable_BrightCalm_InfiniteWeapons|MapLegendEntries_WorldModifiers|TurtlePecanRangedWeapons|BrotherBouquetRangedWeaponsOverrides\\.uasset$|/Athena/Items/Weapons/AthenaRangedWeapons\\.uasset$|TurtlePecanExoticGameplay/.*/(WID|AGID)_[^/]+\\.uasset$)';
 const GROUPS = {
   esd: /\/ESD_[^/]+\.uasset$/,
   season: /DT_SpriteAssetRegistry|RelicsBackendData|DT_VariantWeights|DT_SpriteMappingActivation|DT_SpriteReleaseCalendar|\/LET_Sprites_|SpriteLibrary_LootPackages/,
@@ -29,9 +29,9 @@ const GROUPS = {
   boons: /\/ST_SpriteBoons|Stub_PAID_SpriteBoons_|FortExtractableSpriteLevelUpRates/,
   spritechest: /StreamingObject_/,
   wids: /TurtlePecanExoticGameplay\/.*\/(WID|AGID)_/,
-  stats: /TurtlePecanRangedWeapons/,
+  stats: /TurtlePecanRangedWeapons|\/BrotherBouquetRangedWeaponsOverrides\.uasset$/,
   athena: /\/Athena\/Items\/Weapons\/AthenaRangedWeapons\.uasset$/,
-  bc: /BrightCalm|LegendaryPOI|InfinitePOITags|MapLegendEntries/,
+  bc: /BrightCalm|BrotherBouquetLootPackages_Client|LegendaryPOI|InfinitePOITags|MapLegendEntries/,
 };
 const groupOf = (p) => Object.keys(GROUPS).find(k => GROUPS[k].test(p)) || null;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -342,6 +342,8 @@ async function runInner(o, IAS_HOST) {
       const lootPkgPath = Object.keys(bc).find(p => /DT_BrightCalm_ExoticLootPackage\.uasset$/.test(p));
       const rows = ((bc[lootPkgPath] || []).find(e => e && e.Rows) || {}).Rows || {};
       const pkgNames = new Set(Object.values(rows).map(r => (r.ItemDefinition?.AssetPathName || '').split('/').pop().split('.')[0]).filter(Boolean));
+      // items Epic's live hotfix puts in those packages (the Infinite Anchor in the locked chests) need their names too
+      for (const [k, v] of Object.entries(require('./hotfix.cjs').readHotfix([path.join(o.out, 'updates', 'state.json')]).rows)) if (/DT_BrightCalm_ExoticLootPackage\|[^|]+\|ItemDefinition$/.test(k)) { const n = String(v).split('/').pop().split('.')[0]; if (n && n !== 'None') pkgNames.add(n); }
       const widNames = (by.wids || []).map(p => path.basename(p, '.uasset'));
       // every item an Infinite level hands out, wherever it lives (Winterfest's Icicle Crossbow sits outside the usual folder)
       const modPath = Object.keys(bc).find(p => /BrightCalmGameplay_WorldModifierItems\.uasset$/.test(p));

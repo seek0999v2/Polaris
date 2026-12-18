@@ -88,9 +88,13 @@ test('infinite: levels, weapons, odds and places are consistent', () => {
     assert.equal(p.level, l.level);
     const sum = p.pedestal.reduce((a, x) => a + x.pct, 0);
     if (l.weapons.length) assert.ok(Math.abs(sum - 100) < 0.6, `L${l.level}: pedestal shares sum to ${sum}`);
-    assert.ok(p.infiniteChest.anyInfinite > 0 && p.infiniteChest.anyInfinite < 50, `L${l.level}: chest odds ${p.infiniteChest.anyInfinite}`);
-    const rar = Object.values(p.vaultChest.rarity).reduce((a, x) => a + x, 0);
-    assert.ok(Math.abs(rar - 100) < 1, `L${l.level}: vault rarity sums to ${rar}`);
+    // the tower's pickup rolls BrightCalm_EpicWeapons_WL<n>, whose Epic row weighs 0: always an Infinite weapon
+    assert.equal(p.towerInfinite, 100, `L${l.level}: tower odds ${p.towerInfinite}`);
+    // the locked Infinite chests roll BrightCalm_Reward_L<n>: Rare to boss-item weapons, never an Infinite one
+    const rar = Object.values(p.lockedChest.rarity).reduce((a, x) => a + x, 0);
+    assert.ok(Math.abs(rar - 100) < 1, `L${l.level}: locked chest rarity sums to ${rar}`);
+    assert.equal(p.lockedChest.anyInfinite, 0, `L${l.level}: locked chest Infinite odds ${p.lockedChest.anyInfinite}`);
+    assert.ok(p.lockedChest.extras.every(x => !/^(WID|AGID|LIST)_/.test(x)), `L${l.level}: unnamed chest item in ${p.lockedChest.extras}`);
     assert.ok(p.floorLoot.infinitePct > 0 && p.floorLoot.infinitePct < 5, `L${l.level}: floor odds ${p.floorLoot.infinitePct}`);
   }
   // the ladder only goes up
@@ -102,7 +106,9 @@ test('infinite: levels, weapons, odds and places are consistent', () => {
     if (w.icon) assert.ok(exists('data/infinite/icons/' + w.icon), `${w.id}: icon ${w.icon} missing`);
     if (w.class !== 'Gadget') { assert.ok(w.stats && w.stats.dps > 0, `${w.id}: no stats`); assert.ok(w.legendary.stats && w.legendary.name, `${w.id}: no Legendary twin`); }
   }
-  assert.equal(inf.places.towers.length, 8); assert.equal(inf.places.temples.length, 6); assert.equal(inf.places.infinitePois.length, 7); // 6 at launch, one more in v44.10
+  assert.equal(inf.places.towers.length, 8); assert.equal(inf.places.infinitePois.length, 7);
+  // 6 temples at launch, a seventh in v44.10 (no landmark of its own yet: found from its vault door); never fewer than a level opens
+  assert.equal(inf.places.temples.length, 7); assert.ok(inf.places.temples.length >= Math.max(...inf.levels.map(l => l.templesOpen)));
   assert.ok(inf.places.lockedChests.length >= 50);
   const F = inf.places.frame, IMG = F.size + 2 * F.margin, px = (v, c) => F.margin + (v - c + F.span / 2) / F.span * F.size;
   for (const q of [...inf.places.towers, ...inf.places.temples, ...inf.places.infinitePois]) { const X = px(q.x, F.cx), Y = px(q.y, F.cy); assert.ok(X > 0 && Y > 0 && X < IMG && Y < IMG, `${q.name || 'place'} off the island image`); }

@@ -77,6 +77,14 @@ Share images are made on your PC and saved in `%APPDATA%\polaris-fortnite\shares
 - **Who can make one:** signed-in Fortnite players with an established account, checked the same way as Ask. To stop spam, the server keeps a one-way code made from your account for two days to count links made per day (30 at most); it can't be turned back into your account.
 - **Deleting it:** the dialog lists the links you made, each with **Delete**. Only the PC or browser that made a link can delete it: it keeps the link's delete key. A deleted link stops working within a minute; links you don't delete are removed after a year.
 
+## Feedback
+
+**Feedback** in Settings sends what you write to Polaris's server (`api.polaris.fm`). Nothing is sent until you press **Send**.
+
+- **What's kept:** your message, whether you marked it an idea, a bug or something else, the Polaris version you're on, whether it came from the app or the website, and the day. Nothing else: no account, no name, no IP address, no time of day.
+- **Limits, to stop spam:** a few messages a minute and 8 a day from each network. To count them, the server keeps a one-way code made from your network's address with a key that changes every day; it can't be turned back into the address, and each day's codes are deleted the next day.
+- **Who reads it:** only the developer, with a private key. It's never sold, shared or used for anything else.
+
 ## The website
 
 [The website](https://fortnite.polaris.fm/) runs the app's own pages in your browser. It loads the shop and cosmetics from `fortnite-api.com` and everything else from GitHub Pages. It has no analytics or cookies; your wishlist and sprite ticks stay in your browser's local storage.

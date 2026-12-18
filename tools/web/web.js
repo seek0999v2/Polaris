@@ -3,6 +3,7 @@
 import { openModal, closeModal, toast, navigate, esc } from './app.js';
 import { timeAgo } from './lib/ui.js';
 import { markdown } from './lib/markdown.js';
+import { feedbackHtml, bindFeedback } from './lib/feedback-form.js';
 
 const DL = 'https://polaris.fm/download';
 const WHAT = {
@@ -125,7 +126,10 @@ export async function webSettings(root) {
           <div class="setting-r"><button class="button-grey" id="w-clear">Clear everything</button></div></div>
         <div class="setting"><div class="setting-l"><label>The Windows app</label><div class="hint">Alerts when the shop changes or a wishlisted item is back, the map and sprites re-read from your own game files every patch, locker value, player stats and showcase images.</div></div>
           <div class="setting-r"><a class="button" href="${DL}" data-dl>Download</a></div></div>
-      </div>`;
+        ${feedbackHtml()}
+      </div>
+      <footer class="thanks"><svg viewBox="0 0 512 512" aria-hidden="true"><path d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg><span>Thanks to <b>wxntedjade</b> for contributing to Polaris.</span></footer>`;
+    bindFeedback(root);
     const on = (id, fn) => { const b = root.querySelector(id); if (b) b.onclick = fn; };
     on('#w-in', () => signIn().then(paint).catch(() => {}));
     on('#w-sync', () => signIn().then(paint).catch(() => {}));

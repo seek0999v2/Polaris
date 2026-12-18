@@ -4080,3 +4080,107 @@ body.fx-hold #xm-snow .f, body.fx-hold #xm-snow .f b { animation-play-state: pau
 .ixi-inf { font: 400 calc(54px * var(--k))/1.22 fn-title, fn, sans-serif; }
 .ixi-inv { font: 400 calc(36px * var(--k))/1.22 fn-title, fn, sans-serif; }
 .ixi.nogl::before { content: ''; position: absolute; left: 50%; top: 50%; width: 320px; height: 160px; transform: translate(-50%, -50%); background: var(--mark) center / contain no-repeat; filter: drop-shadow(0 0 18px rgba(64, 120, 255, .55)); }
+
+/* ---------- the sprite map (lib/sprite-map.js, Sprites -> Map): pick a sprite, the island glows where it drops */
+#sp-map { margin: 4px 0 26px; scroll-margin-top: 70px; }
+.sm-pick { display: flex; flex-wrap: wrap; gap: 4px 2px; padding: 6px 0 14px; }
+.sm-chip { flex: 0 0 auto; display: grid; justify-items: center; gap: 6px; width: 74px; padding: 8px 4px 6px; border: 0; border-radius: 14px; background: none; color: var(--muted); cursor: pointer; transition: background .15s, color .15s; }
+.sm-chip:hover { background: rgba(255, 255, 255, .04); color: var(--text); }
+.sm-chip b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px fn, sans-serif; }
+.sm-face { position: relative; display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, color-mix(in srgb, var(--rc, #ff8fd8) 35%, #1a2040), #0e1228 72%); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--rc, #ff8fd8) 55%, transparent); transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), box-shadow .2s; }
+.sm-face img { width: 46px; height: 46px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .45)); }
+.sm-face svg { width: 26px; height: 26px; fill: #ff8fd8; }
+.sm-chip:hover .sm-face { transform: translateY(-3px) rotate(-4deg); }
+.sm-chip.on { color: #fff; }
+.sm-chip.on .sm-face { transform: translateY(-4px) scale(1.08); box-shadow: inset 0 0 0 2px var(--rc, #ff8fd8), 0 0 0 3px rgba(255, 255, 255, .9), 0 8px 22px -4px var(--rc, #ff8fd8); }
+.sm-new { position: absolute; right: 1px; top: 1px; width: 11px; height: 11px; border-radius: 50%; background: #ff4f9a; box-shadow: 0 0 0 2px #0b0e17; }
+.sm-body { display: grid; grid-template-columns: minmax(0, 640px) minmax(280px, 1fr); gap: 28px; align-items: start; }
+.sm-frame { position: relative; aspect-ratio: 1; border-radius: 18px; overflow: hidden; background: #0a1a3d; box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(255, 143, 216, .25); }
+.sm-stage { position: absolute; inset: 0; transform-origin: 0 0; transition: transform .45s cubic-bezier(.2, .8, .2, 1); }
+.sm-map { display: block; width: 100%; height: 100%; }
+.sm-floats { position: absolute; inset: 0; pointer-events: none; }
+.sm-float { position: absolute; width: calc(60px * var(--s, 1)); height: calc(60px * var(--s, 1)); margin: calc(-78px * var(--s, 1)) 0 0 calc(-30px * var(--s, 1)); object-fit: contain; filter: drop-shadow(0 0 6px rgba(255, 255, 255, .55)) drop-shadow(0 8px 10px rgba(0, 0, 0, .6)); animation: sm-bob 2.6s ease-in-out var(--d, 0s) infinite; }
+@keyframes sm-bob { 0%, 100% { transform: translateY(0) rotate(-4deg); } 50% { transform: translateY(-9px) rotate(4deg); } }
+.sm-ring { position: absolute; width: 74px; height: 74px; margin: -37px 0 0 -37px; border-radius: 50%; box-shadow: 0 0 0 2px #fff, 0 0 24px 4px rgba(255, 143, 216, .6); animation: sm-ring 1.4s ease-out infinite; }
+@keyframes sm-ring { from { transform: scale(.6); opacity: 1; } to { transform: scale(1.15); opacity: .2; } }
+body.fx-hold .sm-float, body.fx-hold .sm-ring { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .sm-float, .sm-ring { animation: none; } }
+.sm-tip { position: absolute; z-index: 3; transform: translate(-50%, calc(-100% - 14px)); display: grid; gap: 1px; padding: 7px 11px; border-radius: 10px; background: rgba(8, 10, 26, .94); box-shadow: 0 8px 20px rgba(0, 0, 0, .5), inset 0 0 0 1px rgba(255, 255, 255, .1); white-space: nowrap; pointer-events: none; font-size: 12px; }
+.sm-tip b { font: 15px fn, sans-serif; }
+.sm-tip span { color: #ffc0e8; }
+.sm-out { position: absolute; right: 12px; top: 12px; z-index: 2; height: 32px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, .2); border-radius: 10px; background: rgba(6, 12, 28, .8); color: #fff; font: 13px fn, sans-serif; cursor: pointer; }
+.sm-legend { position: absolute; left: 12px; bottom: 12px; display: flex; flex-wrap: wrap; gap: 6px 12px; padding: 7px 11px; border-radius: 10px; background: rgba(6, 10, 26, .78); color: #c9d0ea; font-size: 12px; }
+.sm-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sm-legend i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.sm-legend i.sh { border-radius: 2px; background: #f2f4ff; transform: rotate(45deg); box-shadow: none; width: 8px; height: 8px; }
+.sm-legend i.ring { background: none; box-shadow: none; border: 1.5px dashed #3fe3c5; }
+.sm-side h3 { margin: 2px 0 12px; font: 400 22px fn-title, fn, sans-serif; text-transform: uppercase; letter-spacing: .3px; }
+.sm-per { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-bottom: 18px; }
+.sm-per span { display: grid; color: var(--muted); font-size: 12px; }
+.sm-per b { font: 26px/1.05 fn-title, fn, sans-serif; color: var(--c); }
+.sm-per .none { font-size: 13px; }
+.sm-k { margin-bottom: 6px; color: #ff8fd8; font: 14px fn, sans-serif; letter-spacing: .3px; }
+.sm-places { list-style: none; margin: 0 0 12px; padding: 0; }
+.sm-places button { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; padding: 9px 8px; border: 0; border-radius: 12px; background: none; color: var(--text); text-align: left; cursor: pointer; }
+.sm-places li + li button { margin-top: 2px; }
+.sm-places button:hover { background: rgba(255, 143, 216, .08); }
+.sm-rank { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #22283a; color: #c9d0ea; font: 14px fn-title, fn, sans-serif; }
+.sm-places li:first-child .sm-rank { background: linear-gradient(150deg, #ff8fd8, #c05cff); color: #fff; }
+.sm-pl { display: grid; gap: 3px; min-width: 0; }
+.sm-pl b { font: 16px fn, sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sm-pl small { color: var(--muted); font-size: 12px; }
+.sm-bar { display: block; height: 4px; border-radius: 2px; background: rgba(255, 255, 255, .07); }
+.sm-bar > i { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, #ff8fd8, #c05cff); }
+.sm-ch { font: 18px fn-title, fn, sans-serif; color: #ffc0e8; }
+.sm-note { margin: 8px 0 0; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+#sp-mapbtn.active { background: var(--surface-3); color: var(--text); }
+@media (max-width: 900px) { .sm-body { grid-template-columns: 1fr; } }
+/* where to find a sprite, in plain lines (lib/sprite-map.js spriteFacts): a source, how often it gives the sprite, and
+   which variant you'd likely get from it */
+.sf { display: grid; gap: 12px; margin-bottom: 18px; }
+.sf-row { display: grid; grid-template-columns: 12px minmax(0, 1fr); gap: 10px; align-items: start; }
+.sf-row > i { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: var(--c, #9aa3c7); box-shadow: 0 0 8px var(--c, transparent); }
+.sf-row > i.ring { background: none; border: 1.5px dashed var(--c); box-shadow: none; }
+.sf-row b { margin-right: 6px; font: 15px fn, sans-serif; }
+.sf-row span { color: var(--muted); font-size: 13px; }
+.sf-mix { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.sf-mix span { display: inline-flex; align-items: center; gap: 4px; color: var(--c); font-size: 12px; }
+.sf-mix span img { width: 20px; height: 20px; object-fit: contain; }
+.sf-mix span b { margin: 0 0 0 2px; color: #fff; font: 600 12px fn-normal, sans-serif; }
+.sf-none { margin: 4px 0 14px; color: var(--muted); font-size: 13px; }
+/* in a sprite's details: its own small map beside the lines */
+.sp-find { margin: 14px 0 18px; }
+.sm.fixed .sm-body { grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 20px; }
+.sm.fixed .sm-legend { display: none; }
+.sm.fixed .sm-k { margin-top: 2px; }
+.sm.fixed .sm-places button { padding: 6px 6px; }
+.sm.fixed .sm-float { width: 40px; height: 40px; margin: -52px 0 0 -20px; }
+@media (max-width: 700px) { .sm.fixed .sm-body { grid-template-columns: 1fr; } }
+.sm.fixed .sm-pick { display: none; }
+/* the thanks at the very bottom of Settings: one quiet line, her name with a slow soft shine */
+.thanks { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 96px auto 34px; color: #5d6584; font-size: 12.5px; }
+.thanks svg { width: 11px; height: 11px; fill: #6d6191; }
+.thanks b { font-weight: 600; background: linear-gradient(100deg, #8f97b5 0%, #8f97b5 40%, #e9d9ff 50%, #8f97b5 60%, #8f97b5 100%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: thanks-shine 7s ease-in-out infinite; }
+@keyframes thanks-shine { 0%, 55% { background-position: 100% 0; } 85%, 100% { background-position: 0 0; } }
+body.fx-hold .thanks b { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .thanks b { animation: none; } }
+/* the feedback form in Settings (lib/feedback-form.js) */
+.fb-set .setting-l { flex: 1; max-width: 640px; }
+.fb { display: grid; gap: 10px; margin-top: 12px; }
+.fb-kinds { display: flex; gap: 6px; }
+.fb-kinds button { height: 30px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--muted); font: 600 12.5px fn-normal, sans-serif; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.fb-kinds button:hover { color: var(--text); border-color: var(--surface-3); }
+.fb-kinds button.on { background: var(--text); border-color: var(--text); color: #0b0e17; }
+.fb textarea { width: 100%; min-height: 96px; resize: vertical; padding: 11px 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); font: 14px/1.5 fn-normal, sans-serif; box-sizing: border-box; }
+.fb textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.fb-foot { display: flex; align-items: center; gap: 12px; }
+.fb-msg { flex: 1; color: var(--muted); font-size: 12.5px; }
+.fb-msg.err { color: #ff8a8a; }
+.fb-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.fb-count.near { color: #ffb347; }
+.fb-done { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 16px; border-radius: 12px; background: color-mix(in srgb, #3fe3c5 10%, var(--surface)); }
+.fb-done b { font: 15px fn, sans-serif; color: #7ff3dc; }
+.fb-done span { flex: 1; color: var(--muted); font-size: 13px; }
+.fb[hidden], .fb-done[hidden] { display: none; }
+.sp-starter.soon { background: rgba(126, 217, 255, .14); color: #9fe8ff; }

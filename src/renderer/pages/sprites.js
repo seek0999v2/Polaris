@@ -2,6 +2,7 @@ import { esc, toast, openModal, closeModal, navigate, setShare } from '../app.js
 import { openShare } from '../lib/share.js';
 import { openSpritesLink, loadShared, linkFor, keepInAddress, sharedDate } from '../lib/links.js';
 import { spriteStatus, variantLive, withLive, inSeason, DROP_TIME, lootNow, seasonDrops } from '../lib/sprites.js';
+import { spriteMap } from '../lib/sprite-map.js';
 
 // Sprites locker: every extractable sprite and variant read from the game files (data/sprites/sprites.json),
 // with your own collection kept locally (store key "sprites": { owned: { variantId: {at, level} }, want: [variantId] }).
@@ -14,9 +15,12 @@ const icon = (v) => v.icon ? `<img src="${ICONS}${esc(v.icon)}.png" alt="" loadi
 
 let cacheData = null;
 let NOW = new Map(); // odds after hotfixes, per variant (lib/sprites.js, lootNow)
+let ROAM = 0;        // spawn weights of every sprite roaming right now, added up (renderSprites)
+let VAULT = null;    // the tower and vault sprite chests: { chance (% Infinite ones), levels: { level: { variantId: % } } } (data/infinite)
 async function loadData() {
   if (!cacheData) {
-    const [d, u] = await Promise.all([window.fc.spritesData().then(withLive), window.fc.updatesData?.().catch(() => null)]);
+    const [d, u, inf] = await Promise.all([window.fc.spritesData().then(withLive), window.fc.updatesData?.().catch(() => null), window.fc.infiniteData?.().catch(() => null)]);
+    VAULT = inf?.loot?.vaultSpriteChest ? { chance: inf.mechanics?.vaultSpriteChestChance, levels: inf.loot.vaultSpriteChest } : null;
     cacheData = d; ICONS = cacheData?.iconBase || '../../data/sprites/icons/';
     NOW = d ? lootNow(d, u) : new Map();
   }
@@ -26,25 +30,33 @@ window.fc.onDataChanged?.((k) => { if (k.includes('sprites') || k.includes('upda
 const MON = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 // every way to get a variant, in plain words, one line each: where (bold), then the odds as they are now (hotfixes
 // included), with what a hotfix changed underneath
-const SOURCE = { chest: 'Chests', chest_rotating: 'Chests (rotating pool)', sprite_chest: 'Sprite chests', ancient_chest: 'Infinite chests', meteor: 'Meteors' };
+// meteors are in the loot tables but not in the game this season, and the returning sprites' lists aren't reached by
+// any container the files show (lib/sprite-map.js): both left out, the second said plainly
+const SOURCE = { chest: 'Chests', sprite_chest: 'Sprite chests' };
 const pctText = (p) => (p < 0.1 ? '<0.1' : String(p)) + '%';
 function howToGet(s, v) {
   const L = [];
   if (v.starter && !s.spawn) L.push({ where: 'Your starter', what: 'you start the season with it' });
   const hot = NOW.get(v.id), now = hot ? hot.now : v.loot || {}, was = hot ? hot.was : {};
-  for (const [k, p] of Object.entries(now).sort((a, b) => b[1] - a[1])) {
+  for (const [k, p] of Object.entries(now).filter(([k]) => SOURCE[k]).sort((a, b) => b[1] - a[1])) {
     const before = was[k] || 0, moved = hot && Math.abs(before - p) >= 0.05;
     L.push({ where: SOURCE[k] || k, what: `${pctText(p)} of the sprites they drop`, note: moved ? (before ? `was ${pctText(before)} before the ${MON(hot.date)} hotfix` : `new in the ${MON(hot.date)} hotfix`) : '', hot: moved });
   }
-  if (hot) for (const [k, p] of Object.entries(was)) if (p && !now[k]) L.push({ where: SOURCE[k] || k, what: 'not any more', note: `was ${pctText(p)}, taken out in the ${MON(hot.date)} hotfix`, out: true });
-  if (v.kind === 'Infinite') L.push({ where: 'Infinite POIs', what: 'the sprites you find there are Infinite' });
+  if (hot) for (const [k, p] of Object.entries(was)) if (p && !now[k] && SOURCE[k]) L.push({ where: SOURCE[k] || k, what: 'not any more', note: `was ${pctText(p)}, taken out in the ${MON(hot.date)} hotfix`, out: true });
+  // Infinite variants: the Infinite sprite chests in towers and vaults, which variants set by the lobby's Infinite level
+  if (v.kind === 'Infinite' && VAULT) {
+    const at = Object.entries(VAULT.levels).map(([L, o]) => [Number(L), Number(o[v.id]) || 0]).filter(([, p]) => p > 0).sort((a, b) => a[0] - b[0]);
+    L.push(at.length ? { where: 'Tower and vault sprite chests', what: at[0][1] < 0.01 ? `only at Infinite level ${at[0][0]}, almost never` : `${pctText(Math.round(at[0][1] * 10) / 10)} of the Infinite ones from Infinite level ${at[0][0]}`, note: VAULT.chance ? `${VAULT.chance}% of those chests are Infinite ones, once an Infinite invades` : '' }
+      : { where: 'No drop yet', what: 'the game files have no drop for it', dim: true });
+  }
   if (s.spawn && v.chance > 0 && v.chance < 100) L.push({ where: 'Roaming the island', what: `${pctText(v.chance)} of wild ${s.name}s` });
-  else if (s.spawn && v.chance >= 100 && v.kind === 'Standard') L.push({ where: 'Roaming the island', what: `a ${s.spawn.tier.toLowerCase()} spawn` });
+  else if (s.spawn && v.chance >= 100 && v.kind === 'Standard') L.push({ where: 'Roaming the island', what: ROAM && s.spawn.weight ? (s.spawn.weight / ROAM < 1e-4 ? 'almost never' : `1 in ${Math.round(ROAM / s.spawn.weight).toLocaleString()} wild sprites is ${s.name}`) : `a ${s.spawn.tier.toLowerCase()} spawn` });
   if (v.kind === 'Special') L.push({ where: 'Special event', what: 'a limited-time event only' });
-  if (!L.length) L.push(v.weight === 0 ? { where: 'Event or quest', what: 'not from chests or roaming' } : { where: 'Not obtainable', what: 'right now', dim: true });
+  // in a returning sprites' list only: live, but the files don't tie that list to any chest
+  if (!L.length && ['chest_rotating', 'ancient_chest'].some((k) => Number(now[k]) > 0)) L.push({ where: 'Returning sprite', what: 'the game files don’t say where it drops' });
+  if (!L.length) L.push({ where: 'No drop yet', what: 'the game files have no drop for it', dim: true });
   return L;
 }
-const howLine = (l) => `<div class="sp-how${l.hot ? ' hot' : ''}${l.out ? ' out' : ''}${l.dim ? ' dim' : ''}"><b>${esc(l.where)}</b> <span>${esc(l.what)}</span>${l.note ? `<small>${esc(l.note)}</small>` : ''}</div>`;
 const howShort = (s, v) => howToGet(s, v).map((l) => `${l.where}: ${l.what}`).join('; ');
 
 export async function renderSprites(root) {
@@ -73,6 +85,9 @@ export async function renderSprites(root) {
   // drops go live at 14:00 UTC on their calendar day (see lib/sprites.js)
   const gameDay = new Date().toISOString().slice(0, 10);
   const status = (s) => spriteStatus(s, data.rotations);
+  // every sprite roaming right now, its spawn weight added up: a wild sprite is picked by weight (lib/sprite-map.js)
+  const roamTotal = () => data.sprites.filter((s) => s.spawn?.weight > 0 && status(s) === 'live').reduce((n, s) => n + s.spawn.weight, 0);
+  ROAM = roamTotal();
   const owns = (id) => !!coll.owned[id];
   const masters = (id) => !!coll.owned[id]?.m;
   const masteredCount = () => allVariants.filter(v => masters(v.id)).length;
@@ -83,7 +98,7 @@ export async function renderSprites(root) {
   const liveVariants = liveSprites.flatMap(s => s.variants);
 
   const currentSeason = data.seasons[data.seasons.length - 1]?.key;
-  const viewDefaults = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false };
+  const viewDefaults = { status: 'all', avail: 'any', season: 'all', kind: 'all', rarity: 'all', q: '', sort: 'dex', mode: 'list', drops: false, map: false };
   let view = viewing ? { ...viewDefaults, status: 'owned' } : { ...viewDefaults, ...((await window.fc.store.get('spritesView', null)) || {}) };
   if (view.status === 'live' || view.status === 'coming') { view.avail = view.status; view.status = 'all'; }
   if (view.tab) { view.status = { live: 'live', coming: 'coming', mine: 'owned', want: 'want' }[view.tab] || 'all'; delete view.tab; delete view.owned; }
@@ -118,7 +133,9 @@ export async function renderSprites(root) {
       <select class="filter-select" id="sp-sort"><option value="dex">Dex order</option><option value="name">Name</option><option value="rarity">Rarity</option><option value="progress">Least collected</option><option value="newest">Newest season</option></select>
       <div class="seg" id="sp-mode"><button data-mode="list" title="Checklist">${'<svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>'}</button><button data-mode="grid" title="Cards">${'<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>'}</button></div>
       <button class="button-grey" id="sp-drops" title="When each unvault drop is live">Drops</button>
+      <button class="button-grey" id="sp-mapbtn" title="Where each sprite is likeliest to drop">Map</button>
     </div>
+    <div id="sp-map" hidden></div>
     <div class="sp-calendar" id="sp-cal" hidden></div>
     <div id="sp-grid"></div>
     <p class="sp-foot">Read from the Fortnite ${esc((data.build || '').replace(/^\+\+Fortnite\+Release-/, '').replace(/-CL-.*/, ''))} game files. Dates follow Epic's calendar. Click a variant once when you have it, twice when mastered, a third time to clear. Click the sprite for details, odds and wishlist.</p>`;
@@ -233,6 +250,7 @@ export async function renderSprites(root) {
     root.querySelectorAll('[data-avail]').forEach(b => b.classList.toggle('active', b.dataset.avail === view.avail));
     root.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === view.mode));
     sel('#sp-drops').classList.toggle('active', view.drops); sel('#sp-cal').hidden = !view.drops;
+    paintMap();
     const list = filtered();
     if (!list.length) { grid.className = ''; grid.innerHTML = `<p class="empty">${view.status === 'owned' ? 'Nothing collected yet. Click the variants you have.' : view.status === 'want' ? 'Your wishlist is empty. Star a variant in a sprite\'s details.' : view.status === 'missing' ? (view.avail === 'live' ? 'You own every variant that is obtainable right now.' : 'Nothing missing here. Nice.') : view.status === 'mastered' ? 'No mastered variants yet. Click a variant twice to mark it mastered.' : 'Nothing matches these filters.'}</p>`; return; }
     if (view.mode === 'grid') {
@@ -295,19 +313,23 @@ export async function renderSprites(root) {
           <div class="sp-when ${st}">${esc(when)}</div></div></div>
       ${s.perk?.name ? `<div class="sp-boon"><b>${esc(s.perk.name)}</b> ${esc(s.perk.desc || s.desc || '')}</div>` : s.desc ? `<div class="sp-boon">${esc(s.desc)}</div>` : ''}
       ${perkScale(s)}
-      ${spawn ? `<p class="fn-detail-desc">${esc(spawn)}</p>` : ''}
-      <table class="fn-detail-table sp-vtable"><thead><tr><th>Variant</th><th>How to get it</th><th>Summon</th><th>Have</th><th>Mastered</th><th>Want</th></tr></thead><tbody>
+      <div class="sp-find" id="sp-find">${st === 'live' ? '' : `<p class="sf-none">${st === 'coming' ? 'Not in the game yet: ' + esc(when.charAt(0).toLowerCase() + when.slice(1)) + '.' : 'Vaulted: not in the game right now.'}${spawn && st !== 'live' ? ' ' + esc(spawn) : ''}</p>`}</div>
+      <table class="fn-detail-table sp-vtable"><thead><tr><th>Variant</th><th>Summon</th><th>Have</th><th>Mastered</th><th>Want</th></tr></thead><tbody>
       ${s.variants.map(v => {
-        const lootCell = howToGet(s, v).map(howLine).join('');
-        return `<tr class="${owns(v.id) ? 'owned' : ''}"><td><span class="sp-vicon">${icon(v)}</span><b style="color:${KIND_COLOR[v.kind] || '#9aa3c7'}">${esc(v.kind)}</b> ${esc(v.name)}${v.starter ? ' <span class="sp-starter">starter</span>' : ''}${v.perk?.name ? `<div class="sp-vperk">${esc(v.perk.name)}: ${esc(v.perk.desc || '')}</div>` : ''}</td>
-          <td class="sp-loot">${lootCell}</td><td>${v.cost != null ? v.cost.toLocaleString() : '—'}</td>
+        return `<tr class="${owns(v.id) ? 'owned' : ''}"><td><span class="sp-vicon">${icon(v)}</span>${v.name.startsWith(v.kind) ? `<b style="color:${KIND_COLOR[v.kind] || '#9aa3c7'}">${esc(v.kind)}</b>${esc(v.name.slice(v.kind.length))}` : `<b style="color:${KIND_COLOR[v.kind] || '#9aa3c7'}">${esc(v.kind)}</b> ${esc(v.name)}`}${v.starter && s.season === currentSeason ? ' <span class="sp-starter">starter</span>' : ''}${(() => { const vr = v.rotation && v.rotation !== s.rotation ? data.rotations[v.rotation] : null; return vr && st === 'live' && !variantLive(v, s, data.rotations) ? ` <span class="sp-starter soon">${vr.from ? 'Coming ' + esc(fmtDate(vr.from)) : 'Not out yet'}</span>` : ''; })()}${v.perk?.name ? `<div class="sp-vperk">${esc(v.perk.name)}: ${esc(v.perk.desc || '')}</div>` : ''}</td>
+          <td>${v.cost != null ? v.cost.toLocaleString() : '—'}</td>
           <td><label class="toggle sm"><input type="checkbox" data-own="${esc(v.id)}" ${owns(v.id) ? 'checked' : ''}><i></i></label></td>
           <td><label class="toggle sm gold"><input type="checkbox" data-mast="${esc(v.id)}" ${masters(v.id) ? 'checked' : ''}><i></i></label></td>
           <td><button class="wl-btn inline ${coll.want.includes(v.id) ? 'on' : ''}" data-want="${esc(v.id)}" title="Wishlist">★</button></td></tr>`;
       }).join('')}</tbody></table>
-      <div class="id-line">Odds are the share of the sprites each source drops, as they are now: Epic's hotfixes change them after the game files ship, and Polaris reads both. Summon = the Sprite Dust it costs at the Megadex.</div>
+      <div class="id-line">Odds are as they are now, Epic's hotfixes included. Summon = the Sprite Dust it costs at the Megadex.</div>
       <div class="fn-detail actions sp-acts"><button class="button-grey btn-sm" id="sp-all">Mark all owned</button><button class="button-grey btn-sm" id="sp-none">Clear</button></div>
     </div>`);
+    // where to find it: its own map and the plain lines beside it (lib/sprite-map.js), for a sprite in the game now
+    if (st === 'live') {
+      const liveIds = new Set(s.variants.filter((v) => variantLive(v, s, data.rotations)).map((v) => v.id));
+      spriteMap(card.querySelector('#sp-find'), { sprites: [s], fixed: s, lootOf: (v) => liveIds.has(v.id) ? (NOW.get(v.id)?.now || v.loot) : null, liveVariant: (v) => liveIds.has(v.id), owned: spriteOwned, icons: ICONS, rarity: RARITY, kindColor: KIND_COLOR, roamTotal: roamTotal(), season: currentSeason }).catch(() => {});
+    }
     if (viewing) { card.querySelectorAll('input, [data-want]').forEach(i => { i.disabled = true; }); card.querySelector('.sp-acts').remove(); return; }
     const refresh = () => { save(); renderHead(); renderGrid(); };
     const syncRow = (id) => { const tr = card.querySelector(`[data-own="${CSS.escape(id)}"]`).closest('tr'); tr.querySelector('[data-own]').checked = owns(id); tr.querySelector('[data-mast]').checked = masters(id); tr.classList.toggle('owned', owns(id)); };
@@ -323,6 +345,18 @@ export async function renderSprites(root) {
   root.querySelectorAll('[data-avail]').forEach(b => b.onclick = () => { view.avail = b.dataset.avail; saveView(); renderGrid(); });
   root.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => { view.mode = b.dataset.mode; saveView(); renderGrid(); });
   sel('#sp-drops').onclick = () => { view.drops = !view.drops; saveView(); renderGrid(); };
+  // the sprite map (lib/sprite-map.js): built the first time it's opened, from the sprites you can get right now
+  let mapStop = null;
+  function paintMap() {
+    const box = sel('#sp-map'); sel('#sp-mapbtn').classList.toggle('active', view.map); box.hidden = !view.map;
+    if (!view.map || mapStop) return;
+    const live = data.sprites.filter((s) => status(s) === 'live' && s.variants.some((v) => variantLive(v, s, data.rotations) && (NOW.get(v.id)?.now || v.loot)));
+    const liveIds = new Set(live.flatMap((s) => s.variants.filter((v) => variantLive(v, s, data.rotations)).map((v) => v.id)));
+    mapStop = () => {};
+    spriteMap(box, { sprites: live, lootOf: (v) => liveIds.has(v.id) ? (NOW.get(v.id)?.now || v.loot) : null, liveVariant: (v) => liveIds.has(v.id), owned: spriteOwned, icons: ICONS, rarity: RARITY, kindColor: KIND_COLOR, roamTotal: roamTotal(), season: currentSeason })
+      .then((stop) => { mapStop = stop; }).catch((e) => { console.error('sprite map', e); box.innerHTML = '<p class="empty">The sprite map didn’t load.</p>'; });
+  }
+  sel('#sp-mapbtn').onclick = () => { view.map = !view.map; saveView(); paintMap(); if (view.map) sel('#sp-map').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   sel('#sp-q').oninput = (e) => { view.q = e.target.value; saveView(); renderGrid(); };
   for (const k of ['kind', 'rarity', 'sort']) sel('#sp-' + k).onchange = (e) => { view[k] = e.target.value; saveView(); renderGrid(); };
   async function exportColl() {
@@ -336,5 +370,5 @@ export async function renderSprites(root) {
   }
   sel('#lk-close')?.addEventListener('click', () => { if (window.__web) history.pushState(null, '', '#sprites'); navigate('sprites'); });
   renderHead(); renderGrid();
-  return () => { closeModal(); if (typeof offEpic === 'function') offEpic(); };
+  return () => { closeModal(); if (typeof offEpic === 'function') offEpic(); mapStop?.(); };
 }

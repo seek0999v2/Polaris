@@ -27,6 +27,7 @@ import * as share from './share.ts';
 import * as live from './live.ts';
 import * as hotfix from './hotfix.ts';
 import * as shop from './shop.ts';
+import * as fb from './feedback.ts';
 // cron lines that run the shop's 2-second reset watch (shop.ts burst) instead of the usual work
 // (from 23:59, as Cloudflare starts cron runs up to ~40 seconds late and now and then not at all; each run looks for
 // 95 s, so they overlap)
@@ -48,6 +49,7 @@ export interface Env {
   RL_ASK: Limiter;             // Cloudflare rate limiters, per network (wrangler.toml)
   RL_AUTH: Limiter;
   RL_GIVEAWAY: Limiter;        // entering and leaving giveaways, per network
+  RL_FEEDBACK?: Limiter;       // sending feedback, per network
   GIVEAWAY_ADMIN_KEY?: string; // secret: runs giveaways from studio.polaris.fm
 }
 
@@ -148,6 +150,38 @@ export async function giveawayRoute(req: Request, env: Env, url: URL, h: Record<
   return json({ error: 'not_found' }, 404, h);
 }
 
+// anonymous feedback (feedback.ts): the app sends it from its main process (no Origin), the website from its own address;
+// a page on any other site can't. Reading it, and deleting one, needs the admin key.
+export async function feedbackRoute(req: Request, env: Env, url: URL, h: Record<string, string>): Promise<Response> {
+  const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!env.SHOP) return json({ error: 'unavailable' }, 503, h);
+  const store = fb.d1Store(env.SHOP);
+  if (url.pathname === '/v1/feedback' && req.method === 'POST') {
+    if (req.headers.get('Origin') && !h['Access-Control-Allow-Origin']) return json({ error: 'not_allowed' }, 403, h);
+    if (env.RL_FEEDBACK && !(await env.RL_FEEDBACK.limit({ key: ip })).success) return json({ error: 'slow_down' }, 429, h);
+    if (Number(req.headers.get('Content-Length') || 0) > 8192) return json({ error: 'too_big' }, 413, h);
+    let body: Record<string, unknown>;
+    try { const t = await req.text(); if (t.length > 8192) return json({ error: 'too_big' }, 413, h); body = JSON.parse(t); } catch { return json({ error: 'bad_json' }, 400, h); }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return json({ error: 'bad_json' }, 400, h);
+    const day = new Date().toISOString().slice(0, 10);
+    const net = await hash(env.SIGNING_SECRET + 'feedback:' + day, ip);
+    const r = await fb.submit(store, body, net, day, (t) => hash(env.SIGNING_SECRET + 'feedback-text:' + day, t));
+    return json(r.body, r.status, h);
+  }
+  if (url.pathname.startsWith('/v1/admin/feedback')) {
+    if (env.RL_AUTH && !(await env.RL_AUTH.limit({ key: 'admin:' + ip })).success) return json({ error: 'slow_down' }, 429, h);
+    if (!env.GIVEAWAY_ADMIN_KEY || !(await gw.isAdmin(gwDeps(env), req.headers.get('Authorization')))) return json({ error: 'unauthorized' }, 401, h);
+    if (url.pathname === '/v1/admin/feedback' && req.method === 'GET') return json({ feedback: await store.list(300) }, 200, h);
+    if (url.pathname === '/v1/admin/feedback/delete' && req.method === 'POST') {
+      let body: Record<string, unknown> = {};
+      try { body = await req.json(); } catch { /* none */ }
+      const id = Number(body.id);
+      return Number.isInteger(id) && id > 0 && await store.remove(id) ? json({ ok: true }, 200, h) : json({ error: 'not_found' }, 404, h);
+    }
+  }
+  return json({ error: 'not_found' }, 404, h);
+}
+
 export default {
   // every hour: closes a giveaway at its end time, and handles a winner not reached within 14 days
   async scheduled(e: ScheduledController, env: Env, ctx: ExecutionContext) {
@@ -168,6 +202,7 @@ export default {
     const url = new URL(req.url);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     if (url.pathname.startsWith('/v1/giveaway') || url.pathname.startsWith('/v1/admin/giveaway')) return giveawayRoute(req, env, url, h);
+    if (url.pathname === '/v1/feedback' || url.pathname.startsWith('/v1/admin/feedback')) return feedbackRoute(req, env, url, h);
     // development only (wrangler dev --var DEV:1): look at what Discovery returns; never deployed with DEV set
     if (env.DEV === '1' && url.pathname === '/v1/dev/discovery') {
       try { return json(await pc.discovery(env, url.searchParams.get('surface') || 'CreativeDiscoverySurface_Browse', JSON.parse(url.searchParams.get('extra') || '{}'), url.searchParams.get('path') || ''), 200, h); }
