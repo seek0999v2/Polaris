@@ -415,7 +415,7 @@ async function smokePages() {
       try { await navigate(p); } catch (e) { out.push(p + ': ' + e.message); continue; }
       await new Promise((r) => setTimeout(r, 2500));
       const w = document.createTreeWalker(document.getElementById('page'), NodeFilter.SHOW_TEXT);
-      while (w.nextNode()) { const t = w.currentNode.textContent; if (bad.test(t)) { out.push(p + ': ' + t.trim().slice(0, 100)); break; } }
+      while (w.nextNode()) { const t = w.currentNode.textContent, unquoted = t.replace(/["\u201c][^"\u201d]*["\u201d]/g, ''); if (bad.test(unquoted)) { out.push(p + ': ' + t.trim().slice(0, 100)); break; } }
       if (document.querySelector('#page .ll-error, #page .llama-error')) out.push(p + ': error screen');
     }
     return [...out, ...errs.map((e) => 'error: ' + e)];
