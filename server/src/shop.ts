@@ -81,7 +81,8 @@ async function getCatalog(t: string, ms = 20000): Promise<Response> {
 export async function refresh(env: PcEnv, now = Date.now(), tok?: string): Promise<'same' | 'updated'> {
   const t = tok || (await token(env)).token;
   const r = await store(env, await (await getCatalog(t)).text(), now);
-  await refreshLayout(env, now).catch((e) => console.log('shop layout failed', e instanceof Error ? e.message : e));
+  const l = await refreshLayout(env, now).catch((e) => { console.log('shop layout failed', e instanceof Error ? e.message : e); return 'same' as const; });
+  if (r === 'updated' || l === 'updated' || !(await env.LIMITS.get('shop:upcoming'))) await refreshUpcoming(env, now).catch((e) => console.log('upcoming failed', e instanceof Error ? e.message : e));
   return r;
 }
 // the layout, also written only when it changed (Epic edits it a few times a day, sometimes minutes after the reset)
@@ -92,6 +93,56 @@ export async function refreshLayout(env: PcEnv, now = Date.now()): Promise<'same
   if (!text.includes('"shopData"')) throw new Error('layout looks wrong');
   return keep(env, 'layout', text, await hex8(new TextEncoder().encode(text)), now);
 }
+
+// ---- early shop: sections Epic has put on the shop page that aren't selling yet ----
+// The shop page (LAYOUT) gets each section, with its name, art and the time it starts ranking, before the offers go
+// on sale: the next day's sections show up there hours before the reset, and collab sections often before they drop.
+// A section counts as coming when it has a start time still ahead, or it's on the page for today but none of the
+// catalog's offers sell in it yet. Worked out when the catalog or the page changes (every 2-minute check that saw a
+// change), written only when the list changes, with when Polaris first saw each section.
+//   GET /v1/shop/upcoming -> { at, sections: [{ id, name, starts, firstSeen, subtitle, art: { background, foreground, title, banner, body }, rows }] }
+export type Upcoming = { id: string; name: string; starts: string | null; firstSeen: string; subtitle: string | null; art: Record<string, string>; rows: number };
+const DYNAMIC = /^(BestSellers|ForYou|TestLimitedTime|LimitedTime|BattlePassCrew)$/i; // personal or always-there rows, never "coming"
+const lastReset = (now: number) => { const d = new Date(now); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+export function upcomingSections(layout: any, live: Set<string>, now: number): Omit<Upcoming, 'firstSeen'>[] {
+  const out: Omit<Upcoming, 'firstSeen'>[] = [];
+  for (const s of layout?.shopData?.sections || []) {
+    const id = String(s?.sectionID || ''); if (!id || DYNAMIC.test(id) || live.has(id)) continue;
+    const starts = (s.metadata?.stackRanks || []).filter((r: any) => r?.context === 'battleRoyale').map((r: any) => Date.parse(r.startDate)).filter(Number.isFinite);
+    if (!starts.length) continue;
+    const ahead = starts.filter((t: number) => t > now).sort((a: number, b: number) => a - b)[0];
+    const today = starts.some((t: number) => t >= lastReset(now) && t <= now);
+    if (!ahead && !today) continue; // yesterday's section, still listed
+    const art: Record<string, string> = {}; let subtitle: string | null = null;
+    const bg = s.metadata?.background?.customTexture; if (typeof bg === 'string' && /^https:\/\/cdn\d*\.unrealengine\.com\//.test(bg)) art.background = bg;
+    for (const g of s.metadata?.offerGroups || []) {
+      for (const tx of g?.metadata?.textureMetadata || []) {
+        const key = ({ titleImage: 'title', bodyImage: 'body' } as Record<string, string>)[tx?.key] || tx?.key;
+        if (['background', 'foreground', 'title', 'banner', 'body'].includes(key) && !art[key] && typeof tx.value === 'string' && /^https:\/\/cdn\d*\.unrealengine\.com\//.test(tx.value)) art[key] = tx.value;
+      }
+      for (const tm of g?.metadata?.textMetadata || []) if (!subtitle && tm?.key === 'subtitle' && typeof tm.value === 'string') subtitle = tm.value.slice(0, 80);
+    }
+    out.push({ id, name: String(s.displayName || '').trim() || id, starts: ahead ? new Date(ahead).toISOString() : null, subtitle, art, rows: (s.metadata?.offerGroups || []).length });
+  }
+  return out;
+}
+export async function refreshUpcoming(env: PcEnv, now = Date.now()): Promise<'same' | 'updated'> {
+  const [cp, lp] = await Promise.all([pointer(env, 'catalog'), pointer(env, 'layout')]);
+  if (!cp || !lp) return 'same';
+  const [ct, lt] = await Promise.all([body(env, 'catalog', cp.hash), body(env, 'layout', lp.hash)]);
+  if (!ct || !lt) return 'same';
+  // the sections the catalog's offers sell in: the part of each LayoutId before the dot (no full parse of the megabytes)
+  const live = new Set<string>(); for (const m of ct.matchAll(/"LayoutId"\s*(?::|,\s*"value"\s*:)\s*"([^".]+)/g)) live.add(m[1]);
+  const list = upcomingSections(JSON.parse(lt), live, now);
+  let prev: { sections?: Upcoming[] } = {}; try { prev = JSON.parse((await env.LIMITS.get('shop:upcoming')) || '{}'); } catch { /* none */ }
+  const seen = new Map((prev.sections || []).map((s) => [s.id, s.firstSeen]));
+  const sections: Upcoming[] = list.map((s) => ({ ...s, firstSeen: seen.get(s.id) || new Date(now).toISOString() }));
+  const strip = (a: Upcoming[]) => JSON.stringify(a.map(({ firstSeen, ...s }) => s));
+  if (prev.sections && strip(prev.sections) === strip(sections)) return 'same';
+  await env.LIMITS.put('shop:upcoming', JSON.stringify({ at: new Date(now).toISOString(), sections }), { expirationTtl: 7 * 86400 });
+  return 'updated';
+}
+export async function upcoming(env: PcEnv): Promise<string | null> { return env.LIMITS.get('shop:upcoming'); }
 
 // ---- the reset: from 00:00 UTC, look every 2 seconds until the new shop is there ----
 // The first look is a full read (stored if the shop already changed). After that, a look only compares the download's

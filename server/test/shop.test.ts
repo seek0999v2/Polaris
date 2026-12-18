@@ -57,3 +57,34 @@ test('the reset watch gives up quietly after its time', async () => {
   stub([cat('2026-12-18T00:00:00Z', 'same')]);
   assert.match(await shop.burst(e as any, 30, 5), /^no change in \d+ looks$/);
 });
+
+test('early shop: sections starting later, or on today\'s page but not selling yet; never yesterday\'s or live ones', () => {
+  const now = Date.parse('2026-12-18T20:00:00Z');
+  const sec = (id: string, starts: string[], extra: any = {}) => ({ sectionID: id, displayName: id.toUpperCase(), metadata: { stackRanks: starts.map((s) => ({ context: 'battleRoyale', startDate: s, stackRankValue: 1 })), offerGroups: [{ metadata: { textureMetadata: [{ key: 'foreground', value: 'https://cdn2.unrealengine.com/x.png' }, { key: 'titleImage', value: 'https://evil.example/x.png' }], textMetadata: [{ key: 'subtitle', value: '7 Item Bundle' }] } }], ...extra } });
+  const layout = { shopData: { sections: [
+    sec('tomorrow', ['2026-12-19T00:00:00Z']),
+    sec('collab', ['2026-12-18T00:00:00Z']),
+    sec('live', ['2026-12-18T00:00:00Z']),
+    sec('yesterday', ['2026-12-17T00:00:00Z']),
+    sec('ForYou', ['2026-12-19T00:00:00Z']),
+  ] } };
+  const u = shop.upcomingSections(layout, new Set(['live']), now);
+  assert.deepEqual(u.map((s) => s.id), ['tomorrow', 'collab']);
+  assert.equal(u[0].starts, '2026-12-19T00:00:00.000Z');
+  assert.equal(u[1].starts, null);
+  assert.deepEqual(u[0].art, { foreground: 'https://cdn2.unrealengine.com/x.png' }, 'art only from Epic\'s CDN');
+  assert.equal(u[0].subtitle, '7 Item Bundle');
+});
+
+test('early shop: worked out from the stored copies, first-seen kept, written only on change', async () => {
+  const { kv, env: e } = env();
+  const layout = { shopData: { sections: [{ sectionID: 'NEW', displayName: 'New', metadata: { stackRanks: [{ context: 'battleRoyale', startDate: '2099-01-01T00:00:00Z' }] } }, { sectionID: 'LIVE', displayName: 'Live', metadata: { stackRanks: [{ context: 'battleRoyale', startDate: '2000-01-01T00:00:00Z' }] } }] } };
+  globalThis.fetch = (async (url: string) => new Response(String(url).includes('mp-item-shop') ? JSON.stringify(layout) : JSON.stringify({ expiration: 'x', storefronts: [{ name: 'BRWeeklyStorefront', catalogEntries: [{ offerId: 'o', meta: { LayoutId: 'LIVE.99' }, devName: pad }] }] }))) as any;
+  await shop.refresh(e as any, 1000);
+  const first = JSON.parse((await shop.upcoming(e as any))!);
+  assert.deepEqual(first.sections.map((s: any) => s.id), ['NEW']);
+  const writes = kv.writes;
+  assert.equal(await shop.refreshUpcoming(e as any, 5000), 'same');
+  assert.equal(kv.writes, writes, 'nothing new: no write');
+  assert.equal(JSON.parse((await shop.upcoming(e as any))!).sections[0].firstSeen, first.sections[0].firstSeen);
+});

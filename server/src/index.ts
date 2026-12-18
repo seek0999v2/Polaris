@@ -226,6 +226,11 @@ export default {
       return text ? new Response(text, { headers: head }) : json({ error: 'not_yet' }, 503, h);
     }
     if (url.pathname === '/v1/shop/status' && req.method === 'GET') return new Response(JSON.stringify(await shop.status(env)), { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' } });
+    // early shop: sections on Epic's shop page that aren't selling yet (shop.ts)
+    if (url.pathname === '/v1/shop/upcoming' && req.method === 'GET') {
+      const d = await shop.upcoming(env);
+      return d ? new Response(d, { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*' } }) : json({ error: 'not_yet' }, 503, h);
+    }
     // quest rewards Epic changed after the update (hotfix.ts): public, the same for everyone
     if (url.pathname === '/v1/live/quests' && req.method === 'GET') {
       const d = await hotfix.read(env);
