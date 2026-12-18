@@ -1,7 +1,7 @@
 // Every cosmetic in the game, like the in-game locker: rarity and series backgrounds, type tabs with counts, quick
 // filters (new in this update, in the shop today, never sold, the rarest, your locker), sorting, and a view that puts
 // each set together. Signed in, it also shows how much of the game you own.
-import { loadCosmetics, api } from '../lib/api.js';
+import { loadCosmetics, api, shopNow } from '../lib/api.js';
 import { esc, scroller, setShare, navigate, toast } from '../app.js';
 import { cosmeticCard, rarityColor, rarityBg } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
@@ -52,7 +52,7 @@ export async function renderCosmetics(root) {
   let newIds = null, shopIds = null;
   const extras = Promise.all([
     api.newCosmetics().then(r => { newIds = new Set((r.data.items?.br || []).map(i => i.id)); }).catch(() => { newIds = new Set(); }),
-    api.shop().then(r => { shopIds = new Set(r.data.entries.flatMap(e => (e.brItems || []).map(i => i.id))); }).catch(() => { shopIds = new Set(); }),
+    shopNow().then(r => { shopIds = new Set(r.data.entries.flatMap(e => (e.brItems || []).map(i => i.id))); }).catch(() => { shopIds = new Set(); }),
   ]);
   const typeCount = new Map(); for (const c of all) typeCount.set(c.type?.value, (typeCount.get(c.type?.value) || 0) + 1);
   const ownCount = new Map(); if (signedIn) for (const c of all) if (isOwned(c)) ownCount.set(c.type?.value, (ownCount.get(c.type?.value) || 0) + 1);

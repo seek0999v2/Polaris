@@ -1,4 +1,5 @@
 // Renderer-side API wrapper over the main-process fetcher (with disk cache for big payloads).
+import { loadShop } from './catalog.js';
 const MIN = 60 * 1000, HOUR = 60 * MIN;
 
 async function call(path, opts) {
@@ -10,6 +11,9 @@ async function call(path, opts) {
 export const api = {
   shop: () => call('/v2/shop?responseFlags=4', { ttl: 10 * MIN, stale: true }),
   cosmetics: () => call('/v2/cosmetics/br?responseFlags=6', { ttl: 6 * HOUR }),
+  tracks: () => call('/v2/cosmetics/tracks', { ttl: 6 * HOUR }),
+  instruments: () => call('/v2/cosmetics/instruments', { ttl: 6 * HOUR }),
+  cars: () => call('/v2/cosmetics/cars', { ttl: 6 * HOUR }),
   newCosmetics: () => call('/v2/cosmetics/new?responseFlags=4', { ttl: 30 * MIN }),
   aes: () => call('/v2/aes', { ttl: 10 * MIN }),
   map: () => call('/v1/map', { ttl: 24 * HOUR }),
@@ -29,3 +33,8 @@ export function loadCosmetics({ fresh = false } = {}) {
   return cosmeticsPromise;
 }
 export function forgetCosmetics() { cosmeticsPromise = null; }
+
+// Today's Item Shop for every page, in fortnite-api's shape ({ data: { date, entries } }): Epic's own catalog through
+// api.polaris.fm (lib/catalog.js), so it's right seconds after the reset; fortnite-api's shop if ours can't be read.
+// api.shop stays fortnite-api's own, which catalog.js borrows tile art and bundle names from.
+export const shopNow = (opts) => loadShop({ api, loadCosmetics }, opts).then((data) => ({ data }));

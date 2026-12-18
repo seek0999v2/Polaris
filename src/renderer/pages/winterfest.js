@@ -3,7 +3,7 @@
 // come from your Fortnite profile. Nothing is announced before Epic does: until this year's items are out, the page
 // only says how many Epic has already filed.
 import { esc, navigate } from '../app.js';
-import { loadCosmetics, api } from '../lib/api.js';
+import { loadCosmetics, api, shopNow as currentShop } from '../lib/api.js';
 import { cosmeticCard, bindWishlistButtons } from '../lib/ui.js';
 import { showCosmetic } from '../lib/detail.js';
 import { wishlist } from '../lib/wishlist.js';
@@ -32,7 +32,7 @@ export async function renderWinterfest(root) {
   const now = new Date();
   const year = winterOf(now);
   const [all, list, shop, st, locker, career, wished] = await Promise.all([
-    loadCosmetics(), window.fc.winterfest.list().catch(() => null), api.shop().catch(() => null),
+    loadCosmetics(), window.fc.winterfest.list().catch(() => null), currentShop().catch(() => null),
     window.fc.epic.state().catch(() => null), window.fc.epic.locker().catch(() => null), window.fc.epic.career().catch(() => null), wishlist.ids(),
   ]);
   const byId = new Map(all.map((c) => [c.id.toLowerCase(), c]));

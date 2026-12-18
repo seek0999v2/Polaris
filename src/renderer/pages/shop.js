@@ -1,7 +1,7 @@
 // The item shop, laid out like the game's: Epic's sections in Epic's order, every tile one height and 1-4 slots wide
 // (the offer's tileSize), Epic's own art and colours. Around it: a countdown with the day's progress, today's
 // highlights, a section bar that follows the page, sorting, and each item's shop history (lib/detail.js).
-import { api } from '../lib/api.js';
+import { shopNow } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
 import { shopIsNew, offersOf, groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
@@ -23,10 +23,9 @@ const SORTS = [['shop', 'Shop order'], ['wait', 'Longest wait'], ['cheap', 'Chea
 export async function renderShop(root) {
   // fortnite-api down or restarting (it answers 503 for minutes): the shop is fetched again until it answers, instead of
   // an error page; offline still gets the offline screen
-  let res, locker;
-  try { [res, locker] = await Promise.all([api.shop(), lockerIds()]); }
+  let shop, locker;
+  try { [shop, locker] = await Promise.all([shopNow().then((r) => r.data), lockerIds()]); }
   catch (e) { if (looksOffline(e)) throw e; return renderWaiting(root, 'down'); }
-  const shop = res.data;
   if (!isNewShop(shop)) return renderWaiting(root, shop);
   rememberShop(shop);
   // owned: every part of the offer is in the locker (outfits and the rest, Jam Tracks, instruments, cars, LEGO kits)
@@ -345,8 +344,9 @@ function renderWaiting(root, why = 'reset') {
   const check = async () => {
     if (!live || busy) return; busy = true;
     try {
-      const r = await window.fc.api.get('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000, fresh: true });
-      if (live && r?.ok && isNewShop(r.data?.data)) { live = false; navigate('shop'); }
+      // Epic's catalog through api.polaris.fm: an unchanged copy answers in a few bytes, so this can ask every 2 seconds
+      const r = await shopNow({ fresh: true });
+      if (live && isNewShop(r.data)) { live = false; navigate('shop'); }
     } catch { /* still down: the next try */ } finally { busy = false; }
   };
   let shownMin = 0;
@@ -355,7 +355,7 @@ function renderWaiting(root, why = 'reset') {
     if (t) t.textContent = `${m}:${String(s % 60).padStart(2, '0')}`;
     if (sub && m !== shownMin) { shownMin = m; sub.textContent = msg(m); }
   }, 1000);
-  const poll = setInterval(check, 8000); check();
+  const poll = setInterval(check, 2000); check();
   window.fc.onDataChanged?.((kinds) => { if (live && kinds.includes('shop')) check(); });
   return () => { live = false; clearInterval(tick); clearInterval(poll); };
 }

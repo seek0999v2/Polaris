@@ -242,11 +242,33 @@ function matchWishlist(entries, ids) {
   return hits;
 }
 
-async function checkWishlist() {
+// ---------- the shop straight from Epic, through api.polaris.fm (server shop.ts, renderer lib/catalog.js) ----------
+// Polaris's server reads Epic's catalog every 2 seconds from 00:00 UTC and has the new shop seconds after the reset;
+// fortnite-api takes minutes. A look sends the copy we have (If-None-Match), so "no change" is a few bytes.
+const POLARIS_SHOP = 'https://api.polaris.fm/v1/shop/';
+const catalogLib = () => import(pathToFileURL(path.join(__dirname, '..', 'renderer', 'lib', 'catalog.js')).href);
+async function epicShop(tag) {
+  const r = await fetch(POLARIS_SHOP + 'catalog', { headers: tag ? { 'If-None-Match': tag } : {}, signal: AbortSignal.timeout(20000) });
+  if (r.status === 304) return null;
+  if (!r.ok) throw new Error('polaris shop ' + r.status);
+  const next = r.headers.get('ETag') || '', changed = Date.parse(r.headers.get('X-Polaris-Changed') || '') || Date.now();
+  const catalog = await r.json();
+  const layout = await fetch(POLARIS_SHOP + 'layout', { signal: AbortSignal.timeout(20000) }).then((x) => (x.ok ? x.json() : null)).catch(() => null);
+  // names and pictures: the cosmetics list (cached on disk for hours) and fortnite-api's shop where it has caught up
+  const [cosmetics, lent] = await Promise.all([
+    apiGet('/v2/cosmetics/br?responseFlags=6', { ttl: 6 * 60 * MIN }).then((d) => new Map((d.data || []).map((c) => [String(c.id).toLowerCase(), c]))).catch(() => new Map()),
+    apiGet('/v2/shop?responseFlags=4', { ttl: MIN, fresh: true }).then((d) => d.data).catch(() => null),
+  ]);
+  const { shopFromCatalog } = await catalogLib();
+  return { tag: next, data: shopFromCatalog({ catalog, layout, cosmetics, api: lent, now: changed }) };
+}
+const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+
+async function checkWishlist(given) {
   try {
     const ids = get('wishlist', []).map(w => w.id);
     if (ids.length === 0) return;
-    const shop = await apiGet('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000 });
+    const shop = given || await apiGet('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000 });
     const date = shop.data.date;
     const notified = get('notified', {});
     const hits = matchWishlist(shop.data.entries, ids).filter(it => notified[it.id] !== date);
@@ -266,10 +288,27 @@ function scheduleChecks() {
   setInterval(alertTick, 60 * 1000); setTimeout(alertTick, 20 * 1000);
   const msToRotation = () => {
     const n = new Date();
-    return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime() + 8 * 1000;
+    return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1) - n.getTime() + 2 * 1000;
   };
-  // At the reset, keep asking until the API actually serves the new shop (it can lag the hour by a minute or two).
+  // At the reset: Epic's shop through api.polaris.fm, every 2 seconds until it's the new day's (usually within
+  // seconds), then the alerts and the Shop page. Only if that can't be had in 10 minutes, fortnite-api as before.
   const arm = () => setTimeout(async () => {
+    try {
+      const start = Date.now(), day = utcDay();
+      let tag = get('shopTag', ''), got = null;
+      while (!got && Date.now() - start < 10 * MIN) {
+        try { const s = await epicShop(tag); if (s) { tag = s.tag; if (s.data.date.slice(0, 10) === day) got = s; } } catch (e) { console.error('polaris shop', e.message); }
+        if (!got) await new Promise((res) => setTimeout(res, Date.now() - start < 3 * MIN ? 2000 : 10000));
+      }
+      if (got) {
+        set('shopTag', got.tag);
+        win?.webContents.send('data:changed', ['shop']);
+        await alerts.shopChanged(got).catch((e) => console.error('shop alerts', e.message));
+        await checkWishlist(got);
+        win?.webContents.send('rotation');
+        arm(); return;
+      }
+    } catch (e) { console.error('rotation (polaris)', e.message); }
     try {
       const before = get('fingerprints', {}).shop || '';
       // every 10 s for the first 10 minutes, then every minute for up to two hours
@@ -426,10 +465,17 @@ async function smokePages() {
   try {
     const problems = await win.webContents.executeJavaScript(js, true);
     if (problems.length) { console.error('smoke: problems\n' + problems.join('\n')); app.exit(1); return; }
-    console.log('smoke: every page drew clean'); app.exit(0);
+    console.log('smoke: every page drew clean');
+    // the reset watch's path: catalog.js loaded by the main process from inside the packaged app, and Epic's shop built
+    const { shopFromCatalog } = await catalogLib();
+    if (typeof shopFromCatalog !== 'function') { console.error('smoke: catalog.js has no shopFromCatalog'); app.exit(1); return; }
+    const s = await epicShop('').catch((e) => { console.warn('smoke: api.polaris.fm shop not reachable (' + e.message + '), not counted'); return null; });
+    if (s && s.data.entries.length < 50) { console.error('smoke: Epic shop built only ' + s.data.entries.length + ' offers'); app.exit(1); return; }
+    if (s) console.log('smoke: Epic shop built, ' + s.data.entries.length + ' offers');
+    app.exit(0);
   } catch (e) { console.error('smoke: ' + e.message); app.exit(1); }
 }
-const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'shopTag', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }

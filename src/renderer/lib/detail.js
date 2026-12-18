@@ -2,7 +2,7 @@ import { openModal, closeModal, esc, toast } from '../app.js';
 import { fmtDate, fmtShopDate, daysAgo, vbucks, rarityBg, rarityStops } from './ui.js';
 import { wishlist } from './wishlist.js';
 import { lockerIds, ownsId } from './locker.js';
-import { loadCosmetics, api } from './api.js';
+import { loadCosmetics, api, shopNow } from './api.js';
 import { daysSinceSeen, historyStats, entryName, allItems } from './shop.js';
 import { fxStage, lookOf, colorsOf } from './tilefx.js';
 
@@ -53,7 +53,7 @@ export async function showCosmetic(item, shopEntry = null) {
   const [wished, locker, myLocker, shop, fxOn] = await Promise.all([
     wishlist.has(full.id), lockerIds(),
     window.fc.epic?.locker ? window.fc.epic.locker().catch(() => null) : null,
-    Promise.race([api.shop().catch(() => null), new Promise(r => setTimeout(() => r(null), 1200))]),
+    Promise.race([shopNow().catch(() => null), new Promise(r => setTimeout(() => r(null), 1200))]),
     window.fc.store?.get ? window.fc.store.get('shopFx', true) : true,
   ]);
   const owned = ownsId(locker, full.id);
