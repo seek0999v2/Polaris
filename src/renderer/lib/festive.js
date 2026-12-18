@@ -1,6 +1,5 @@
 // The festive look, Dec 1 to Jan 6 (Settings -> Festive look turns it off). A winter cabin rather than decorations:
 //  - snowflakes: real six-armed crystals near the eye (soft, slow, swaying) and fine snow far away
-//  - snow settled on the app: an uneven drift on top of every shop tile and page banner (static, so free)
 //  - a proper Santa hat on the Polaris star
 // Everything moves only by transform and opacity (the graphics card's compositor runs it; the page does no work per
 // frame), nothing moves while Fortnite runs (body.fx-hold), and reduced motion keeps it all still.
@@ -23,10 +22,7 @@ const HAT = `<svg class="xm-hat" viewBox="0 0 64 52" aria-hidden="true"><defs>
   <path d="M5 37c5-3 12-4 20-4s15 2 20 4c2 1 2 7 0 8-6-2-12-3-20-3S10 43 5 45c-2-1-2-7 0-8z" fill="url(#xmh-w)"/>
   <circle cx="52" cy="35" r="6.5" fill="url(#xmh-w)"/></svg>`;
 
-let built = false, mo = null;
-// snow settled on each page banner (the *-hero sections), added as pages draw
-const HERO = '.sx-hero, .cx-hero, .sp-hero, .uv-hero, .pl-hero, .wf-hero, .gw-hero, .acc-hero';   // not Infinite: its cards are the game's art
-function caps(root = document) { for (const h of root.querySelectorAll(HERO)) if (!h.querySelector(':scope > .xm-cap')) h.insertAdjacentHTML('beforeend', '<i class="xm-cap" aria-hidden="true"></i>'); }
+let built = false;
 function snow() {
   if (document.getElementById('xm-snow')) return;
   const box = document.createElement('div'); box.id = 'xm-snow'; box.setAttribute('aria-hidden', 'true');
@@ -42,10 +38,9 @@ function build() {
   if (built) return; built = true;
   const logo = document.querySelector('.header-logo');
   if (logo && !logo.querySelector('.xm-hat')) logo.insertAdjacentHTML('afterbegin', HAT);
-  snow(); caps();
-  const page = document.getElementById('page'); if (page) { let q = false; mo = new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(() => { q = false; caps(page); }); } }); mo.observe(page, { childList: true, subtree: true }); }
+  snow();
 }
-function teardown() { built = false; mo?.disconnect(); mo = null; document.querySelectorAll('.xm-hat, #xm-snow, .xm-cap').forEach((e) => e.remove()); }
+function teardown() { built = false; document.querySelectorAll('.xm-hat, #xm-snow').forEach((e) => e.remove()); }
 
 export async function initFestive() { apply(await window.fc.store.get('festive', true)); }
 export function apply(want) {
