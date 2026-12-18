@@ -205,7 +205,7 @@ export default {
     // the Item Shop as Epic's catalog (shop.ts): public, the same for everyone, cached a minute at the edge
     if (url.pathname === '/v1/shop/catalog' && req.method === 'GET') {
       const c = await shop.catalog(env);
-      return c ? new Response(c.text, { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Polaris-Fetched, X-Polaris-Changed, ETag', 'X-Polaris-Fetched': new Date(c.at).toISOString(), 'X-Polaris-Changed': new Date(c.changed).toISOString(), ETag: '"' + c.hash + '"' } }) : json({ error: 'not_yet' }, 503, h);
+      return c ? new Response(c.text, { headers: { ...h, 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=60', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Polaris-Changed, ETag', 'X-Polaris-Changed': new Date(c.changed).toISOString(), ETag: '"' + c.hash + '"' } }) : json({ error: 'not_yet' }, 503, h);
     }
     // the sprite rotations Epic has switched on, with their exact times (live.ts): public, the same for everyone
     if (url.pathname === '/v1/live/sprites' && req.method === 'GET') {
