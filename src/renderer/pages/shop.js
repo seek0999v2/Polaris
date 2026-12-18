@@ -3,7 +3,7 @@
 // highlights, a section bar that follows the page, sorting, and each item's shop history (lib/detail.js).
 import { api } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
-import { groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
+import { shopIsNew, offersOf, groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
 import { tileFx, lookOf, colorsOf } from '../lib/tilefx.js';
 import { openShare } from '../lib/share.js';
@@ -22,7 +22,8 @@ const SORTS = [['shop', 'Shop order'], ['wait', 'Longest wait'], ['cheap', 'Chea
 export async function renderShop(root) {
   const [res, locker] = await Promise.all([api.shop(), lockerIds()]);
   const shop = res.data;
-  if (shop.date && nextRotation(new Date(shop.date)).getTime() <= Date.now()) return renderWaiting(root, shop);
+  if (!isNewShop(shop)) return renderWaiting(root, shop);
+  rememberShop(shop);
   // owned: every part of the offer is in the locker (outfits and the rest, Jam Tracks, instruments, cars, LEGO kits)
   const ownedEntry = (e) => { const parts = allItems(e).filter(i => i.id); return parts.length > 0 && parts.every(i => ownsId(locker, i.id)); };
   setVbuckIcon(shop.vbuckIcon);
@@ -304,21 +305,45 @@ export async function renderShop(root) {
 }
 
 // Between the reset and the moment Epic serves the new shop: a skeleton that breathes, never yesterday's shop.
-function renderWaiting(root, shop) {
+// Is this the shop for today? Right after the 00:00 UTC reset fortnite-api can still answer with yesterday's shop, and
+// for a few minutes even give it today's date: a shop counts only when it's dated today and its offers aren't the very
+// same as the last shop seen on an earlier day (offers by id, remembered for the last few days).
+const SEEN = 'polaris.shopSeen';
+const dayOf = (iso) => String(iso || '').slice(0, 10);
+function seenShops() { try { return JSON.parse(localStorage.getItem(SEEN) || '{}'); } catch { return {}; } }
+const isNewShop = (shop) => shopIsNew(shop, new Date().toISOString().slice(0, 10), seenShops());
+function rememberShop(shop) {
+  const seen = seenShops(); seen[dayOf(shop.date)] = offersOf(shop);
+  const keep = Object.keys(seen).sort().slice(-4);
+  try { localStorage.setItem(SEEN, JSON.stringify(Object.fromEntries(keep.map((d) => [d, seen[d]])))); } catch { /* storage full */ }
+}
+
+// Until today's shop is up: "Fetching the new shop", asking fortnite-api directly every 8 seconds (past any cache), and
+// switching over the moment it's the real new shop.
+function renderWaiting(root) {
   const since = Date.now();
   const sk = Array.from({ length: 16 }, (_, i) => `<i class="gh" style="--w:${i % 7 === 0 ? 2 : 1}"></i>`).join('');
   root.innerHTML = `
-    <section class="sx-hero"><div class="sx-hero-l"><h1>Item shop</h1><p>New shop incoming</p></div><div class="sx-clock"><span class="sx-clock-l">Resetting</span><b class="resetting">0:00:00</b></div></section>
+    <section class="sx-hero"><div class="sx-hero-l"><h1>Item shop</h1><p>Fetching the new shop</p></div><div class="sx-clock"><span class="sx-clock-l">Waiting</span><b class="resetting" id="sw-t">0:00</b></div></section>
     <div class="shop-wait">
-      <div class="shop-wait-h"><div class="shop-wait-star"></div><div><b>The shop is rotating</b><span id="sw-sub">Epic is still putting the new shop up. Polaris checks every few seconds and switches over the moment it is live.</span></div></div>
+      <div class="shop-wait-h"><div class="shop-wait-star"></div><div><b>Fetching the new shop</b><span id="sw-sub">The shop reset at 00:00 UTC and the new one isn't out yet. Polaris checks every few seconds and shows it the moment it's live.</span></div></div>
       <div class="sx-grid sx-wait-grid" style="--n:8">${sk}</div>
     </div>`;
-  const sub = root.querySelector('#sw-sub');
-  const timer = setInterval(() => {
+  let live = true, busy = false;
+  const sub = root.querySelector('#sw-sub'), t = root.querySelector('#sw-t');
+  const check = async () => {
+    if (!live || busy) return; busy = true;
+    try {
+      const r = await window.fc.api.get('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000, fresh: true });
+      if (live && r?.ok && isNewShop(r.data?.data)) { live = false; navigate('shop'); }
+    } catch { /* offline: the next try */ } finally { busy = false; }
+  };
+  const tick = setInterval(() => {
     const s = Math.round((Date.now() - since) / 1000);
-    if (sub && s >= 60) sub.textContent = `Epic is still putting the new shop up (${Math.floor(s / 60)} min). It usually takes a few minutes. Polaris switches over the moment it is live.`;
-  }, 5000);
-  let live = true;
-  window.fc.onDataChanged?.((kinds) => { if (live && kinds.includes('shop') && root.querySelector('.shop-wait')) navigate('shop'); });
-  return () => { live = false; clearInterval(timer); };
+    if (t) t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    if (sub && s >= 120) sub.textContent = `Epic is still putting the new shop up (${Math.floor(s / 60)} min). It usually takes a few minutes; Polaris shows it the moment it's live.`;
+  }, 1000);
+  const poll = setInterval(check, 8000); check();
+  window.fc.onDataChanged?.((kinds) => { if (live && kinds.includes('shop')) check(); });
+  return () => { live = false; clearInterval(tick); clearInterval(poll); };
 }

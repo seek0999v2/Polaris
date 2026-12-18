@@ -11,7 +11,7 @@
   const nope = () => Promise.reject(new Error('Only in the Windows app'));
   const noop = () => () => {};
   const mem = new Map();
-  const json = (url) => fetch(url).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+  const json = (url, fresh = false) => fetch(url, fresh ? { cache: 'no-store' } : undefined).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
   const key = (k) => 'polaris:' + k;
   const AI = window.__polarisApi || 'https://api.polaris.fm';
   const ls = {
@@ -106,8 +106,10 @@
         // the site skips gameplay tags (only the locker showcase uses them), which halves the cosmetics download
         const path = String(p).replace('responseFlags=6', 'responseFlags=4');
         try {
-          if (!mem.has(path)) mem.set(path, json(API + path).catch(e => { mem.delete(path); throw e; }));
-          return { ok: true, data: await mem.get(path) };
+          // kept in memory for its ttl (the shop: minutes, so an open tab sees the new day's shop); fresh asks again now
+          const have = mem.get(path), old = have && opts?.ttl && Date.now() - have.at > opts.ttl;
+          if (!have || old || opts?.fresh) mem.set(path, { at: Date.now(), p: json(API + path, !!opts?.fresh).catch(e => { mem.delete(path); throw e; }) });
+          return { ok: true, data: await mem.get(path).p };
         } catch (e) { return { ok: false, error: e.message, status: 0 }; }
       },
       clearCache: () => { mem.clear(); return Promise.resolve(); },

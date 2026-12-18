@@ -126,3 +126,14 @@ test('shopHighlights finds the new, the longest-awaited, the best deal and what 
   assert.deepEqual(h.news.map((x) => x.offerId), ['new']); assert.equal(h.rare.offerId, 'rare'); assert.ok(h.rareDays > 1000);
   assert.equal(h.deal.offerId, 'rare'); assert.equal(h.dealPct, 40); assert.deepEqual(h.leaving.map((x) => x.offerId), ['rare']);
 });
+
+test("the new day's shop counts only when it's dated today and isn't yesterday's offers again", async () => {
+  const { shopIsNew, offersOf } = await import('../src/renderer/lib/shop.js');
+  const yesterday = { date: '2026-12-17T00:00:00Z', entries: [{ offerId: 'a' }, { offerId: 'b' }] };
+  const seen = { '2026-12-17': offersOf(yesterday) };
+  assert.equal(shopIsNew(yesterday, '2026-12-18', seen), false, 'yesterday\'s shop, yesterday\'s date');
+  assert.equal(shopIsNew({ ...yesterday, date: '2026-12-18T00:00:00Z' }, '2026-12-18', seen), false, 'yesterday\'s offers under today\'s date');
+  assert.equal(shopIsNew({ date: '2026-12-18T00:00:00Z', entries: [{ offerId: 'b' }, { offerId: 'c' }] }, '2026-12-18', seen), true);
+  assert.equal(shopIsNew({ date: '2026-12-18T00:00:00Z', entries: [] }, '2026-12-18', seen), false, 'an empty shop is not the new one');
+  assert.equal(shopIsNew({ ...yesterday, date: '2026-12-18T00:00:00Z' }, '2026-12-18', { '2026-12-18': offersOf(yesterday) }), true, 'today\'s own shop seen again is fine');
+});

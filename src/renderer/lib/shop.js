@@ -207,3 +207,13 @@ export function shopHighlights(entries, now = new Date()) {
   const leaving = entries.filter((e) => { const l = Date.parse(e.outDate) - now.getTime(); return l > 0 && l < DAY_MS; });
   return { news, rare, rareDays, deal, dealPct, leaving };
 }
+
+// Is this the shop for today (YYYY-MM-DD, UTC)? Dated today, and its offers aren't the very same as a shop seen on an
+// earlier day: right after the reset fortnite-api can still serve yesterday's shop, even under today's date.
+// seen: { day: offersOf(shop) } for the last few days.
+export const offersOf = (shop) => (shop?.entries || []).map((e) => e.offerId).sort().join(',');
+export function shopIsNew(shop, today, seen = {}) {
+  if (!shop?.entries?.length || String(shop.date || '').slice(0, 10) < today) return false;
+  const fp = offersOf(shop);
+  return !Object.entries(seen).some(([d, f]) => d < today && f === fp);
+}
