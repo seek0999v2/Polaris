@@ -6,6 +6,7 @@ import { esc, toast, openModal } from '../app.js';
 import { shopIsNew, offersOf, groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
 import { tileFx, lookOf, colorsOf } from '../lib/tilefx.js';
+import { looksOffline } from '../lib/llama.js';
 import { openShare } from '../lib/share.js';
 import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDate, rarityPill, rarityColor, rarityStops } from '../lib/ui.js';
 import { wishlist } from '../lib/wishlist.js';
@@ -20,7 +21,11 @@ const FILTERS = [['all', 'All'], ['new', 'New'], ['wl', 'Wishlist'], ['back', 'B
 const SORTS = [['shop', 'Shop order'], ['wait', 'Longest wait'], ['cheap', 'Cheapest'], ['dear', 'Priciest']];
 
 export async function renderShop(root) {
-  const [res, locker] = await Promise.all([api.shop(), lockerIds()]);
+  // fortnite-api down or restarting (it answers 503 for minutes): the shop is fetched again until it answers, instead of
+  // an error page; offline still gets the offline screen
+  let res, locker;
+  try { [res, locker] = await Promise.all([api.shop(), lockerIds()]); }
+  catch (e) { if (looksOffline(e)) throw e; return renderWaiting(root, 'down'); }
   const shop = res.data;
   if (!isNewShop(shop)) return renderWaiting(root, shop);
   rememberShop(shop);
@@ -320,14 +325,20 @@ function rememberShop(shop) {
 
 // Until today's shop is up: "Fetching the new shop", asking fortnite-api directly every 8 seconds (past any cache), and
 // switching over the moment it's the real new shop.
-function renderWaiting(root) {
+function renderWaiting(root, why = 'reset') {
   const since = Date.now();
-  const sk = Array.from({ length: 16 }, (_, i) => `<i class="gh" style="--w:${i % 7 === 0 ? 2 : 1}"></i>`).join('');
+  const down = why === 'down';
+  const tiles = Array.from({ length: 14 }, (_, i) => `<i class="sxw-t" style="--i:${i};--w:${i % 5 === 0 ? 2 : 1}"></i>`).join('');
+  const msg = (min) => down
+    ? (min ? `The shop data still isn't answering (${min} min). Polaris keeps trying and shows the shop the moment it's back.` : `The shop data isn't answering right now. Polaris keeps trying and shows the shop the moment it's back.`)
+    : (min >= 2 ? `Epic is still putting the new shop up (${min} min). It usually takes a few minutes; Polaris shows it the moment it's live.` : `The shop reset at 00:00 UTC and the new one isn't out yet. Polaris checks every few seconds and shows it the moment it's live.`);
   root.innerHTML = `
-    <section class="sx-hero"><div class="sx-hero-l"><h1>Item shop</h1><p>Fetching the new shop</p></div><div class="sx-clock"><span class="sx-clock-l">Waiting</span><b class="resetting" id="sw-t">0:00</b></div></section>
-    <div class="shop-wait">
-      <div class="shop-wait-h"><div class="shop-wait-star"></div><div><b>Fetching the new shop</b><span id="sw-sub">The shop reset at 00:00 UTC and the new one isn't out yet. Polaris checks every few seconds and shows it the moment it's live.</span></div></div>
-      <div class="sx-grid sx-wait-grid" style="--n:8">${sk}</div>
+    <div class="sxw">
+      <div class="sxw-stage" aria-hidden="true"><i class="sxw-halo"></i><svg class="sxw-star" viewBox="0 0 512 512"><defs><linearGradient id="sw-g" x1=".2" y1="0" x2=".8" y2="1"><stop offset="0" stop-color="#7df9ff"/><stop offset=".5" stop-color="#2cc9e8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path fill="url(#sw-g)" d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg></div>
+      <h1 class="sxw-h">Fetching the ${down ? '' : 'new '}shop</h1>
+      <p class="sxw-p" id="sw-sub" role="status">${msg(0)}</p>
+      <div class="sxw-time"><span>Checking for</span><b id="sw-t">0:00</b></div>
+      <div class="sxw-grid" aria-hidden="true">${tiles}</div>
     </div>`;
   let live = true, busy = false;
   const sub = root.querySelector('#sw-sub'), t = root.querySelector('#sw-t');
@@ -336,12 +347,13 @@ function renderWaiting(root) {
     try {
       const r = await window.fc.api.get('/v2/shop?responseFlags=4', { ttl: 10 * 60 * 1000, fresh: true });
       if (live && r?.ok && isNewShop(r.data?.data)) { live = false; navigate('shop'); }
-    } catch { /* offline: the next try */ } finally { busy = false; }
+    } catch { /* still down: the next try */ } finally { busy = false; }
   };
+  let shownMin = 0;
   const tick = setInterval(() => {
-    const s = Math.round((Date.now() - since) / 1000);
-    if (t) t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-    if (sub && s >= 120) sub.textContent = `Epic is still putting the new shop up (${Math.floor(s / 60)} min). It usually takes a few minutes; Polaris shows it the moment it's live.`;
+    const s = Math.round((Date.now() - since) / 1000), m = Math.floor(s / 60);
+    if (t) t.textContent = `${m}:${String(s % 60).padStart(2, '0')}`;
+    if (sub && m !== shownMin) { shownMin = m; sub.textContent = msg(m); }
   }, 1000);
   const poll = setInterval(check, 8000); check();
   window.fc.onDataChanged?.((kinds) => { if (live && kinds.includes('shop')) check(); });

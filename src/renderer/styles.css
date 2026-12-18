@@ -3854,3 +3854,40 @@ body.fx-hold .dx-rays { animation-play-state: paused; }
 body:has(#modal:not(.hidden)) #wr-pop { display: none; }
 .uv-cats .uv-dd { min-width: 54px; text-align: right; font: 13px fn, sans-serif; }
 .uv-cats .uv-dd.up { color: #4ade80; } .uv-cats .uv-dd.down { color: var(--red); }
+
+/* ---------- the shop on its way (pages/shop.js renderWaiting): the star, then tiles rising in a wave ---------- */
+.sxw { display: flex; flex-direction: column; align-items: center; width: 100%; padding: 34px 0 60px; text-align: center; }
+.sxw-stage { position: relative; width: 180px; height: 180px; display: grid; place-items: center; margin-bottom: 18px; }
+.sxw-star { position: relative; z-index: 2; width: 92px; height: 92px; filter: drop-shadow(0 0 22px rgba(44, 201, 232, .65)); animation: sxw-float 3.2s ease-in-out infinite; }
+.sxw-halo { position: absolute; inset: 0; border-radius: 50%; background: radial-gradient(closest-side, rgba(125, 249, 255, .28), rgba(139, 92, 246, .12) 55%, transparent 72%); animation: sxw-breathe 3.2s ease-in-out infinite; }
+@keyframes sxw-float { 50% { transform: translateY(-6px) rotate(8deg); } }
+@keyframes sxw-breathe { 50% { transform: scale(1.12); opacity: .7; } }
+.sxw-h { margin: 0; font: 40px fn-title, sans-serif; text-transform: uppercase; letter-spacing: .3px; }
+.sxw-p { max-width: 52ch; margin: 8px 0 0; color: var(--muted); font-size: 14.5px; line-height: 1.5; }
+.sxw-time { display: flex; align-items: baseline; gap: 8px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+.sxw-time b { color: var(--text); font: 18px fn, sans-serif; font-variant-numeric: tabular-nums; }
+.sxw-grid { position: relative; display: grid; grid-template-columns: repeat(8, 1fr); grid-auto-rows: 120px; gap: 10px; width: 100%; margin-top: 34px; overflow: hidden; border-radius: 14px; }
+.sxw-grid::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(100deg, transparent, rgba(125, 249, 255, .09), transparent); transform: translateX(-120%); animation: sxw-sweep 2.6s cubic-bezier(.45, 0, .25, 1) infinite; pointer-events: none; }
+.sxw-t { grid-column: span var(--w); border-radius: 12px; background: linear-gradient(160deg, #1d2440, #141a2c); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .05); opacity: .35; transform: translateY(8px); animation: sxw-rise 2.6s cubic-bezier(.2, .8, .2, 1) infinite; animation-delay: calc(var(--i) * 90ms); }
+@keyframes sxw-rise { 0%, 100% { opacity: .3; transform: translateY(8px); } 35%, 60% { opacity: .95; transform: none; } }
+@keyframes sxw-sweep { to { transform: translateX(420%); } }
+body.fx-hold .sxw *, body.fx-hold .sxw-grid::after { animation-play-state: paused; }
+
+/* ---------- the festive look (lib/festive.js): lights on the header, snow between the cards, a hat on the star ---------- */
+.xm-lights { position: absolute; left: 0; right: 0; bottom: -6px; height: 12px; pointer-events: none; z-index: 1; }
+.xm-lights i { position: absolute; inset: 0; background-repeat: repeat-x; background-size: 66px 12px; will-change: opacity; }
+.xm-lights .a { background-image: radial-gradient(circle at 11px 6px, #ff5a6e 0 2.6px, rgba(255, 90, 110, .35) 3.4px, transparent 7px); animation: xm-twinkle 2.3s ease-in-out infinite; }
+.xm-lights .b { background-image: radial-gradient(circle at 33px 7px, #4ade80 0 2.6px, rgba(74, 222, 128, .35) 3.4px, transparent 7px); animation: xm-twinkle 3.1s ease-in-out -.9s infinite; }
+.xm-lights .c { background-image: radial-gradient(circle at 55px 6px, #ffd23f 0 2.6px, rgba(255, 210, 63, .35) 3.4px, transparent 7px); animation: xm-twinkle 2.7s ease-in-out -1.6s infinite; }
+@keyframes xm-twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.header-logo { position: relative; }
+.xm-hat { position: absolute; left: -7px; top: -11px; width: 22px; height: 18px; transform: rotate(-16deg); pointer-events: none; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .4)); }
+#xm-snow { position: fixed; inset: 45px 0 0 0; z-index: 0; overflow: hidden; pointer-events: none; }
+#xm-snow i { position: absolute; left: 0; right: 0; top: -400px; bottom: 0; background-repeat: repeat; will-change: transform; }
+#xm-snow .s1 { top: -317px; background-image: radial-gradient(circle at 165px 77px, rgba(255, 255, 255, 0.36) 0 1.2px, transparent 2.1px), radial-gradient(circle at 274px 48px, rgba(255, 255, 255, 0.36) 0 1.2px, transparent 2.1px), radial-gradient(circle at 259px 109px, rgba(255, 255, 255, 0.46) 0 1.0px, transparent 1.9px), radial-gradient(circle at 35px 123px, rgba(255, 255, 255, 0.46) 0 1.1px, transparent 2.0px), radial-gradient(circle at 289px 63px, rgba(255, 255, 255, 0.51) 0 1.6px, transparent 2.5px), radial-gradient(circle at 298px 31px, rgba(255, 255, 255, 0.45) 0 1.3px, transparent 2.2px), radial-gradient(circle at 113px 23px, rgba(255, 255, 255, 0.38) 0 1.3px, transparent 2.2px); background-size: 317px 317px; animation: xm-fall1 16s linear infinite; }
+#xm-snow .s2 { top: -431px; background-image: radial-gradient(circle at 214px 73px, rgba(255, 255, 255, 0.35) 0 1.9px, transparent 2.8px), radial-gradient(circle at 286px 417px, rgba(255, 255, 255, 0.27) 0 2.0px, transparent 2.9px), radial-gradient(circle at 292px 327px, rgba(255, 255, 255, 0.27) 0 1.6px, transparent 2.5px), radial-gradient(circle at 364px 32px, rgba(255, 255, 255, 0.36) 0 1.9px, transparent 2.8px), radial-gradient(circle at 254px 348px, rgba(255, 255, 255, 0.38) 0 1.9px, transparent 2.8px), radial-gradient(circle at 238px 299px, rgba(255, 255, 255, 0.31) 0 2.1px, transparent 3.0px); background-size: 431px 431px; animation: xm-fall2 24s linear infinite; }
+#xm-snow .s3 { top: -557px; background-image: radial-gradient(circle at 254px 184px, rgba(255, 255, 255, 0.17) 0 2.8px, transparent 3.7px), radial-gradient(circle at 307px 537px, rgba(255, 255, 255, 0.18) 0 2.6px, transparent 3.5px), radial-gradient(circle at 459px 294px, rgba(255, 255, 255, 0.15) 0 2.7px, transparent 3.6px), radial-gradient(circle at 524px 428px, rgba(255, 255, 255, 0.18) 0 2.3px, transparent 3.2px), radial-gradient(circle at 500px 431px, rgba(255, 255, 255, 0.22) 0 2.2px, transparent 3.1px); background-size: 557px 557px; animation: xm-fall3 36s linear infinite; }
+@keyframes xm-fall1 { to { transform: translate3d(0, 317px, 0); } }
+@keyframes xm-fall2 { to { transform: translate3d(0, 431px, 0); } }
+@keyframes xm-fall3 { to { transform: translate3d(0, 557px, 0); } }
+body.fx-hold #xm-snow i, body.fx-hold .xm-lights i { animation-play-state: paused; }

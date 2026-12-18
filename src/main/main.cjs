@@ -173,7 +173,8 @@ const MIN = 60 * 1000;
 function hash(str) { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return (h >>> 0).toString(36); }
 const parseBuild = (b) => (/Release-([\d.]+)/.exec(b || '') || [])[1] || b || '';
 const WATCH = {
-  shop:  { path: '/v2/shop?responseFlags=4', every: 10 * MIN, fp: d => hash((d.data?.entries || []).map(e => e.offerId).sort().join(',')) },
+  // every 3 minutes: Epic adds sections during the day (collabs), seen within minutes
+  shop:  { path: '/v2/shop?responseFlags=4', every: 3 * MIN, fp: d => hash((d.data?.entries || []).map(e => e.offerId).sort().join(',')) },
   new:   { path: '/v2/cosmetics/new?responseFlags=4', every: 30 * MIN, fp: d => `${d.data?.build}|${d.data?.hashes?.all}` },
   build: { path: '/v2/aes', every: 10 * MIN, fp: d => `${d.data?.build}|${d.data?.mainKey || ''}` },
 };
@@ -258,7 +259,7 @@ async function checkWishlist() {
 
 function scheduleChecks() {
   refresh(true).then(checkWishlist);
-  setInterval(() => refresh(), 5 * MIN);
+  setInterval(() => refresh(), MIN); // each kind still waits its own 'every' (the shop: 3 min)
   setInterval(checkWishlist, 15 * MIN);
   powerMonitor.on('resume', () => setTimeout(() => refresh(true), 5000));
   // the sprite calendar and held-back alerts, once a minute
@@ -416,7 +417,9 @@ async function smokePages() {
       await new Promise((r) => setTimeout(r, 2500));
       const w = document.createTreeWalker(document.getElementById('page'), NodeFilter.SHOW_TEXT);
       while (w.nextNode()) { const t = w.currentNode.textContent, unquoted = t.replace(/["\u201c][^"\u201d]*["\u201d]/g, ''); if (bad.test(unquoted)) { out.push(p + ': ' + t.trim().slice(0, 100)); break; } }
-      if (document.querySelector('#page .ll-error, #page .llama-error')) out.push(p + ': error screen');
+      // an error screen fails the check, unless it's the 'data is taking a break' one (fortnite-api down, not our code)
+      const errEl = document.querySelector('#page .ll-error, #page .llama-error');
+      if (errEl && !/taking a break|isn.t answering|offline/i.test(document.getElementById('page').innerText)) out.push(p + ': error screen');
     }
     return [...out, ...errs.map((e) => 'error: ' + e)];
   })()`;

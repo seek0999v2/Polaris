@@ -1,4 +1,5 @@
 import { initInbox } from './lib/inbox.js';
+import { initFestive } from './lib/festive.js';
 import { forgetCosmetics } from './lib/api.js';
 import { llamaScreen, looksOffline, watchConnection } from './lib/llama.js';
 import { ghost } from './lib/ghost.js';
@@ -82,7 +83,8 @@ export async function navigate(name) {
     if (!booted) { booted = true; finishBoot(); }
     if (looksOffline(e)) { llamaScreen(root, 'offline', { actions: [['Try again', () => navigate(name), true]] }); return; }
     // the server answered but not with the page: a busy or broken upstream, not this PC
-    const upstream = /HTTP 5\d\d|HTTP 429/.test(e.message);
+    // fortnite-api's own words when it restarts ("the api is currently booting up") count too, as does any 5xx or 429 status
+    const upstream = /HTTP 5\d\d|HTTP 429|booting up|unavailable|maintenance/i.test(e.message) || e.status >= 500 || e.status === 429;
     llamaScreen(root, 'error', { title: upstream ? 'Fortnite’s data is taking a break' : 'This page didn’t load', text: upstream ? 'The service Polaris reads this from isn’t answering right now. It’s usually back within a few minutes.' : `Something went wrong: ${String(e.message || e).slice(0, 160)}. Try again; if it keeps happening, it usually clears up in a minute.`, actions: [['Try again', () => navigate(name), true], ...(name !== 'shop' ? [['Open the shop', () => navigate('shop')]] : [])] });
   }
 }
@@ -110,6 +112,7 @@ new MutationObserver(() => { document.querySelectorAll('img[loading="lazy"]:not(
 
 page.addEventListener('click', (e) => { const b = e.target.closest('.wl-btn'); if (b) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); } });
 initTips();
+initFestive().catch(() => {});
 initHScroll();
 // a notification can point inside a page: 'updates#recap' opens Updates and plays the recap
 // 'inbox' opens the notification list over whatever page is showing
