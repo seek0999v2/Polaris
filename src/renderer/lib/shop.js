@@ -177,6 +177,49 @@ export function packRows(entries, perRow) {
   return rows;
 }
 
+// Rows that fill the width. Tiles stay in the game's order; the breaks are chosen so the rows come out as even as they
+// can (the least empty space, squared, so one big hole costs more than a few small ones), and each row is then stretched
+// to the full width. Returns rows of { items, used } like packRows.
+export function balanceRows(entries, perRow, spanOf = tileSpan) {
+  const w = entries.map((e) => Math.min(spanOf(e), perRow)), n = w.length;
+  const cost = new Array(n + 1).fill(Infinity), from = new Array(n + 1).fill(0); cost[0] = 0;
+  for (let i = 1; i <= n; i++) {
+    let used = 0;
+    for (let j = i - 1; j >= 0; j--) {
+      used += w[j]; if (used > perRow) break;
+      const c = cost[j] + (perRow - used) ** 2;
+      if (c < cost[i]) { cost[i] = c; from[i] = j; }
+    }
+  }
+  const rows = [];
+  for (let i = n; i > 0; i = from[i]) rows.unshift({ items: entries.slice(from[i], i), used: w.slice(from[i], i).reduce((a, b) => a + b, 0) });
+  return rows;
+}
+
+// How far a row may stretch before the rest is filled with a Polaris tile instead: a row of a bigger section a long way,
+// a section alone on its line (a single offer or two) only a little, or its one tile turns into a wide empty card
+export const MAX_STRETCH = 1.75, MAX_STRETCH_LONE = 1.34;
+// Lines of sections: a section that fits on one row shares its line with the next ones that fit beside it, in order.
+// Each line says how much it stretches and how many slots a Polaris tile fills at its end (0 when stretching is enough).
+// sections: [{ rows: [{ used }] }]; returns [{ sections: [indexes], scale, filler }] (scale and filler for one-row lines;
+// a section with more rows is a line of its own and justifies each row: see rowFit).
+export function shopLines(sections, perRow) {
+  const lines = [];
+  for (let i = 0; i < sections.length; i++) {
+    const s = sections[i], one = s.rows.length === 1, last = lines.at(-1);
+    if (one && last?.single && last.used + s.rows[0].used <= perRow) { last.sections.push(i); last.used += s.rows[0].used; continue; }
+    lines.push({ sections: [i], used: one ? s.rows[0].used : perRow, single: one });
+  }
+  return lines.map(({ sections: ix, used, single }) => ({ sections: ix, single, ...rowFit(used, perRow, single && ix.length === 1 ? MAX_STRETCH_LONE : MAX_STRETCH) }));
+}
+export function rowFit(used, perRow, max = MAX_STRETCH) {
+  if (used <= 0) return { scale: 1, filler: 0 };
+  const full = perRow / used;
+  if (full <= max) return { scale: full, filler: 0 };
+  const filler = perRow - used * max;
+  return filler < 1 ? { scale: full, filler: 0 } : { scale: max, filler };
+}
+
 // An item's shop history, as visits: days in a row in the shop count as one visit. How often it comes back, and how
 // long it usually stays away.
 export function historyStats(history, now = new Date()) {

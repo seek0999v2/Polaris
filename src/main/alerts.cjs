@@ -19,7 +19,7 @@ const DROP_HOUR = 14; // drops switch at 14:00 UTC (lib/sprites.js)
 const HOUR = 3600 * 1000, DAY = 24 * HOUR;
 
 const DEFAULTS = {
-  shop: { wishlist: true, returns: true, returnDays: 365, daily: false },
+  shop: { wishlist: true, returns: true, returnDays: 365, daily: false, upcoming: true },
   sprites: { drops: true, lead: 0, wanted: true, leaving: true },
   game: { build: true, cosmetics: true, recap: true, data: false },
   app: { updates: true, winterfest: true },

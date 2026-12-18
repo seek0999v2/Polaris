@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   groupShop, tileSpan, entryImage, entryName, entryBadges, lastSeenDays,
-  nextRotation, shopSummary, matchWishlist, fmtCountdown, packRows, historyStats, leftoverLayout, shopHighlights
+  nextRotation, shopSummary, matchWishlist, fmtCountdown, packRows, balanceRows, shopLines, rowFit, historyStats, leftoverLayout, shopHighlights
 } from '../src/renderer/lib/shop.js';
 
 const day = (d) => `2026-12-${String(d).padStart(2, '0')}T00:00:00Z`;
@@ -136,4 +136,25 @@ test("the new day's shop counts only when it's dated today and isn't yesterday's
   assert.equal(shopIsNew({ date: '2026-12-18T00:00:00Z', entries: [{ offerId: 'b' }, { offerId: 'c' }] }, '2026-12-18', seen), true);
   assert.equal(shopIsNew({ date: '2026-12-18T00:00:00Z', entries: [] }, '2026-12-18', seen), false, 'an empty shop is not the new one');
   assert.equal(shopIsNew({ ...yesterday, date: '2026-12-18T00:00:00Z' }, '2026-12-18', { '2026-12-18': offersOf(yesterday) }), true, 'today\'s own shop seen again is fine');
+});
+
+test('balanceRows breaks rows evenly in order, so stretched rows fill the width', () => {
+  const mk = (ws) => ws.map((w) => ({ tileSize: `Size_${w}_x_1` }));
+  const used = (ws, n) => balanceRows(mk(ws), n).map((r) => r.used);
+  // Marvel on Dec 17: two small tiles and a bundle, then a double and four singles. Packed greedily it left a hole per row
+  assert.deepEqual(used([1, 1, 4, 2, 1, 1, 1, 1], 7), [6, 6]);
+  assert.deepEqual(used(Array(12).fill(1), 7), [6, 6]);
+  assert.deepEqual(used(Array(14).fill(1), 7), [7, 7]);
+  // the order never changes
+  const e = mk([3, 1, 2, 1, 1]); assert.deepEqual(balanceRows(e, 4).flatMap((r) => r.items), e);
+});
+test('shopLines puts small sections side by side and fills what stretching cannot with a Polaris tile', () => {
+  const s = (...rows) => ({ rows: rows.map((used) => ({ used })) });
+  const lines = shopLines([s(3), s(3), s(7, 6), s(3)], 7);
+  assert.deepEqual(lines.map((l) => l.sections), [[0, 1], [2], [3]]);
+  assert.equal(lines[0].filler, 0); assert.ok(Math.abs(lines[0].scale - 7 / 6) < 1e-9);
+  // a lone 3-slot section stretches a little and a Polaris tile takes the rest
+  assert.ok(lines[2].filler >= 1); assert.ok(Math.abs(lines[2].scale * 3 + lines[2].filler - 7) < 1e-9);
+  // a row a little short just stretches
+  assert.deepEqual(rowFit(6, 7).filler, 0);
 });

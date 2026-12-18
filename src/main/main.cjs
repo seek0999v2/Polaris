@@ -475,7 +475,7 @@ async function smokePages() {
     app.exit(0);
   } catch (e) { console.error('smoke: ' + e.message); app.exit(1); }
 }
-const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'shopTag', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
+const MAIN_KEYS = new Set(['alerts', 'alertLog', 'alertSeen', 'alertQueue', 'alertFired', 'alertShopDay', 'recap', 'spritesSeen', 'release', 'releaseNotified', 'autoDownload', 'gamePath', 'epic', 'checked', 'fingerprints', 'lastAdditions', 'notified', 'notifiedBuilds', 'shopTag', 'upcomingSeen', 'questsTried', 'mineAuto', 'mineLast', 'mineLog', 'mineTries', 'winBounds']);
 ipcMain.handle('store:set', (_e, k, v) => { if (typeof k !== 'string' || MAIN_KEYS.has(k)) throw new Error('not a setting pages can change'); set(k, v); if (k === 'startWithWindows') applyStartup(); return true; });
 ipcMain.handle('api:get', async (_e, p, opts) => {
   try { return { ok: true, data: await apiGet(p, opts) }; }
@@ -528,6 +528,8 @@ ipcMain.handle('map:openLayers', async () => {
 ipcMain.handle('app:quit', () => { quitting = true; app.quit(); });
 ipcMain.handle('sprites:data', () => datamine.load('sprites'));
 ipcMain.handle('infinite:data', () => datamine.load('infinite'));
+// the Infinite level and personal best Fortnite last wrote to its log on this PC (infinite-log.cjs)
+ipcMain.handle('infinite:me', () => require('./infinite-log.cjs').infiniteMe());
 ipcMain.handle('updates:data', () => datamine.load('updates'));
 ipcMain.handle('app:openUserData', () => { shell.openPath(app.getPath('userData')); return app.getPath('userData'); });
 // wipe everything Polaris keeps on this PC (settings, wishlist, collection, cache) and quit
@@ -557,7 +559,7 @@ ipcMain.handle('alerts:clear', () => { set('alertLog', []); set('alertSeen', Dat
 ipcMain.handle('nav:pending', () => { const p = pendingNav; pendingNav = null; return p; });
 ipcMain.handle('alerts:upcoming', async () => { const data = await datamine.load('sprites'); return data ? alerts.upcoming(data, get('sprites', null) || {}) : []; });
 ipcMain.handle('alerts:test', (_e, kind) => {
-  const T = { 'shop.wishlist': ['Renegade Raider is in the Item Shop', 'On your wishlist. 1,200 V-Bucks, leaves in 23 hours.', 'shop#wl'], 'shop.returns': ['Galaxy is back after 2 years', 'Last in the Item Shop 2 years ago.', 'shop#back'], 'shop.daily': ['The Item Shop just reset', '54 items today, 2 back after a long break.', 'shop'], 'sprites.drops': ['Sprite drop is live', '4 new sprites with v44.10. In the loot pool now.', 'sprites'], 'sprites.wanted': ['Ghost is back', 'On your sprite wishlist, in the loot pool from now.', 'sprites'], 'sprites.leaving': ['Water, Ghost, Peeky Peely leave tomorrow', "You're still missing 3 variants from them.", 'sprites'], 'game.build': ['Fortnite v44.10 is live', 'Update the game in the Epic launcher.', 'updates'], 'game.cosmetics': ['16 new cosmetics added', "Posty's Claymore, Stoney Bat…", 'cosmetics#new'], 'game.recap': ["What's new in Fortnite v44.10", 'Click to see it in Updates.', 'updates#recap'], 'game.data': ['Polaris', 'Map, sprites and Infinite data refreshed from your Fortnite install.', 'updates'], 'app.updates': ['Polaris 0.4.0 is out', 'Click the green arrow in Polaris to update.', 'patchnotes'], 'app.winterfest': ['Winterfest is here', 'Your presents are waiting in Fortnite.', 'winterfest'] };
+  const T = { 'shop.wishlist': ['Renegade Raider is in the Item Shop', 'On your wishlist. 1,200 V-Bucks, leaves in 23 hours.', 'shop#wl'], 'shop.returns': ['Galaxy is back after 2 years', 'Last in the Item Shop 2 years ago.', 'shop#back'], 'shop.daily': ['The Item Shop just reset', '54 items today, 2 back after a long break.', 'shop'], 'shop.upcoming': ['Coming to the shop: Kung Fu Panda', "On Epic's shop page now, in the shop in 3 h 12 min.", 'shop#soon'], 'sprites.drops': ['Sprite drop is live', '4 new sprites with v44.10. In the loot pool now.', 'sprites'], 'sprites.wanted': ['Ghost is back', 'On your sprite wishlist, in the loot pool from now.', 'sprites'], 'sprites.leaving': ['Water, Ghost, Peeky Peely leave tomorrow', "You're still missing 3 variants from them.", 'sprites'], 'game.build': ['Fortnite v44.10 is live', 'Update the game in the Epic launcher.', 'updates'], 'game.cosmetics': ['16 new cosmetics added', "Posty's Claymore, Stoney Bat…", 'cosmetics#new'], 'game.recap': ["What's new in Fortnite v44.10", 'Click to see it in Updates.', 'updates#recap'], 'game.data': ['Polaris', 'Map, sprites and Infinite data refreshed from your Fortnite install.', 'updates'], 'app.updates': ['Polaris 0.4.0 is out', 'Click the green arrow in Polaris to update.', 'patchnotes'], 'app.winterfest': ['Winterfest is here', 'Your presents are waiting in Fortnite.', 'winterfest'] };
   const t = T[kind] || ['Polaris', 'Alerts are working.', 'inbox'];
   return alerts.send(kind || 'game.build', t[0], t[1], t[2], { force: true });
 });
@@ -967,6 +969,28 @@ if (SETUP_MODE) {
       datamine.schedule();
       release.schedule();
       epic.schedule();
+      // early shop: a section on Epic's shop page before it goes on sale (server shop.ts) -> an alert, every 15 minutes
+      // (the first look only records what's there, so starting Polaris never sends a burst)
+      const soonCheck = async () => {
+        try {
+          const r = await fetch('https://api.polaris.fm/v1/shop/upcoming', { signal: AbortSignal.timeout(15000) }); if (!r.ok) return;
+          const list = (await r.json()).sections || [], seen = get('upcomingSeen', null), known = new Set(seen || []);
+          const fresh = seen ? list.filter((s) => !known.has(s.id)) : [];
+          set('upcomingSeen', [...new Set([...(seen || []), ...list.map((s) => s.id)])].slice(-200));
+          for (const s of fresh.slice(0, 3)) {
+            const start = s.starts ? Date.parse(s.starts) : 0, left = start - Date.now();
+            const when = left > 0 ? `in the shop in ${left < 3600e3 ? Math.max(1, Math.round(left / 60e3)) + ' min' : Math.floor(left / 3600e3) + ' h ' + String(Math.round((left % 3600e3) / 60e3)).padStart(2, '0') + ' min'}` : 'not on sale yet';
+            alerts.send('shop.upcoming', `Coming to the shop: ${s.name}`, `On Epic's shop page now, ${when}.`, 'shop#soon');
+          }
+        } catch (e) { console.error('upcoming', e.message); }
+      };
+      setTimeout(soonCheck, 45 * 1000); setInterval(soonCheck, 15 * 60 * 1000);
+      // the Infinite level and best, live from Fortnite's own log (infinite-log.cjs): the page redraws within seconds of a
+      // win; back in the lobby after a match, the account is read again (at most every 10 minutes) for eliminations and ticks
+      require('./infinite-log.cjs').watch(
+        () => { try { win?.webContents.send('data:changed', ['infinite-me']); } catch { /* window gone */ } },
+        () => { const last = Date.parse(get('epic', null)?.lastSync || 0) || 0; if (epic.connected() && Date.now() - last > 10 * 60 * 1000) epic.sync('match').catch((e) => console.error('[epic] after match', e.code || e.message)); },
+      );
       // each version unpacks its installer to %TEMP%\polaris-setup-<version>; old ones (~170 MB each) are removed once this copy runs
       if (process.platform === 'win32' && app.isPackaged && !SETUP_MODE) setTimeout(() => { try { const tmp = require('node:os').tmpdir(); for (const d of fs.readdirSync(tmp)) if (/^polaris-setup(-[\d.]+)?$/i.test(d) && !process.execPath.toLowerCase().startsWith(path.join(tmp, d).toLowerCase())) fs.rm(path.join(tmp, d), { recursive: true, force: true }, () => {}); } catch { /* temp unreadable */ } }, 60000);
       if (process.platform === 'win32' && app.isPackaged) setTimeout(() => require('./winfix.cjs').repair({ shell, exe: process.execPath, version: app.getVersion(), startMenuDir: path.join(process.env.APPDATA, 'Microsoft', 'Windows', 'Start Menu', 'Programs') }).then(d => { if (d.length) console.log('[winfix]', d.join(', ')); }).catch(e => console.error('[winfix]', e.message)), 8000);

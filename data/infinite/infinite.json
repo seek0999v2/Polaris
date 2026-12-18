@@ -1,7 +1,7 @@
 {
  "build": "++Fortnite+Release-44.10-CL-61568780",
  "extracted": "2026-12-17",
- "source": "Fortnite game files (plugin BrightCalm) read with CUE4Parse; Epic press for the rewards track and rules",
+ "source": "Fortnite game files (plugins BrightCalm and BattlePass*_ProgressionTrack) read with CUE4Parse; Epic press for the rules",
  "season": {
   "name": "Chapter 8 Season 1: Fortnite Infinite",
   "codename": "BrightCalm",
@@ -2230,6 +2230,437 @@
   "invasion": "INVASION",
   "showdown": "SHOWDOWN",
   "locked": "Locked Until Community Goal Complete"
+ },
+ "tracks": [
+  {
+   "id": "P01",
+   "name": "Winstreak Track",
+   "unit": "wins in a row as an Infinite",
+   "steps": [
+    {
+     "at": 1,
+     "quest": "quest_s44_progressiontrack_p01_q01",
+     "title": "Breakthrough 1",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 2,
+     "quest": "quest_s44_progressiontrack_p01_q02",
+     "title": "Breakthrough 2",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "Spray_InfiniteBR",
+       "name": "Infinite Warden",
+       "type": "AthenaSpray"
+      }
+     ]
+    },
+    {
+     "at": 3,
+     "quest": "quest_s44_progressiontrack_p01_q03",
+     "title": "Breakthrough 3",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "Wrap_RoseScourA",
+       "name": "Night Rose Lime",
+       "type": "AthenaItemWrap"
+      }
+     ]
+    },
+    {
+     "at": 4,
+     "quest": "quest_s44_progressiontrack_p01_q04",
+     "title": "Breakthrough 4",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 5,
+     "quest": "quest_s44_progressiontrack_p01_q05",
+     "title": "Breakthrough 5",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Backbling_RoseScour_StyleB",
+       "cosmetic": "Backpack_RoseScour",
+       "cosmeticName": null,
+       "cosmeticType": "AthenaBackpack",
+       "style": "Infinite Starbloom",
+       "tag": "Particle2",
+       "withItem": false
+      },
+      {
+       "kind": "cosmetic",
+       "id": "Backpack_RoseScour",
+       "name": null,
+       "type": "AthenaBackpack"
+      }
+     ]
+    },
+    {
+     "at": 6,
+     "quest": "quest_s44_progressiontrack_p01_q06",
+     "title": "Breakthrough 6",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Character_RoseScour_StyleC",
+       "cosmetic": "Character_RoseScour",
+       "cosmeticName": "Rebloomed Night Rose",
+       "cosmeticType": "AthenaCharacter",
+       "style": "Infinite Frostbloom",
+       "tag": "Mat3",
+       "withItem": true
+      }
+     ]
+    },
+    {
+     "at": 7,
+     "quest": "quest_s44_progressiontrack_p01_q07",
+     "title": "Breakthrough 7",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 8,
+     "quest": "quest_s44_progressiontrack_p01_q08",
+     "title": "Breakthrough 8",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "EID_Glitter",
+       "name": "Infinite Glitter",
+       "type": "AthenaDance"
+      }
+     ]
+    },
+    {
+     "at": 9,
+     "quest": "quest_s44_progressiontrack_p01_q09",
+     "title": "Breakthrough 9",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Pickaxe_RoseScour_StyleB",
+       "cosmetic": "Pickaxe_RoseScour",
+       "cosmeticName": null,
+       "cosmeticType": "AthenaPickaxe",
+       "style": "Infinite Starbloom",
+       "tag": "Particle2",
+       "withItem": false
+      },
+      {
+       "kind": "cosmetic",
+       "id": "Pickaxe_RoseScour",
+       "name": null,
+       "type": "AthenaPickaxe"
+      }
+     ]
+    },
+    {
+     "at": 10,
+     "quest": "quest_s44_progressiontrack_p01_q10",
+     "title": "Breakthrough 10",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Character_RoseScour_StyleE",
+       "cosmetic": "Character_RoseScour",
+       "cosmeticName": "Rebloomed Night Rose",
+       "cosmeticType": "AthenaCharacter",
+       "style": "Infinite Starbloom",
+       "tag": "Mat5",
+       "withItem": true
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "P02",
+   "name": "Eliminations Track",
+   "unit": "Infinites eliminated",
+   "steps": [
+    {
+     "at": 10,
+     "quest": "quest_s44_progressiontrack_p02_q01",
+     "title": "Eliminate 10 Infinites",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 20,
+     "quest": "quest_s44_progressiontrack_p02_q02",
+     "title": "Eliminate 20 Infinites",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "LoadingScreen_S44KeyArt",
+       "name": "Infinite",
+       "type": "AthenaLoadingScreen"
+      }
+     ]
+    },
+    {
+     "at": 30,
+     "quest": "quest_s44_progressiontrack_p02_q03",
+     "title": "Eliminate 30 Infinites",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 40,
+     "quest": "quest_s44_progressiontrack_p02_q04",
+     "title": "Eliminate 40 Infinites",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Character_RoseScour_StyleA",
+       "cosmetic": "Character_RoseScour",
+       "cosmeticName": "Rebloomed Night Rose",
+       "cosmeticType": "AthenaCharacter",
+       "style": "Rebloomed Night Rose",
+       "tag": "Mat1",
+       "withItem": true
+      }
+     ]
+    },
+    {
+     "at": 50,
+     "quest": "quest_s44_progressiontrack_p02_q05",
+     "title": "Eliminate 50 Infinites",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 60,
+     "quest": "quest_s44_progressiontrack_p02_q06",
+     "title": "Eliminate 60 Infinites",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "Backpack_RoseScour",
+       "name": null,
+       "type": "AthenaBackpack"
+      }
+     ]
+    },
+    {
+     "at": 70,
+     "quest": "quest_s44_progressiontrack_p02_q07",
+     "title": "Eliminate 70 Infinites",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 80,
+     "quest": "quest_s44_progressiontrack_p02_q08",
+     "title": "Eliminate 80 Infinites",
+     "rewards": [
+      {
+       "kind": "style",
+       "id": "VTID_Character_RoseScour_StyleD",
+       "cosmetic": "Character_RoseScour",
+       "cosmeticName": "Rebloomed Night Rose",
+       "cosmeticType": "AthenaCharacter",
+       "style": "Infinite Spiritbloom",
+       "tag": "Mat4",
+       "withItem": true
+      }
+     ]
+    },
+    {
+     "at": 90,
+     "quest": "quest_s44_progressiontrack_p02_q09",
+     "title": "Eliminate 90 Infinites",
+     "rewards": [
+      {
+       "kind": "item",
+       "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+       "name": "Infinite Anchor",
+       "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "at": 100,
+     "quest": "quest_s44_progressiontrack_p02_q10",
+     "title": "Eliminate 100 Infinites",
+     "rewards": [
+      {
+       "kind": "cosmetic",
+       "id": "Pickaxe_RoseScour",
+       "name": null,
+       "type": "AthenaPickaxe"
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "trackItems": {
+  "VTID_Backbling_RoseScour_StyleB": {
+   "kind": "style",
+   "id": "VTID_Backbling_RoseScour_StyleB",
+   "cosmetic": "Backpack_RoseScour",
+   "cosmeticName": null,
+   "cosmeticType": "AthenaBackpack",
+   "style": "Infinite Starbloom",
+   "tag": "Particle2",
+   "withItem": false
+  },
+  "VTID_Character_RoseScour_StyleA": {
+   "kind": "style",
+   "id": "VTID_Character_RoseScour_StyleA",
+   "cosmetic": "Character_RoseScour",
+   "cosmeticName": "Rebloomed Night Rose",
+   "cosmeticType": "AthenaCharacter",
+   "style": "Rebloomed Night Rose",
+   "tag": "Mat1",
+   "withItem": true
+  },
+  "VTID_Character_RoseScour_StyleC": {
+   "kind": "style",
+   "id": "VTID_Character_RoseScour_StyleC",
+   "cosmetic": "Character_RoseScour",
+   "cosmeticName": "Rebloomed Night Rose",
+   "cosmeticType": "AthenaCharacter",
+   "style": "Infinite Frostbloom",
+   "tag": "Mat3",
+   "withItem": true
+  },
+  "VTID_Character_RoseScour_StyleD": {
+   "kind": "style",
+   "id": "VTID_Character_RoseScour_StyleD",
+   "cosmetic": "Character_RoseScour",
+   "cosmeticName": "Rebloomed Night Rose",
+   "cosmeticType": "AthenaCharacter",
+   "style": "Infinite Spiritbloom",
+   "tag": "Mat4",
+   "withItem": true
+  },
+  "VTID_Character_RoseScour_StyleE": {
+   "kind": "style",
+   "id": "VTID_Character_RoseScour_StyleE",
+   "cosmetic": "Character_RoseScour",
+   "cosmeticName": "Rebloomed Night Rose",
+   "cosmeticType": "AthenaCharacter",
+   "style": "Infinite Starbloom",
+   "tag": "Mat5",
+   "withItem": true
+  },
+  "VTID_Pickaxe_RoseScour_StyleB": {
+   "kind": "style",
+   "id": "VTID_Pickaxe_RoseScour_StyleB",
+   "cosmetic": "Pickaxe_RoseScour",
+   "cosmeticName": null,
+   "cosmeticType": "AthenaPickaxe",
+   "style": "Infinite Starbloom",
+   "tag": "Particle2",
+   "withItem": false
+  },
+  "Backpack_RoseScour": {
+   "kind": "cosmetic",
+   "id": "Backpack_RoseScour",
+   "name": null,
+   "type": "AthenaBackpack"
+  },
+  "Character_RoseScour": {
+   "kind": "cosmetic",
+   "id": "Character_RoseScour",
+   "name": "Rebloomed Night Rose",
+   "type": "AthenaCharacter"
+  },
+  "EID_Glitter": {
+   "kind": "cosmetic",
+   "id": "EID_Glitter",
+   "name": "Infinite Glitter",
+   "type": "AthenaDance"
+  },
+  "Wrap_RoseScourA": {
+   "kind": "cosmetic",
+   "id": "Wrap_RoseScourA",
+   "name": "Night Rose Lime",
+   "type": "AthenaItemWrap"
+  },
+  "LoadingScreen_S44KeyArt": {
+   "kind": "cosmetic",
+   "id": "LoadingScreen_S44KeyArt",
+   "name": "Infinite",
+   "type": "AthenaLoadingScreen"
+  },
+  "Pickaxe_RoseScour": {
+   "kind": "cosmetic",
+   "id": "Pickaxe_RoseScour",
+   "name": null,
+   "type": "AthenaPickaxe"
+  },
+  "Spray_InfiniteBR": {
+   "kind": "cosmetic",
+   "id": "Spray_InfiniteBR",
+   "name": "Infinite Warden",
+   "type": "AthenaSpray"
+  },
+  "MagpieReward_MorningBell_RunSaverGizmo_S44": {
+   "kind": "item",
+   "id": "MagpieReward_MorningBell_RunSaverGizmo_S44",
+   "name": "Infinite Anchor",
+   "icon": "T_Icon_Weapons_Consumable_Gizmo_RunSaver_ui.png",
+   "count": 1
+  }
  },
  "press": {
   "rewards": [

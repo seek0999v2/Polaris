@@ -230,7 +230,9 @@ const mechanics = {
 const ui = strings(table(/ST_UI_BrightCalm_Gameplay/)), sw = strings(table(/StrTable_BrightCalm_InfiniteWeapons/));
 
 // ---- what Epic published (not in the game files): the Infinite Royale elimination track and the live rules as of the first week.
+const ICON_EXTRA = new Set();
 const PRESS = {
+  // the elimination track as announced: only used while the files have no reward tracks (tracks below)
   rewards: [
     { at: 10, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 20, name: 'Loading Screen', kind: 'Loading screen' }, { at: 30, name: 'Infinite Anchor', kind: 'Anchor' },
     { at: 40, name: 'Rebloomed Night Rose', kind: 'Outfit' }, { at: 50, name: 'Infinite Anchor', kind: 'Anchor' }, { at: 60, name: "Broken Demon's Chains", kind: 'Back Bling' },
@@ -248,8 +250,60 @@ const PRESS = {
   ],
 };
 
+// ---- the reward tracks on the Season tab (Infinite sub-tab): the newest season's progression-track quests
+// (tracks.json: BattlePassS<n>_ProgressionTrack quest items and bundles) and every reward they name (track-items.json:
+// cosmetics, style tokens and the cosmetics they belong to, the Anchor), both dumped by the pipeline. Epic adds and
+// changes these with updates (v44.10 added the win-streak track), so they come from the files, not from typing.
+function buildTracks() {
+  const has = (f) => fs.existsSync(path.join(dumpDir, f));
+  if (!has('tracks.json')) return null;
+  const quests = load('tracks.json'), items = has('track-items.json') ? load('track-items.json') : {};
+  const base = (pkg) => assetName(pkg).replace(/\.uasset$/, '');
+  const mainOf = (pkg, exps) => (exps || []).find(e => e.Name === base(pkg)) || (exps || []).find(e => e.Properties?.ItemName) || (exps || [])[0];
+  const defs = {};
+  for (const [pkg, exps] of Object.entries(items)) {
+    const m = mainOf(pkg, exps); if (!m) continue; const P = m.Properties || {};
+    const iconPath = (P.DataList || []).map(d => d.Icon || d.LargeIcon).find(Boolean)?.AssetPathName || P.LargePreviewImage?.AssetPathName || P.SmallPreviewImage?.AssetPathName || '';
+    defs[base(pkg).toLowerCase()] = { type: String(m.Type || '').replace(/ItemDefinition$|Definition$/, ''), name: clean(txt(P.ItemName)), cosmetic: assetName(P.cosmetic_item?.ObjectPath || '').replace(/\.\d+$/, ''), style: (P.VariantNameTag?.TagName || '').split('.').pop(), grantsItem: !!P.bGrantBaseItem, icon: assetName(iconPath) };
+  }
+  const reward = (r) => {
+    const id = assetName(r.path), d = defs[id.toLowerCase()] || {};
+    if (r.kind === 'style') { const c = defs[(d.cosmetic || '').toLowerCase()] || {}; return { kind: 'style', id, cosmetic: d.cosmetic || null, cosmeticName: c.name || null, cosmeticType: c.type || null, style: d.name || null, tag: d.style || null, withItem: !!d.grantsItem }; }
+    if (r.kind === 'cosmetic') return { kind: 'cosmetic', id, name: d.name || null, type: d.type || null };
+    return { kind: 'item', id, name: d.name || null, icon: d.icon ? d.icon + '.png' : null, count: r.count || 1 };
+  };
+  const pages = {};
+  for (const [pkg, exps] of Object.entries(quests)) {
+    const page = (/\/(?:QuestItems\/|QuestBundles\/QuestBundle_\w+?_)(P\d+)\b/.exec(pkg) || [])[1]; if (!page) continue;
+    const t = (pages[page] ||= { id: page, name: null, unit: null, quests: [] });
+    if (/\/QuestBundles\//.test(pkg)) { const m = mainOf(pkg, exps); t.name = clean(txt(m?.Properties?.DisplayName || m?.Properties?.ItemName)) || t.name; continue; }
+    const q = (exps || []).find(e => /^FortQuestItemDefinition/.test(e.Type))?.Properties; if (!q) continue;
+    const o = (q.Objectives || [])[0] || {};
+    const won = (o.ObjectiveFilters || []).some(f => /BrightCalm\.Won/.test(f.GameplayEventTag?.TagName || ''));
+    const rs = [];
+    for (const g of ((exps || []).find(e => /Rewards$/.test(e.Type))?.Properties?.QuestRewardsArray || [])) {
+      for (const x of g.Rewards || []) rs.push({ kind: 'item', path: x.ItemDefinition?.AssetPathName, count: x.ItemCount });
+      for (const x of g.CosmeticRewards || []) rs.push({ kind: 'cosmetic', path: x.CosmeticDefinition?.AssetPathName });
+      for (const x of g.VariantTokenRewards || []) rs.push({ kind: 'style', path: x.VariantTokenDefinition?.AssetPathName });
+    }
+    t.unit = won ? 'wins in a row as an Infinite' : 'Infinites eliminated';
+    t.quests.push({ at: Number(o.Count) || 0, quest: base(pkg).toLowerCase(), title: clean(txt(q.ItemName)), rewards: rs.filter(r => r.path).map(reward) });
+  }
+  const tracks = Object.values(pages).filter(t => t.quests.length).map(t => ({ id: t.id, name: (t.name || '').replace(/^Infinite BR /, '') || (t.unit === 'Infinites eliminated' ? 'Eliminations Track' : 'Winstreak Track'), unit: t.unit, steps: t.quests.sort((a, b) => a.at - b.at) }));
+  // the win streak first, as the Season tab shows it
+  tracks.sort((a, b) => (a.unit === 'Infinites eliminated') - (b.unit === 'Infinites eliminated') || a.id.localeCompare(b.id));
+  // every reward item read, as the page shows it: hotfixes (server hotfix.ts) can move rewards between steps
+  const kindOf = (id) => /^VTID_/i.test(id) ? 'style' : /^(Athena|Cosmetic)/.test(defs[id.toLowerCase()]?.type || '') ? 'cosmetic' : 'item';
+  trackItems = {};
+  for (const pkg of Object.keys(items)) { const id = base(pkg); trackItems[id] = reward({ kind: kindOf(id), path: id }); }
+  return tracks.length ? tracks : null;
+}
+let trackItems = null;
+const tracks = buildTracks();
+for (const t of tracks || []) for (const s of t.steps) for (const r of s.rewards) if (r.kind === 'item' && r.icon) ICON_EXTRA.add(r.icon.replace(/\.png$/, ''));
+
 const out = {
-  build, extracted: new Date().toISOString().slice(0, 10), source: 'Fortnite game files (plugin BrightCalm) read with CUE4Parse; Epic press for the rewards track and rules',
+  build, extracted: new Date().toISOString().slice(0, 10), source: 'Fortnite game files (plugins BrightCalm and BattlePass*_ProgressionTrack) read with CUE4Parse; Epic press for the rules',
   season: { name: 'Chapter 8 Season 1: Fortnite Infinite', codename: 'BrightCalm', started: '2026-11-29' },
   counts: { levels: levels.length, weapons: weapons.length, sprites: levels.reduce((a, l) => a + l.sprites.length, 0), towers: towers.length, temples: temples.length, lockedChests: lockedChests.length, infinitePois: infinitePois.length },
   levels, weapons, perLevel,
@@ -257,17 +311,20 @@ const out = {
   places: { frame: markers.frame, towers, temples, lockedChests, infinitePois },
   mechanics,
   strings: { anchor: txt(ui.RunSaverMatchStartNotification), saved: txt(ui.RunSaverEliminationSaved), invasion: txt(ui.EntranceHeaderInvasion), showdown: txt(ui.EntranceHeaderShowdown), locked: txt(sw.NotYetWorthy) },
+  tracks,
+  trackItems,
   press: PRESS,
 };
 
 fs.mkdirSync(path.join(OUT, 'icons'), { recursive: true });
 if (iconDir) {
-  const want = new Set([...Object.values(ICON), 'T_UI_Icon_BrightCalm', 'T_UI_Icon_BrightCalm_Weapons', 'T_UI_Icon_BrightCalm_Tower', 'T_UI_Icon_Tower', 'T_UI_Icon_Sprite', 'T_UI_BrightCalm_RunSaverGizmo']);
+  const want = new Set([...Object.values(ICON), ...ICON_EXTRA, 'T_UI_Icon_BrightCalm', 'T_UI_Icon_BrightCalm_Weapons', 'T_UI_Icon_BrightCalm_Tower', 'T_UI_Icon_Tower', 'T_UI_Icon_Sprite', 'T_UI_BrightCalm_RunSaverGizmo']);
   for (const f of fs.readdirSync(iconDir)) { const n = f.replace(/\.png$/, ''); if (want.has(n)) fs.copyFileSync(path.join(iconDir, f), path.join(OUT, 'icons', f)); }
 }
 const missingIcons = [];
 for (const w of weapons) if (w.icon && !fs.existsSync(path.join(OUT, 'icons', w.icon))) { console.warn('icon missing: ' + w.icon); missingIcons.push(w.icon.replace(/\.png$/, '')); w.icon = null; }
+for (const t of tracks || []) for (const s of t.steps) for (const r of s.rewards) if (r.icon && !fs.existsSync(path.join(OUT, 'icons', r.icon))) { if (!missingIcons.includes(r.icon.replace(/\.png$/, ''))) missingIcons.push(r.icon.replace(/\.png$/, '')); r.icon = null; }
 // the pipeline exports these from the game and runs the builder again
 if (process.env.INFINITE_ICONS_NEEDED) fs.writeFileSync(process.env.INFINITE_ICONS_NEEDED, missingIcons.join('\n'));
 fs.writeFileSync(path.join(OUT, 'infinite.json'), JSON.stringify(out, null, 1));
-console.log(`infinite.json: ${levels.length} levels, ${weapons.length} weapons, ${towers.length} towers, ${temples.length} temples, ${lockedChests.length} locked chests, ${infinitePois.length} Infinite POIs, build ${build}`);
+console.log(`infinite.json: ${(tracks || []).map(t => `${t.name} (${t.steps.length})`).join(', ') || 'no reward tracks'}, ${levels.length} levels, ${weapons.length} weapons, ${towers.length} towers, ${temples.length} temples, ${lockedChests.length} locked chests, ${infinitePois.length} Infinite POIs, build ${build}`);

@@ -18,6 +18,7 @@ const GROUPS = [
     ['shop.wishlist', 'Wishlisted items', 'The moment something on your wishlist is in the shop.'],
     ['shop.returns', 'Long-lost returns', 'An item comes back after a long time away.', 'returnDays'],
     ['shop.daily', 'Every shop reset', 'A one-line summary each day at 00:00 UTC.'],
+    ['shop.upcoming', 'Coming to the shop', 'A new section shows up on Epic\'s shop page before it goes on sale.'],
   ] },
   { key: 'sprites', title: 'Sprites', icon: 'sprite', rows: [
     ['sprites.drops', 'Sprite drops', 'When a drop goes live at 14:00 UTC.', 'lead'],

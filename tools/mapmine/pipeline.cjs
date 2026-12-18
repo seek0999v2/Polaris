@@ -369,6 +369,27 @@ async function runInner(o, IAS_HOST) {
           if (statPaths.length) await mm('json', statPaths, { stdoutTo: W('dump', 'stats-extra.json'), label: 'json' });
         }
       } catch (e) { if (e.message === 'CANCELLED') throw e; log('extra stat tables: ' + e.message); }
+      // the reward tracks (Season tab, Infinite): the newest season's progression-track quests and bundles, then every
+      // reward they name and, for style tokens, the cosmetic the style belongs to (best effort: Infinite stays ok without)
+      try {
+        for (const f of ['tracks.json', 'track-items.json']) await fsp.rm(W('dump', f), { force: true });
+        const tp = (await mm('find', ['/BattlePassS\\d+_ProgressionTrack/Content/Items/(QuestItems|QuestBundles)/.*\\.uasset$'], { label: 'find' })).split('\n').map(x => x.trim()).filter(p => p && !/\/L10N\//.test(p));
+        const season = Math.max(0, ...tp.map(p => +(/BattlePassS(\d+)_/.exec(p) || [])[1] || 0));
+        const mine = tp.filter(p => p.includes(`/BattlePassS${season}_ProgressionTrack/`));
+        if (mine.length) {
+          await mm('json', mine, { stdoutTo: W('dump', 'tracks.json'), label: 'json' });
+          const named = (text, re) => [...String(text).matchAll(re)].map(m => m[1].split('/').pop().split('.')[0]);
+          const first = named(await fsp.readFile(W('dump', 'tracks.json'), 'utf8'), /"(?:ItemDefinition|CosmeticDefinition|VariantTokenDefinition)":\s*\{\s*"AssetPathName":\s*"([^"]+)"/g);
+          const findPaths = async (names) => names.length ? (await mm('find', [`/(${[...new Set(names)].map(esc).join('|')})\\.uasset$`], { label: 'find' })).split('\n').map(x => x.trim()).filter(p => p && !/\/L10N\//.test(p)) : [];
+          let paths = await findPaths(first);
+          if (paths.length) {
+            await mm('json', paths, { stdoutTo: W('dump', 'track-items.json'), label: 'json' });
+            const owners = named(await fsp.readFile(W('dump', 'track-items.json'), 'utf8'), /"cosmetic_item":\s*\{\s*"ObjectName":\s*"[^"]*",\s*"ObjectPath":\s*"([^"]+)"/g).filter(n => !first.includes(n));
+            if (owners.length) { paths = [...paths, ...await findPaths(owners)]; await mm('json', paths, { stdoutTo: W('dump', 'track-items.json'), label: 'json' }); }
+          }
+          log(`reward tracks: season ${season}, ${mine.length} quests and bundles, ${paths.length} rewards`);
+        }
+      } catch (e) { if (e.message === 'CANCELLED') throw e; log('reward tracks skipped: ' + e.message); }
       progress({ step: 'infinite', pct: 78, text: 'Building the Infinite dataset' });
       await copyDir(B('infinite', 'icons'), W('icons', 'infinite'), f => f.endsWith('.png'));
       await fsp.mkdir(O('infinite'), { recursive: true });

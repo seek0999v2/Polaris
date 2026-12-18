@@ -24,6 +24,7 @@ contextBridge.exposeInMainWorld('fc', {
   mapMarkers: () => ipcRenderer.invoke('map:markers'),
   spritesData: () => ipcRenderer.invoke('sprites:data'),
   infiniteData: () => ipcRenderer.invoke('infinite:data'),
+  infiniteMe: () => ipcRenderer.invoke('infinite:me'),
   updatesData: () => ipcRenderer.invoke('updates:data'),
   openUserData: () => ipcRenderer.invoke('app:openUserData'),
   deleteUserData: () => ipcRenderer.invoke('app:deleteUserData'),

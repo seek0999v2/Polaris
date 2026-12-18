@@ -3,7 +3,7 @@
 // highlights, a section bar that follows the page, sorting, and each item's shop history (lib/detail.js).
 import { shopNow } from '../lib/api.js';
 import { esc, toast, openModal } from '../app.js';
-import { shopIsNew, offersOf, groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, packRows, shopHighlights } from '../lib/shop.js';
+import { shopIsNew, offersOf, groupShop, tileSpan, entryImage, entryName, entryBadges, entryLastSeen, nextRotation, fmtCountdown, shopSummary, allItems, balanceRows, shopLines, rowFit, shopHighlights } from '../lib/shop.js';
 import { navigate, setShare } from '../app.js';
 import { tileFx, lookOf, colorsOf } from '../lib/tilefx.js';
 import { looksOffline } from '../lib/llama.js';
@@ -12,6 +12,7 @@ import { entryGradient, vbucks, vb, setVbuckIcon, bindWishlistButtons, fmtShopDa
 import { wishlist } from '../lib/wishlist.js';
 import { lockerIds, ownsId } from '../lib/locker.js';
 import { showCosmetic, historyCard } from '../lib/detail.js';
+import { upcoming, upcomingRail, tickRail } from '../lib/upcoming.js';
 
 const DAY = 86400000;
 const hex = (v, a = 1) => { const s = String(v || '').slice(0, 6); if (!/^[0-9a-f]{6}$/i.test(s)) return null; const n = parseInt(s, 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
@@ -81,6 +82,7 @@ export async function renderShop(root) {
       <div class="sx-clock"><span class="sx-clock-l">Resets in</span><b id="cd">–</b><span class="sx-day"><i id="cd-bar"></i></span><small id="cd-at"></small></div>
     </section>
     <div class="sx-his">${highlights}</div>
+    <div id="sx-soon"></div>
     <div class="sx-filters">${FILTERS.map(([k, l]) => { const n = ['all', 'new', 'wl', 'back', 'last', 'sale'].includes(k) ? countFor(k) : null; return (n === 0 && k !== 'all') ? '' : `<button class="sx-f${k === filter ? ' on' : ''}" data-f="${k}">${l}${n != null ? `<em>${n}</em>` : ''}</button>`; }).join('')}</div>
     <div class="sx-bar" id="sx-bar">
       <div class="sx-nav" id="sx-nav"></div>
@@ -98,12 +100,15 @@ export async function renderShop(root) {
   let waitCleanup = null;
   const tick = () => {
     const left = nextRotation() - Date.now();
-    if (left > 0) { cd.textContent = fmtCountdown(left); cd.classList.toggle('soon', left < 3600 * 1000); bar.style.transform = `scaleX(${1 - left / DAY})`; }
+    if (left > 0) { cd.textContent = fmtCountdown(left); for (const f of root.querySelectorAll('.sx-fill-cd')) f.textContent = fmtCountdown(left); cd.classList.toggle('soon', left < 3600 * 1000); bar.style.transform = `scaleX(${1 - left / DAY})`; }
     else { clearInterval(timer); waitCleanup = renderWaiting(root, shop); } // the new shop takes a moment to appear on Epic's side; main polls and reloads this page when it lands
   };
   const timer = setInterval(tick, 1000); tick();
 
   setShare(() => openShareShop());
+
+  // ---- early shop: sections on Epic's shop page that aren't on sale yet (lib/upcoming.js)
+  upcoming().then((d) => { const el = root.querySelector('#sx-soon'); if (!el || !el.isConnected) return; el.innerHTML = upcomingRail(d); if (el.innerHTML) { tickRail(el); if (location.hash.endsWith('#soon')) el.scrollIntoView({ block: 'start' }); } }).catch(() => {});
 
   // ---- sections, tiles
   const open = new Set(); // sections opened past their first rows
@@ -123,19 +128,34 @@ export async function renderShop(root) {
     }
     if (!groups.length) { box.innerHTML = `<div class="sx-none"><b>Nothing matches</b><span>${q ? `No offer called “${esc(q)}” today.` : 'Nothing in today’s shop fits this filter.'}</span></div>`; nav.innerHTML = ''; return; }
     let idx = 0;
-    box.innerHTML = groups.map((g) => {
+    // every row fills the width: rows are broken evenly and stretched (lib/shop.js balanceRows), small sections share a
+    // line, and what stretching can't fill is a Polaris tile, never a hole
+    const secs = groups.map((g) => {
       const tracks = g.tracks || g.entries.every(e => e.tracks && !(e.brItems || []).length);
       const units = tracks ? perRow + 1 : perRow;
       // long sections show their first rows; the rest is one click away
-      const rows = packRows(g.entries, units), keep = tracks ? 2 : 3;
-      const folded = rows.length > keep + 1 && !open.has(g.id) && !q;
-      const shown = folded ? rows.slice(0, keep).flatMap(r => r.items) : g.entries;
+      const all = balanceRows(g.entries, units, tracks ? () => 1 : undefined), keep = tracks ? 2 : 3;
+      const folded = all.length > keep + 1 && !open.has(g.id) && !q;
+      return { g, tracks, units, rows: folded ? all.slice(0, keep) : all, folded };
+    });
+    const section = (s, fit, grow) => {
+      const { g, tracks, units, rows, folded } = s;
+      const shown = rows.reduce((a, r) => a + r.items.length, 0);
       const fresh = g.entries.filter(e => badgeOf.get(e.offerId).includes('NEW')).length;
-      return `<section class="sx-sec${tracks ? ' tracks' : ''}" id="sec-${esc(g.id)}" data-sec="${esc(g.id)}" style="--n:${units}">
+      const body = rows.map((r) => {
+        const f = fit || rowFit(r.used, units);
+        return `<div class="sx-row">${r.items.map(e => tile(e, idx++, tracks, f.scale)).join('')}${f.filler ? filler(f.filler / f.scale) : ''}</div>`;
+      }).join('');
+      return `<section class="sx-sec${tracks ? ' tracks' : ''}" id="sec-${esc(g.id)}" data-sec="${esc(g.id)}" style="--n:${units}${grow ? `;flex-grow:${grow.toFixed(3)}` : ''}">
         <header class="sx-sec-h"><h2>${esc(g.name)}</h2><span class="sx-sec-n">${plural(g.entries.length, 'offer')}${fresh ? ` · <b>${fresh} new</b>` : ''}</span></header>
-        <div class="sx-grid">${shown.map(e => tile(e, idx++, tracks)).join('')}</div>
-        ${folded ? `<button class="sx-more" data-more="${esc(g.id)}">Show all ${g.entries.length}<span>${g.entries.length - shown.length} more</span></button>` : ''}
+        <div class="sx-grid">${body}</div>
+        ${folded ? `<button class="sx-more" data-more="${esc(g.id)}">Show all ${g.entries.length}<span>${g.entries.length - shown} more</span></button>` : ''}
       </section>`;
+    };
+    box.innerHTML = shopLines(secs, perRow).map((l) => {
+      if (l.sections.length === 1) return section(secs[l.sections[0]], l.single ? l : null);
+      // sections side by side: each as wide as its tiles, the last one carrying the Polaris tile if there is one
+      return `<div class="sx-line">${l.sections.map((i, k) => section(secs[i], { scale: l.scale, filler: k === l.sections.length - 1 ? l.filler : 0 }, secs[i].rows[0].used * l.scale + (k === l.sections.length - 1 ? l.filler : 0))).join('')}</div>`;
     }).join('');
     nav.innerHTML = groups.length > 1 ? groups.map(g => `<button data-to="${esc(g.id)}">${esc(g.name)}</button>`).join('') : '';
     box.querySelectorAll('[data-more]').forEach(b => b.onclick = () => { open.add(b.dataset.more); draw(); });
@@ -189,9 +209,10 @@ export async function renderShop(root) {
   // Epic's pictures are square (a few are a little wider); a wide tile (2-4 slots) is far wider than that. Cropping one
   // picture to fill it zooms into a strip of it, so a wide tile shows its pictures whole, side by side (bundles have one
   // per item), standing on the tile's own background, like the game does.
-  function art(e, img, w, tracks) {
+  function art(e, img, w, tracks, scale = 1) {
     if (!img) return '';
-    if (tracks || w === 1) return `<img class="sx-art" loading="lazy" decoding="async" src="${esc(img)}" alt="">`;
+    // a single picture stretched well past square shows whole, like a wide tile, instead of zoomed into a strip
+    if (tracks || (w === 1 && scale < 1.3)) return `<img class="sx-art" loading="lazy" decoding="async" src="${esc(img)}" alt="">`;
     const renders = [...new Set((e.newDisplayAsset?.renderImages || []).map((r) => r.image).filter(Boolean))].slice(0, w);
     const pics = renders.length ? renders : [img];
     return `<span class="sx-arts n${pics.length}">${pics.map((u) => `<img loading="lazy" decoding="async" src="${esc(u)}" alt="">`).join('')}</span>`;
@@ -201,19 +222,30 @@ export async function renderShop(root) {
   const fxOf = (first, tracks) => lookOf(first, tracks);
   // the tile's three gradient colours as numbers, for the shader; the same colours tileBg draws
   const tileRGB = (e, first) => colorsOf(e, rarityStops(first || {}));
-  function tile(e, i, tracks) {
+  // some pictures are made for a wide tile, background and all (cars and their parts come 1024 x 800; the rest are
+  // square): those fill the tile, alone, instead of
+  // sitting as a dark box in the middle of it
+  box.addEventListener('load', (ev) => {
+    const im = ev.target; if (im.tagName !== 'IMG' || !im.parentElement?.classList.contains('sx-arts')) return;
+    if (im.naturalWidth > im.naturalHeight * 1.2 && !im.parentElement.classList.contains('cover')) { im.parentElement.classList.add('cover'); im.classList.add('lead'); }
+  }, true);
+  // what fills a row stretching can't: Polaris's own tile, the time to the next shop and what the wishlist does
+  const STAR = '<svg viewBox="0 0 512 512" aria-hidden="true"><path fill="currentColor" d="M256 20 L292 220 L492 256 L292 292 L256 492 L220 292 L20 256 L220 220 Z"/></svg>';
+  const filler = (g) => `<aside class="sx-fill" style="--g:${g.toFixed(3)}" aria-label="Polaris">${STAR}<span class="sx-fill-l">Next shop in</span><b class="sx-fill-cd">${esc(fmtCountdown(Math.max(0, nextRotation() - Date.now())))}</b><small>Star anything on your wishlist and Polaris tells you the day it's back.</small></aside>`;
+  function tile(e, i, tracks, scale = 1) {
     const first = e.brItems?.[0];
     const badges = badgeOf.get(e.offerId);
     const owned = locker.size && ownedEntry(e);
     const price = e.finalPrice < 0 || e.finalPrice === 0 ? 'Free' : e.regularPrice > e.finalPrice ? `<s>${e.regularPrice.toLocaleString()}</s>${vbucks(e.finalPrice)}` : vbucks(e.finalPrice);
     const img = entryImage(e);
     const w = tracks ? 1 : Math.min(tileSpan(e), perRow);
+    const g = w * scale;   // its share of the row once the row is stretched to the full width
     const items = allItems(e).length;
     const sub = e.tracks?.[0]?.artist || (items > 1 ? `${items} items` : first?.type?.displayValue || '');
     const tint = hex(e.colors?.textBackgroundColor, 0.92) || 'rgba(10,12,24,.9)';
     const [fx, tier] = fxOf(first, tracks);
-    return `<article class="sx-tile w${w}${owned ? ' owned' : ''}" data-offer="${esc(e.offerId)}" data-fx="${fx}" data-tier="${tier}" data-c="${tileRGB(e, first)}" tabindex="0" style="--w:${w};--i:${Math.min(i, 30)};--rc:${first ? rarityColor(first) : '#5b6b9a'};--tint:${tint};background:${tileBg(e)}" aria-label="${esc(entryName(e))}">
-      ${art(e, img, w, tracks)}
+    return `<article class="sx-tile w${w}${owned ? ' owned' : ''}" data-offer="${esc(e.offerId)}" data-fx="${fx}" data-tier="${tier}" data-c="${tileRGB(e, first)}" tabindex="0" style="--w:${w};--g:${g.toFixed(3)};--i:${Math.min(i, 30)};--rc:${first ? rarityColor(first) : '#5b6b9a'};--tint:${tint};background:${tileBg(e)}" aria-label="${esc(entryName(e))}">
+      ${art(e, img, w, tracks, scale)}
       <span class="sx-shine" aria-hidden="true"></span>
       <div class="sx-tags">${tag(badges.filter(b => b !== 'LAST DAY'))}${tracks ? '' : leaves(e, badges)}${owned ? '<span class="sx-tag owned">✓ Owned</span>' : ''}</div>
       ${first ? `<button class="wl-btn sx-wl ${wished.has(first.id) ? 'on' : ''}" data-wl="${esc(first.id)}" title="Wishlist">★</button>` : ''}

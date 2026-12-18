@@ -29,8 +29,9 @@ rm(APP);
 const SKIP = new Set(['index.html', 'setup.html', 'setup.js', 'setup.css', 'share.html', 'share.js', 'share.css']);
 copyDir(SRC, APP, (a) => !(path.dirname(a) === SRC && SKIP.has(path.basename(a))));
 // images in the pages point at ../../data/ (the repo's data folder, seen from src/renderer); on the site it sits next to the page
-for (const dir of ['pages', 'lib']) for (const f of fs.readdirSync(path.join(APP, dir))) {
-  const p = path.join(APP, dir, f); const s = fs.readFileSync(p, 'utf8');
+for (const dir of ['pages', 'lib']) for (const e of fs.readdirSync(path.join(APP, dir), { withFileTypes: true })) {
+  if (!e.isFile()) continue;   // lib/shaders: generated, no paths in them
+  const p = path.join(APP, dir, e.name); const s = fs.readFileSync(p, 'utf8');
   if (s.includes('../../data/')) fs.writeFileSync(p, s.split('../../data/').join('data/'));
 }
 patch(path.join(APP, 'app.js'), [

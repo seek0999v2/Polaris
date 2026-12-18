@@ -40,7 +40,7 @@ test('generic tokens are ignored and unknown chains are reported, not guessed', 
 test('epic module builds without a keychain and reports disconnected', () => {
   const create = require('../src/main/epic.cjs');
   const e = create({ app: { getVersion: () => '0.3.0', getPath: () => 'C:/nonexistent/polaris-test' }, get: () => null, set: () => {}, send: () => {}, notify: () => {}, safeStorage: null, openExternal: () => {}, loadSprites: async () => dataset });
-  assert.deepEqual(e.state(), { connected: false, account: null, login: null, syncing: false, encrypted: false });
+  assert.deepEqual(e.state(), { connected: false, account: null, login: null, syncing: false, encrypted: false, syncError: null });
 });
 
 test('numbered mastery steps resolve through the dataset table when it has one', () => {

@@ -1,5 +1,9 @@
 import { esc, openModal, closeModal, navigate, setShare } from '../app.js';
 import { openShare } from '../lib/share.js';
+import { loadCosmetics } from '../lib/api.js';
+import { showCosmetic } from '../lib/detail.js';
+import { startInfiniteBg } from '../lib/infinite-bg.js';
+import { startInfiniteIntro } from '../lib/infinite-intro.js';
 
 // Infinite: Chapter 8 Season 1's invasion system, read from the game files (data/infinite/infinite.json, built by
 // tools/mapmine/build-infinite.cjs). One question per block: pick the invader's level, see what it brings and where it drops.
@@ -13,6 +17,37 @@ const short = (name) => name.replace(/^Infinite /, '');
 let cache = null;
 async function loadData() { if (!cache) { cache = await window.fc.infiniteData(); ICONS = cache?.iconBase || '../../data/infinite/icons/'; SPRITE_ICONS = cache?.spriteIconBase || '../../data/sprites/icons/'; } return cache; }
 window.fc.onDataChanged?.((k) => { if (k.includes('infinite') || k.includes('sprites')) cache = null; });
+// ---- the stage at the top, after the game's Infinite Royale screens: blue energy from the left, red from the right, the
+// glowing infinity mark, the player's Infinite level and personal best, and the three ways the mode works
+// the art is the game's own (Infinite Royale's waiting screen, its universe and island, the Infinite mark and comet
+// icon, read from the game files and saved small in data/infinite/ui); still images only, so the page stays light
+const UI = '../../data/infinite/ui/';
+const SKULL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2C6.9 2 3 5.6 3 10.3c0 2.8 1.4 5.1 3.6 6.5V20c0 .9.7 1.6 1.6 1.6h1V19h1.6v2.6h1.6V19h1.6v2.6h1c.9 0 1.6-.7 1.6-1.6v-3.2c2.2-1.4 3.6-3.7 3.6-6.5C21 5.6 17.1 2 12 2zM8.4 14a2.2 2.2 0 1 1 0-4.4 2.2 2.2 0 0 1 0 4.4zm7.2 0a2.2 2.2 0 1 1 0-4.4 2.2 2.2 0 0 1 0 4.4z"/></svg>';
+const RULES = [
+  ['win', `<img src="${UI}mark.webp" alt="">`, 'Become an', 'Infinite', 'Win a Battle Royale match and you <b>become an Infinite</b>, starting a run. Every win after that <b>raises your Infinite level</b>; get eliminated and the run is over.'],
+  ['elim', SKULL, 'Eliminate', 'Infinites', '<b>Take down an Infinite</b> to work through the eliminations track: cosmetics and Infinite Anchors. <b>No run of your own needed.</b>'],
+  ['inv', `<img src="${UI}comet.webp" alt="">`, 'Infinite', 'Invasions', 'The <b>highest Infinite level</b> in a lobby sets its <b>invasion level</b>. The higher it climbs, the more Infinite loot and map changes everyone gets.'],
+];
+const STAGE = `<section class="ixs">
+  <div class="ixs-top">
+    <div class="ixs-logo" id="ixs-logo" title="Play the invasion again"></div>
+    <div class="ixs-me" id="ixs-me"></div>
+  </div>
+  <div class="ixs-rules">${RULES.map(([k, icon, a, b, text]) => `<div class="ixs-rule ${k}"><div class="ixs-tag"><i class="ixs-ico">${icon}</i><span>${a}</span><b>${b}</b></div><p>${text}</p></div>`).join('')}</div>
+  <p class="ixs-note">Leave for the lobby after a match and your run is saved: you can take a break and pick it up later.</p>
+</section>`;
+// the player's level and best in the stage (Fortnite's own log on this PC, infinite-log.cjs; not on the website)
+async function drawMe(root) {
+  const el = root?.querySelector('#ixs-me'); if (!el) return;
+  // the website can't see this PC's Fortnite: it says where the numbers are instead
+  if (!window.fc.infiniteMe) { el.innerHTML = '<span class="ixs-web"><b>Your Infinite level</b> and personal best show here in the Polaris app, live as you play.</span>'; return; }
+  const me = await (window.fc.infiniteMe?.() ?? Promise.resolve(null)).catch(() => null);
+  el.innerHTML = me ? `<span class="ixs-lv"><small>Infinite level</small><b>${me.level}</b></span><span class="ixs-pb"><small>Personal best</small><b>${me.best}</b></span><em class="ixs-when">as Fortnite last saw it on this PC, ${esc(new Date(me.at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</em>` : '';
+}
+
+// a win, a lost run or a fresh account sync: the reward section redraws in place while the page is open
+let tracksHost = null, tracksData = null;
+window.fc.onDataChanged?.((k) => { if (!(k.includes('infinite-me') || k.includes('epic')) || !tracksHost?.isConnected) return; drawTracks(tracksHost, tracksData).catch(() => {}); drawMe(tracksHost.closest('.ixp')); });
 
 export async function renderInfinite(root) {
   const data = await loadData();
@@ -25,49 +60,49 @@ export async function renderInfinite(root) {
   const trackRadius = (lv) => { const keys = Object.keys(data.mechanics.tracking.radiusByLevel).map(Number).filter(k => k <= lv).sort((a, b) => b - a); return data.mechanics.tracking.radiusByLevel[keys[0] ?? 0]; };
   const m = data.mechanics, buildNo = (data.build || '').replace(/^\+\+Fortnite\+Release-/, '').replace(/-CL-.*/, '');
 
-  root.innerHTML = `
+  root.innerHTML = `<div class="ixp" style="--stage:url(${UI}stage.webp);--space:url(${UI}space.webp);--island:url(${UI}island.webp);--mark:url(${UI}mark.webp)">
+    ${STAGE}
+    <div id="ix-tracks">${data.tracks?.length ? '' : `<h2>Infinite Royale rewards</h2><div class="ix-track"><i class="ix-track-line"></i>${data.press.rewards.map((r, i) => `<div class="ix-rw ${r.kind === 'Anchor' ? 'anchor' : 'big'}" style="--x:${((i + 0.5) / data.press.rewards.length) * 100}%"><span class="ix-rw-dot">${r.kind === 'Anchor' ? '∞' : '★'}</span><b>${r.at}</b><em>${esc(r.name)}</em><small>${esc(r.kind)}</small></div>`).join('')}</div>`}</div>
+    <h2>Invasion levels <span class="count">what each Infinite level brings to the lobby</span></h2>
     <section class="ix-hero" id="ix-hero">
       <div class="ix-plate"><svg class="ix-inf" viewBox="0 0 100 50" aria-hidden="true"><path d="M50 25C40 9 18 9 18 25s22 16 32 0 32-16 32 0-22 16-32 0z"/></svg><b id="ix-num"></b><span>Level</span></div>
       <div class="ix-info" id="ix-info"></div>
       <div class="ix-loot" id="ix-loot"></div>
     </section>
     <div class="inf-ladder" id="inf-ladder" role="tablist" aria-label="Infinite level"></div>
-    <div class="inf-hero" id="inf-hero"></div>
     <h2 id="inf-odds-h">Where to find them</h2>
     <p class="inf-odds-sub" id="inf-odds-sub"></p>
     <div class="inf-odds" id="inf-odds"></div>
     <h2>How an Infinite grows</h2>
     <p class="inf-odds-sub">Every level up to 10, with the one you picked lit up.</p>
     <div class="ix-charts" id="ix-charts"></div>
-    <h2>Every Infinite weapon <span class="count">${data.weapons.length}</span></h2>
-    <div class="inf-weapons" id="inf-weapons"></div>
     <h2>The island</h2>
     <div class="inf-map-wrap"><div class="inf-map-frame"><canvas class="inf-map" id="inf-map" width="1120" height="1120"></canvas><button class="inf-map-open" id="inf-map-open" title="Open the full map with the Infinite layers">Open in Map</button></div><div class="inf-places" id="inf-places"></div></div>
-    <h2>How it works</h2>
+    <h2>In numbers</h2>
     <div class="inf-facts" id="inf-facts"></div>
-    <h2>Infinite Royale rewards <span class="count">${esc(data.press.rewardsUnit)}</span></h2>
-    <div class="ix-track"><i class="ix-track-line"></i>${data.press.rewards.map((r, i) => `<div class="ix-rw ${r.kind === 'Anchor' ? 'anchor' : 'big'}" style="--x:${((i + 0.5) / data.press.rewards.length) * 100}%"><span class="ix-rw-dot">${r.kind === 'Anchor' ? '∞' : '★'}</span><b>${r.at}</b><em>${esc(r.name)}</em><small>${esc(r.kind)}</small></div>`).join('')}</div>
-    <p class="sp-foot">Read from the Fortnite ${esc(buildNo)} game files. Odds are the share of one loot roll.</p>`;
+    <p class="sp-foot">Read from the Fortnite ${esc(buildNo)} game files. Odds are the share of one loot roll.</p></div>`;
 
+  tracksHost = root.querySelector('#ix-tracks'); tracksData = data; drawMe(root);
+  // the game's animated Infinite background behind the stage (lib/infinite-bg.js); it stops by itself when the page goes
+  startInfiniteBg(root.querySelector('.ixs'), UI);
+  // and the game's invasion entrance: the painterly infinity drops in and draws itself, then INVASION / INFINITE (lib/infinite-intro.js)
+  startInfiniteIntro(root.querySelector('#ixs-logo'), UI);
+  if (data.tracks?.length) drawTracks(tracksHost, data).catch((e) => console.error('reward tracks', e));
   const ladder = root.querySelector('#inf-ladder');
-  ladder.innerHTML = data.levels.map(l => `<button class="inf-lv" role="tab" data-lv="${l.level}" title="Level ${l.level}: ${esc(l.weaponsText)}"><b>${l.level}</b><span>${l.weapons.map(id => W.get(id)).filter(Boolean).map(w => w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : '').join('')}${l.sprites.map(s => s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="">` : '').join('')}</span></button>`).join('');
+  // the levels on a rail, as the reward tracks are drawn: what each one adds above its number
+  ladder.innerHTML = '<i class="ixl-rail" aria-hidden="true"><i></i></i>' + data.levels.map(l => `<button class="inf-lv" role="tab" data-lv="${l.level}" title="Level ${l.level}: ${esc(l.weaponsText)}"><b>${l.level}</b><span>${l.weapons.map(id => W.get(id)).filter(Boolean).map(w => w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : '').join('')}${l.sprites.map(s => s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="">` : '').join('')}</span></button>`).join('');
   ladder.querySelectorAll('.inf-lv').forEach(b => b.onclick = () => { level = Number(b.dataset.lv); window.fc.store.set('infiniteLevel', level); draw(); });
 
-  const weaponCard = (w) => `<button class="inf-w" data-w="${esc(w.id)}">
-      <span class="inf-w-art">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="" loading="lazy">` : `<i>${esc(w.class)}</i>`}</span>
-      <span class="inf-w-body"><b>${esc(short(w.name))}</b><small>${esc(w.class)}</small><em>${esc(w.perk)}</em></span></button>`;
-  const spriteCard = (s) => `<div class="inf-w inf-s" style="--rc:${RARITY[s.rarity] || '#9aa3c7'}"><span class="inf-w-art">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="" loading="lazy">` : ''}</span><span class="inf-w-body"><b>${esc(s.name)}</b><small><i class="inf-rar">${esc(s.rarity)}</i> Infinite variant, drops in Infinite POIs</small>${s.perkDesc ? `<em><strong>Perk</strong> ${esc(s.perkDesc)}</em>` : ''}</span></div>`;
   const tile = (big, label, sub, cls = '') => `<div class="inf-src ${cls}"><div class="inf-src-big">${big}</div><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
 
   function draw() {
     const l = L(), p = P();
     ladder.querySelectorAll('.inf-lv').forEach(b => { const on = Number(b.dataset.lv) === level; b.classList.toggle('active', on); b.classList.toggle('below', Number(b.dataset.lv) < level); b.setAttribute('aria-selected', on); });
+    ladder.querySelector('.ixl-rail > i').style.width = `${((level - 1) / (data.levels.length - 1)) * 100}%`;
     // on a phone the levels scroll sideways: keep the picked one in view
     const act = ladder.querySelector('.inf-lv.active');
     if (act && ladder.scrollWidth > ladder.clientWidth) { const lr = ladder.getBoundingClientRect(), ar = act.getBoundingClientRect(); ladder.scrollLeft += ar.left - lr.left - (lr.width - ar.width) / 2; }
     const news = l.weapons.map(id => W.get(id)).filter(Boolean);
-    const earlier = data.levels.filter(x => x.level < level).flatMap(x => x.weapons).map(id => W.get(id)).filter(Boolean);
-    const earlierSprites = data.levels.filter(x => x.level < level).flatMap(x => x.sprites);
     // the hero: the level, huge, and what an Infinite at that level has
     root.querySelector('#ix-num').textContent = level;
     root.querySelector('#ix-info').innerHTML = `<span class="ix-k"><i>${esc(data.strings?.invasion || 'Invasion')}</i>${level === 10 ? 'Max level' : 'Level'} ${level} Infinite</span>
@@ -76,17 +111,10 @@ export async function renderInfinite(root) {
       <div class="ix-stats"><span><b>${l.maxShield}</b> shield</span><span><b>+${l.overshield ?? 0}</b> overshield</span><span><b>${l.towersOpen}</b>/${data.counts?.towers ?? '?'} towers open</span><span><b>${l.templesOpen}</b>/${data.counts?.temples ?? '?'} temples open</span><span><b>${trackRadius(level)} m</b> tracking circle</span></div>`;
     // what this level brings, at the size the game made the art
     root.querySelector('#ix-loot').innerHTML = [
-      ...news.slice(0, 2).map((w) => `<button class="ix-loot-p" data-w="${esc(w.id)}" title="${esc(short(w.name))}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}<span>${esc(short(w.name))}</span></button>`),
-      ...l.sprites.slice(0, 1).map((sp) => `<div class="ix-loot-p sprite" title="${esc(sp.name)}">${sp.icon ? `<img src="${SPRITE_ICONS}${esc(sp.icon)}.png" alt="">` : ''}<span>${esc(sp.name.replace(/^Infinite /, ''))}</span></div>`),
+      ...news.slice(0, 2).map((w) => `<button class="ix-loot-p" data-w="${esc(w.id)}" title="${esc(short(w.name) + (w.perk ? ': ' + w.perk : ''))}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}<span>${esc(short(w.name))}</span></button>`),
+      ...l.sprites.slice(0, 1).map((sp) => `<div class="ix-loot-p sprite" title="${esc(sp.name + (sp.perkDesc ? ': ' + sp.perkDesc : ''))}">${sp.icon ? `<img src="${SPRITE_ICONS}${esc(sp.icon)}.png" alt="">` : ''}<span>${esc(sp.name.replace(/^Infinite /, ''))}</span></div>`),
     ].join('');
     paintCharts();
-    root.querySelector('#inf-hero').innerHTML = `
-      <div class="inf-new">
-        <div class="inf-col"><div class="inf-kicker">New at level ${level}</div>${news.map(weaponCard).join('') || '<p class="inf-note">No new weapon.</p>'}</div>
-        <div class="inf-col"><div class="inf-kicker">New sprite</div>${l.sprites.map(spriteCard).join('') || '<p class="inf-note">No new sprite.</p>'}</div>
-      </div>
-      ${earlier.length || earlierSprites.length ? `<div class="inf-pool"><span>Unlocked at earlier levels</span>${earlier.map(w => `<button data-w="${esc(w.id)}" title="${esc(short(w.name))} · level ${w.unlockLevel}">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="">` : ''}</button>`).join('')}${earlierSprites.map(s => `<i title="${esc(s.name)}">${s.icon ? `<img src="${SPRITE_ICONS}${esc(s.icon)}.png" alt="">` : ''}</i>`).join('')}</div>` : ''}`;
-
     const poi = data.loot?.poiChests?.minor?.slots?.[0]?.infinite || [], poiAny = poi.reduce((a, x) => a + x.pct, 0);
     const names = news.map(w => short(w.name)).join(' and ');
     root.querySelector('#inf-odds-h').innerHTML = `Where to find them <span class="count">at level ${level}</span>`;
@@ -136,10 +164,6 @@ export async function renderInfinite(root) {
   }
 
   function bindWeaponButtons() { root.querySelectorAll('[data-w]').forEach(b => b.onclick = () => openWeapon(W.get(b.dataset.w))); }
-
-  root.querySelector('#inf-weapons').innerHTML = data.weapons.map(w => `<button class="inf-w small" data-w="${esc(w.id)}">
-      <span class="inf-w-art">${w.icon ? `<img src="${ICONS}${esc(w.icon)}" alt="" loading="lazy">` : `<i>${esc(w.class)}</i>`}</span>
-      <span class="inf-w-body"><b>${esc(short(w.name))}</b><small>Level ${w.unlockLevel ?? '?'}</small></span></button>`).join('');
 
   function openWeapon(w) {
     if (!w) return;
@@ -233,4 +257,74 @@ export async function renderInfinite(root) {
   // the island follows the width of its column, so redraw it sharp whenever that changes
   const ro = new ResizeObserver(() => drawMap()); ro.observe(root.querySelector('#inf-map'));
   return () => { ro.disconnect(); closeModal(); };
+}
+
+// ---- the reward tracks (Season tab > Infinite), drawn like the game's: a blue band for the win streak, a magenta one
+// for eliminations, square reward tiles on a numbered rail that fills to the connected account's progress.
+// The steps come from the game files (data.tracks, read with each update); rewards Epic moved afterwards by hotfix come
+// from api.polaris.fm (server hotfix.ts); progress and ticks from the account's quests as of its last sync.
+const KIND = { AthenaCharacter: 'Outfit', AthenaBackpack: 'Back Bling', AthenaPickaxe: 'Pickaxe', AthenaDance: 'Emote', AthenaItemWrap: 'Wrap', AthenaSpray: 'Spray', AthenaLoadingScreen: 'Loading Screen', AthenaGlider: 'Glider', AthenaMusicPack: 'Music', AthenaSkyDiveContrail: 'Contrail' };
+let fixCache = null;
+async function questHotfixes() {
+  if (fixCache && Date.now() - fixCache.t < 5 * 60e3) return fixCache.v;
+  try { const r = await fetch('https://api.polaris.fm/v1/live/quests', { cache: 'no-store' }); fixCache = { t: Date.now(), v: r.ok ? (await r.json()).quests || {} : {} }; }
+  catch { fixCache = { t: Date.now(), v: fixCache?.v || {} }; }
+  return fixCache.v;
+}
+async function drawTracks(host, data) {
+  const [all, quests, fixes] = await Promise.all([loadCosmetics().catch(() => []), window.fc.epic?.quests?.().catch(() => null) ?? null, questHotfixes()]);
+  const cos = new Map((all || []).map((c) => [c.id.toLowerCase(), c]));
+  const q = new Map((quests?.quests || []).map((x) => [String(x.id).toLowerCase(), x]));
+  const known = data.trackItems || {};
+  const resolve = (r) => known[r.id] || (r.kind === 'item' ? { kind: 'item', id: r.id, name: r.id.replace(/_/g, ' ') } : r);
+  const stepRewards = (s) => (fixes[s.quest]?.rewards?.length ? fixes[s.quest].rewards.map(resolve) : s.rewards);
+  const art = (r) => {
+    if (r.kind === 'item') return { img: r.icon ? ICONS + r.icon : '', name: r.name || 'Reward', kind: /anchor/i.test(r.name || '') ? 'Saves a run' : 'Item', item: null };
+    const c = cos.get(String(r.kind === 'style' ? r.cosmetic || '' : r.id).toLowerCase());
+    if (r.kind === 'style') {
+      const opt = (c?.variants || []).flatMap((v) => v.options || []).find((o) => o.tag === r.tag);
+      const base = c?.name || r.cosmeticName || '', kind = KIND[r.cosmeticType] || c?.type?.displayValue || 'Item', styled = r.style && r.style !== base;
+      return { img: opt?.image || c?.images?.icon || '', name: styled ? r.style : base || r.style || 'Style', kind: styled ? `${kind} style` : kind, base, item: c || null };
+    }
+    return { img: c?.images?.icon || c?.images?.smallIcon || '', name: c?.name || r.name || r.id, kind: c?.type?.displayValue || KIND[r.type] || 'Item', item: c || null };
+  };
+  // one tile a step: an item that comes with one of its styles shows as that item, in that style
+  const tileOf = (s) => {
+    const rs = stepRewards(s), styleOf = (id) => rs.find((x) => x.kind === 'style' && String(x.cosmetic || '').toLowerCase() === String(id).toLowerCase());
+    const shown = rs.filter((r) => !(r.kind === 'cosmetic' && styleOf(r.id)));
+    const main = shown.find((r) => r.kind !== 'item') || shown[0]; if (!main) return null;
+    const a = art(main), withItem = main.kind === 'style' && rs.some((x) => x.kind === 'cosmetic' && x.id.toLowerCase() === String(main.cosmetic || '').toLowerCase());
+    const extra = shown.filter((r) => r !== main).map((r) => art(r).name);
+    return { ...a, name: withItem && a.item ? a.item.name : a.name, kind: withItem ? `${a.kind.replace(/ style$/, '')} + style` : a.kind, extra, minor: main.kind === 'item' };
+  };
+  const doneOf = (s) => /^(Claimed|Completed)$/i.test(q.get(s.quest)?.state || '');
+  const countOf = (t) => Math.max(0, ...t.steps.flatMap((s) => Object.values(q.get(s.quest)?.progress || {}).map(Number).filter(Number.isFinite)));
+  const hasAccount = !!quests && data.tracks.some((t) => t.steps.some((s) => q.has(s.quest)));
+  const LABEL = { win: ['Win as an', 'Infinite'], elim: ['Eliminate', 'Infinites'] };
+  host.innerHTML = `<div class="ixq">${data.tracks.map((t) => {
+    const elim = t.unit === 'Infinites eliminated', key = elim ? 'elim' : 'win', n = t.steps.length;
+    const done = t.steps.map(doneOf), count = elim ? countOf(t) : 0;
+    // the rail fills to the last step reached, and part of the way to the next by count (eliminations)
+    let last = -1; t.steps.forEach((s, i) => { if (done[i] || (elim && count >= s.at)) last = i; });
+    const next = t.steps[last + 1], prevAt = last >= 0 ? t.steps[last].at : 0;
+    const part = elim && next ? Math.max(0, Math.min(1, (count - prevAt) / (next.at - prevAt))) : 0;
+    // the rail runs from the first badge to the last: step i sits at i / (n - 1)
+    const fill = hasAccount && last >= 0 ? Math.min(1, (last + part) / (n - 1)) : 0;
+    return `<section class="ixq-band ${key}">
+      <div class="ixq-label"><svg class="ixq-ico" viewBox="0 0 100 50" aria-hidden="true">${elim ? '<path d="M50 6c-15 0-26 10-26 23 0 7 3 12 8 15v6h36v-6c5-3 8-8 8-15C76 16 65 6 50 6zm-11 28a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm22 0a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/>' : '<path d="M50 25C40 9 18 9 18 25s22 16 32 0 32-16 32 0-22 16-32 0z"/>'}</svg>
+        <span class="ixq-kick">${LABEL[key][0]}</span><b>${LABEL[key][1]}</b><small>to unlock rewards</small>
+        ${elim && hasAccount ? `<span class="ixq-count"><b>${count}</b>Infinites eliminated</span>` : ''}</div>
+      <ol class="ixq-row" style="--n:${n}"><i class="ixq-rail" aria-hidden="true"><i style="width:${(fill * 100).toFixed(1)}%"></i></i>
+        ${t.steps.map((s, i) => {
+          const a = tileOf(s); if (!a) return '<li></li>';
+          const reached = hasAccount && (done[i] || (elim && count >= s.at));
+          return `<li class="ixq-step ${reached ? 'on' : ''} ${done[i] ? 'got' : ''} ${a.minor ? 'minor' : ''}">
+            <button class="ixq-tile" ${a.item ? `data-id="${esc(a.item.id)}"` : 'tabindex="-1"'} aria-label="${esc(s.title)}: ${esc(a.name)}">${a.img ? `<img src="${esc(a.img)}" alt="" loading="lazy">` : '<i class="ixq-inf">∞</i>'}${done[i] ? '<i class="ixq-check" aria-label="Earned"></i>' : ''}</button>
+            <b class="ixq-num">${s.at}</b>
+            <span class="ixq-name">${esc(a.name)}</span><small class="ixq-kind">${esc([a.kind, ...a.extra.map((x) => '+ ' + x)].join(' '))}</small></li>`;
+        }).join('')}</ol>
+    </section>`;
+  }).join('')}</div>
+  <p class="ixr-foot">${hasAccount ? 'Your progress and ticks come from your Epic account as of its last sync.' : quests ? 'Your account has no Infinite reward progress yet, as of its last sync.' : 'Connect your Epic account in Settings to see your progress on both tracks.'}${Object.keys(fixes).some((k) => data.tracks.some((t) => t.steps.some((s) => s.quest === k))) ? ' Includes the reward changes Epic made after the update.' : ''}</p>`;
+  host.querySelectorAll('.ixq-tile[data-id]').forEach((el) => { el.onclick = () => { const c = cos.get(el.dataset.id.toLowerCase()); if (c) showCosmetic(c); }; });
 }

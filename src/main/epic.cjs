@@ -163,10 +163,15 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
       // Winterfest: the first sync that finds this year's presents on the account says so, once a year
       const wfYear = String(new Date().getUTCFullYear() - (new Date().getUTCMonth() < 6 ? 1 : 0));
       if (summary.presents && get('winterfestNotified', '') !== wfYear) { set('winterfestNotified', wfYear); notify('Winterfest is here', 'Your presents are waiting in Fortnite. See what you’ve opened in Polaris.', 'winterfest'); }
+      set('epicSyncError', null);
       push();
       send('data:changed', ['epic']);
       return pub;
-    })().finally(() => { syncing = null; });
+    })().catch((e) => {
+      // kept (and shown in Settings) so a sync that keeps failing is seen, not just written to a console nobody reads
+      set('epicSyncError', { at: new Date().toISOString(), reason, code: e.code || '', message: String(e.message || e).slice(0, 200) });
+      push(); throw e;
+    }).finally(() => { syncing = null; });
     return syncing;
   }
 
@@ -272,12 +277,16 @@ module.exports = function createEpic({ app, get, set, send, notify, safeStorage,
     return state();
   }
 
-  function state() { return { connected: connected(), account: get('epic', null), login: publicLogin(), syncing: !!syncing, encrypted: canEncrypt() }; }
+  function state() { return { connected: connected(), account: get('epic', null), login: publicLogin(), syncing: !!syncing, encrypted: canEncrypt(), syncError: get('epicSyncError', null) }; }
   function push(extra) { send('epic:state', { ...state(), ...(extra || {}) }); }
+  // The sign-in is checked when each sync is due, not once at launch: a sign-in that could not be read in the first
+  // moments (or one made later) still gets synced. Due: 30 s after launch, then whenever the last good sync is 6 hours
+  // old (checked every 20 minutes, so a PC that slept through the timer catches up), plus after waking.
   function schedule() {
-    if (!connected()) return;
-    setTimeout(() => sync('launch').catch((e) => log('sync', e.code || e.message)), 30 * 1000);
-    setInterval(() => { if (connected()) sync('timer').catch((e) => log('sync', e.code || e.message)); }, 6 * HOUR);
+    const due = (reason) => { if (!connected() || syncing) return; const last = Date.parse(get('epic', null)?.lastSync || 0) || 0; if (reason === 'launch' || reason === 'resume' || Date.now() - last > 6 * HOUR) sync(reason).catch((e) => log('sync', e.code || e.message)); };
+    setTimeout(() => due('launch'), 30 * 1000);
+    setInterval(() => due('timer'), 20 * 60 * 1000);
+    try { require('electron').powerMonitor.on('resume', () => setTimeout(() => due('resume'), 20 * 1000)); } catch { /* tests */ }
   }
   // A locker saved by an older Polaris (before sidekicks, Festival items, cars and LEGO counted) is rebuilt once from the
   // profile saved at the last sync, so the shop's "Owned" is right without waiting for the next sync.

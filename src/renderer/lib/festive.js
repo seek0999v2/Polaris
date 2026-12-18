@@ -1,5 +1,4 @@
 // The festive look, Dec 1 to Jan 6 (Settings -> Festive look turns it off). A winter cabin rather than decorations:
-//  - string lights: glass bulbs on a wire that droops between hooks under the header, each glow breathing on its own
 //  - snowflakes: real six-armed crystals near the eye (soft, slow, swaying) and fine snow far away
 //  - snow settled on the app: an uneven drift on top of every shop tile and page banner (static, so free)
 //  - a proper Santa hat on the Polaris star
@@ -24,38 +23,10 @@ const HAT = `<svg class="xm-hat" viewBox="0 0 64 52" aria-hidden="true"><defs>
   <path d="M5 37c5-3 12-4 20-4s15 2 20 4c2 1 2 7 0 8-6-2-12-3-20-3S10 43 5 45c-2-1-2-7 0-8z" fill="url(#xmh-w)"/>
   <circle cx="52" cy="35" r="6.5" fill="url(#xmh-w)"/></svg>`;
 
-let built = false, ro = null, mo = null;
+let built = false, mo = null;
 // snow settled on each page banner (the *-hero sections), added as pages draw
-const HERO = '.sx-hero, .cx-hero, .sp-hero, .uv-hero, .pl-hero, .ix-hero, .inf-hero, .wf-hero, .gw-hero, .acc-hero';
+const HERO = '.sx-hero, .cx-hero, .sp-hero, .uv-hero, .pl-hero, .wf-hero, .gw-hero, .acc-hero';   // not Infinite: its cards are the game's art
 function caps(root = document) { for (const h of root.querySelectorAll(HERO)) if (!h.querySelector(':scope > .xm-cap')) h.insertAdjacentHTML('beforeend', '<i class="xm-cap" aria-hidden="true"></i>'); }
-function lights() {
-  const header = document.getElementById('header'); if (!header) return;
-  header.querySelector('.xm-wire')?.remove();
-  const W = header.clientWidth, span = 168, hooks = Math.ceil(W / span) + 1, sag = 13, top = 2;
-  const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'xm-wire'); svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('viewBox', `0 0 ${W} 40`); svg.setAttribute('preserveAspectRatio', 'none');
-  let d = '', bulbs = '';
-  const COLORS = ['#ffd27a', '#ff6a5c', '#7bf0b0', '#ffd27a', '#7fc8ff', '#ff9ad5'];
-  let n = 0;
-  for (let i = 0; i < hooks; i++) {
-    const x0 = i * span, x1 = x0 + span;
-    d += `M${x0} ${top}Q${x0 + span / 2} ${top + sag * 2} ${x1} ${top}`;
-    for (const t of [.2, .5, .8]) {
-      // a point on the quadratic curve, and its slope (bulbs hang plumb, the cap follows the wire a little)
-      const x = (1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * (x0 + span / 2) + t * t * x1;
-      const y = (1 - t) * (1 - t) * top + 2 * (1 - t) * t * (top + sag * 2) + t * t * top;
-      const c = COLORS[n % COLORS.length], tilt = (t - .5) * -22, delay = -rnd(0, 6).toFixed(2), dur = rnd(2.6, 4.8).toFixed(2);
-      bulbs += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${tilt.toFixed(1)})">
-        <circle class="xm-glow" r="11" fill="${c}" style="animation-duration:${dur}s;animation-delay:${delay}s"/>
-        <rect x="-2.6" y="0" width="5.2" height="4.4" rx="1" fill="#3b4256"/>
-        <path d="M-3.4 4c-1.6 3.6-2 7.6-.4 10.4C-2.4 16.2-.8 17 0 17s2.4-.8 3.8-2.6c1.6-2.8 1.2-6.8-.4-10.4z" fill="${c}"/>
-        <path d="M-1.6 6.4c-.8 2.2-.9 4.6-.1 6.2" stroke="#fff" stroke-width="1.1" stroke-linecap="round" fill="none" opacity=".6"/></g>`;
-      n++;
-    }
-  }
-  svg.innerHTML = `<path d="${d}" fill="none" stroke="#1d2233" stroke-width="1.6"/>${bulbs}`;
-  header.append(svg);
-}
 function snow() {
   if (document.getElementById('xm-snow')) return;
   const box = document.createElement('div'); box.id = 'xm-snow'; box.setAttribute('aria-hidden', 'true');
@@ -71,11 +42,10 @@ function build() {
   if (built) return; built = true;
   const logo = document.querySelector('.header-logo');
   if (logo && !logo.querySelector('.xm-hat')) logo.insertAdjacentHTML('afterbegin', HAT);
-  lights(); snow(); caps();
+  snow(); caps();
   const page = document.getElementById('page'); if (page) { let q = false; mo = new MutationObserver(() => { if (!q) { q = true; requestAnimationFrame(() => { q = false; caps(page); }); } }); mo.observe(page, { childList: true, subtree: true }); }
-  let t = 0; ro = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(lights, 200); }); ro.observe(document.getElementById('header'));
 }
-function teardown() { built = false; ro?.disconnect(); ro = null; mo?.disconnect(); mo = null; document.querySelectorAll('.xm-wire, .xm-hat, #xm-snow, .xm-cap').forEach((e) => e.remove()); }
+function teardown() { built = false; mo?.disconnect(); mo = null; document.querySelectorAll('.xm-hat, #xm-snow, .xm-cap').forEach((e) => e.remove()); }
 
 export async function initFestive() { apply(await window.fc.store.get('festive', true)); }
 export function apply(want) {
