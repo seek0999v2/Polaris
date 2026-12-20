@@ -82,8 +82,17 @@ export async function refresh(env: PcEnv, now = Date.now(), tok?: string): Promi
   const t = tok || (await token(env)).token;
   const r = await store(env, await (await getCatalog(t)).text(), now);
   const l = await refreshLayout(env, now).catch((e) => { console.log('shop layout failed', e instanceof Error ? e.message : e); return 'same' as const; });
-  if (r === 'updated' || l === 'updated' || !(await env.LIMITS.get('shop:upcoming'))) await refreshUpcoming(env, now).catch((e) => console.log('upcoming failed', e instanceof Error ? e.message : e));
+  if (r === 'updated' || l === 'updated' || (await upcomingStale(env, now))) await refreshUpcoming(env, now).catch((e) => console.log('upcoming failed', e instanceof Error ? e.message : e));
   return r;
+}
+// the coming list is out of date when the catalog or the page changed after it was worked out (the reset watch stores
+// the new catalog without working it out again), or when one of its sections' start time has passed
+async function upcomingStale(env: PcEnv, now: number): Promise<boolean> {
+  const raw = await env.LIMITS.get('shop:upcoming'); if (!raw) return true;
+  let up: { at?: string; sections?: Upcoming[] }; try { up = JSON.parse(raw); } catch { return true; }
+  if ((up.sections || []).some((s) => s.starts && Date.parse(s.starts) <= now)) return true;
+  const [cp, lp] = await Promise.all([pointer(env, 'catalog'), pointer(env, 'layout')]);
+  return Math.max(cp?.changed || 0, lp?.changed || 0) > (Date.parse(up.at || '') || 0);
 }
 // the layout, also written only when it changed (Epic edits it a few times a day, sometimes minutes after the reset)
 export async function refreshLayout(env: PcEnv, now = Date.now()): Promise<'same' | 'updated'> {
@@ -134,11 +143,12 @@ export async function refreshUpcoming(env: PcEnv, now = Date.now()): Promise<'sa
   // the sections the catalog's offers sell in: the part of each LayoutId before the dot (no full parse of the megabytes)
   const live = new Set<string>(); for (const m of ct.matchAll(/"LayoutId"\s*(?::|,\s*"value"\s*:)\s*"([^".]+)/g)) live.add(m[1]);
   const list = upcomingSections(JSON.parse(lt), live, now);
-  let prev: { sections?: Upcoming[] } = {}; try { prev = JSON.parse((await env.LIMITS.get('shop:upcoming')) || '{}'); } catch { /* none */ }
+  let prev: { at?: string; sections?: Upcoming[] } = {}; try { prev = JSON.parse((await env.LIMITS.get('shop:upcoming')) || '{}'); } catch { /* none */ }
   const seen = new Map((prev.sections || []).map((s) => [s.id, s.firstSeen]));
   const sections: Upcoming[] = list.map((s) => ({ ...s, firstSeen: seen.get(s.id) || new Date(now).toISOString() }));
   const strip = (a: Upcoming[]) => JSON.stringify(a.map(({ firstSeen, ...s }) => s));
-  if (prev.sections && strip(prev.sections) === strip(sections)) return 'same';
+  // the same list is written again only to move its time past the change it was worked out for (once per change)
+  if (prev.sections && strip(prev.sections) === strip(sections) && (Date.parse(prev.at || '') || 0) >= Math.max(cp.changed, lp.changed)) return 'same';
   await env.LIMITS.put('shop:upcoming', JSON.stringify({ at: new Date(now).toISOString(), sections }), { expirationTtl: 7 * 86400 });
   return 'updated';
 }

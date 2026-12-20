@@ -88,3 +88,19 @@ test('early shop: worked out from the stored copies, first-seen kept, written on
   assert.equal(kv.writes, writes, 'nothing new: no write');
   assert.equal(JSON.parse((await shop.upcoming(e as any))!).sections[0].firstSeen, first.sections[0].firstSeen);
 });
+
+test('early shop: a section that goes live at the reset leaves the list on the next check', async () => {
+  // 2026-12-20: the reset watch stored the new catalog but nothing worked the list out again, so TFUE, Dune and Cars
+  // stayed "coming" for hours after they went on sale
+  const { env: e } = env();
+  const start = Date.now() - 60_000, before = start - 3 * 3600e3;
+  const layout = { shopData: { sections: [{ sectionID: 'tfuenew', displayName: 'TFUE', metadata: { stackRanks: [{ context: 'battleRoyale', startDate: new Date(start).toISOString() }] } }] } };
+  let live = false;
+  globalThis.fetch = (async (url: string) => new Response(String(url).includes('mp-item-shop') ? JSON.stringify(layout) : JSON.stringify({ expiration: 'x', storefronts: [{ name: 'BRWeeklyStorefront', catalogEntries: [{ offerId: 'o', meta: { LayoutId: (live ? 'tfuenew' : 'other') + '.99' }, devName: pad }] }] }))) as any;
+  await shop.refresh(e as any, before);
+  assert.deepEqual(JSON.parse((await shop.upcoming(e as any))!).sections.map((s: any) => s.id), ['tfuenew'], 'coming before the reset');
+  live = true;
+  assert.match(await shop.burst(e as any, 1, 0), /^updated/); // the reset watch: stores the catalog only
+  await shop.refresh(e as any, Date.now()); // the next 2-minute check: catalog unchanged since the watch
+  assert.deepEqual(JSON.parse((await shop.upcoming(e as any))!).sections.map((s: any) => s.id), [], 'gone once it sells');
+});

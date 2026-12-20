@@ -108,7 +108,15 @@ export async function renderShop(root) {
   setShare(() => openShareShop());
 
   // ---- early shop: sections on Epic's shop page that aren't on sale yet (lib/upcoming.js)
-  upcoming().then((d) => { const el = root.querySelector('#sx-soon'); if (!el || !el.isConnected) return; el.innerHTML = upcomingRail(d); if (el.innerHTML) { tickRail(el); if (location.hash.endsWith('#soon')) el.scrollIntoView({ block: 'start' }); } }).catch(() => {});
+  // it looks after itself: a section whose start time comes leaves the rail, and the list is fetched once more then
+  const drawSoon = (fresh, first) => upcoming(fresh).then((d) => {
+    const el = root.querySelector('#sx-soon'); if (!el || !el.isConnected) return;
+    el.innerHTML = upcomingRail(d, Date.now(), groupShop(entries));
+    if (!el.innerHTML) return;
+    tickRail(el, () => drawSoon(true, false));
+    if (first && location.hash.endsWith('#soon')) el.scrollIntoView({ block: 'start' });
+  }).catch(() => {});
+  drawSoon(false, true);
 
   // ---- sections, tiles
   const open = new Set(); // sections opened past their first rows
